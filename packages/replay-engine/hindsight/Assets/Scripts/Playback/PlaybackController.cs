@@ -147,6 +147,7 @@ namespace Hindsight.Playback
                 views[p].SetFallen(fallen);
                 views[p].SetMotion(LocalVelocity(p, frame, yaw), rate);
                 views[p].SetTracked(Timeline.PlayerVisible(p, frame));
+                views[p].SetEstimated(!Timeline.PlayerObserved(p, frame));
             }
 
             Vector2 b = Timeline.BallPosition(frame);

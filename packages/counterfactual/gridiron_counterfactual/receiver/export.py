@@ -103,6 +103,13 @@ def simulated_play(record: dict) -> dict | None:
     except ValueError:            # the real play ended before the ball could have arrived
         return None
     doc = hindsight.to_play_json(alt, play_state(game_id, play_id, alt.meta.get("line_of_scrimmage")))
+    # The NGS adapter stores team keys such as "buf"/"la". Unity's side field
+    # requires offense/defense; otherwise both teams render as unknown players.
+    for player in doc["players"]:
+        if player["club"] == doc["possessionTeam"]:
+            player["side"] = "offense"
+        elif player["club"] == doc["defensiveTeam"]:
+            player["side"] = "defense"
     start = next(i for i, f in enumerate(alt.frames) if abs(f.t - alt.meta["simulated_from_t"]) < 1e-6)
     doc.update(simulatedFrom=play_id, simulationStartFrameId=start + 1, receiverWhatIf=record)
     return doc

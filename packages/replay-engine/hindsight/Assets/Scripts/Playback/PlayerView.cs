@@ -42,6 +42,7 @@ namespace Hindsight.Playback
         bool hiddenByCamera;
         bool offCamera;
         float fallSeconds = -1f;
+        bool positionEstimated;
 
         public PlayerInfo Info { get; private set; }
         public float EyeHeight => eyeHeight;
@@ -115,6 +116,14 @@ namespace Hindsight.Playback
             if (offCamera == !tracked) return;
             offCamera = !tracked;
             ApplyVisibility();
+        }
+
+        public void SetEstimated(bool estimated)
+        {
+            if (positionEstimated == estimated) return;
+            positionEstimated = estimated;
+            if (numberLabel != null && Info != null)
+                numberLabel.text = Info.OverheadLabel + (estimated ? " ~" : "");
         }
 
         void ApplyVisibility()

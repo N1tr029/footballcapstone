@@ -17,7 +17,7 @@ namespace Hindsight.Data
     /// Clips have no quarter, drive or down, so the index puts them all in quarter 0, drive 0,
     /// which the navigator shows as "Film". The play id is the clip name, or "example:{name}".
     /// The review runs the model, so it takes a few seconds and only works on clips the API has
-    /// run (examples have no review endpoint) and only once a person has reviewed the pass
+    /// run (examples have no review endpoint) when automatic pass evidence is sufficient
     /// (analysisReady); otherwise the API's blockers are shown.
     /// </summary>
     public class VideoPlaySource : IPlaySource
@@ -55,6 +55,8 @@ namespace Hindsight.Data
                 if (!entries.Exists(e => e.id == x.name)) // a clip that was run beats its checked copy
                     entries.Add(Entry(ExamplePrefix + x.name, $"{x.name} (example)"));
 
+            int automaticExample = entries.FindIndex(e => e.id == "example:nfl_sf_sea_auto");
+            if (automaticExample > 0) { var preferred = entries[automaticExample]; entries.RemoveAt(automaticExample); entries.Insert(0, preferred); }
             if (entries.Count == 0)
                 throw new Exception("The video API has no tracked clips yet. Upload and run one (see docs/video-analysis-api.md).");
             return new PlayIndex { schemaVersion = PlayLoader.SchemaVersion, plays = entries.ToArray() };

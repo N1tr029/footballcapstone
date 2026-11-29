@@ -86,3 +86,5 @@ def test_the_committed_export_is_servable():
         assert s.records[pid]["flagged"]
         doc = json.loads(path.read_text())
         assert doc["simulated"] is True and doc["simulationStartFrameId"] <= len(doc["frames"])
+        for player in doc["players"]:
+            assert player["side"] == ("offense" if player["club"] == doc["possessionTeam"] else "defense")

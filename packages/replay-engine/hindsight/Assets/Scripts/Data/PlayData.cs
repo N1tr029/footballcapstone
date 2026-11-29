@@ -52,6 +52,7 @@ namespace Hindsight.Data
         /// <summary>The recorded play's description (description holds the model's reason).</summary>
         public string realPlayDescription;
         public Recommendation recommendation;
+        public ReceiverReview receiverWhatIf;
 
         // Only on plays tracked from video (GET /video/clips/{name}/tracking). JsonUtility fills
         // a missing object with defaults, so check IsFilm rather than trackingQuality != null.
@@ -176,6 +177,11 @@ namespace Hindsight.Data
         /// angle inferred from a forecast velocity draws exactly as smoothly as one
         /// the league's tracking system measured, and only this says which it is.</summary>
         public string oSource;
+        // Optional on legacy NGS files; a status distinguishes an estimate from a sighting.
+        public bool observed;
+        public string trackingStatus;
+        public float positionAgeSeconds;
+        public bool PositionObserved => string.IsNullOrEmpty(trackingStatus) || observed;
 
         public bool OrientationMeasured =>
             string.IsNullOrEmpty(oSource) || oSource == "measured";

@@ -1,8 +1,9 @@
 # Hindsight (frontend)
 
 Unity 6.6 (6000.6.3f1, URP 17) app that replays NFL plays from player tracking data, viewed
-top-down like a chess game review. Nothing is simulated: the app plays back recorded positions,
-interpolating between 10 Hz tracking frames. Must stay WebGL compatible.
+top-down like a chess game review. Recorded plays interpolate between 10 Hz tracking frames. Suggested plays and receiver
+what-if ball paths are labeled model estimates. Runtime code must stay WebGL compatible;
+native video file picking currently supports macOS.
 
 Data source: NFL Big Data Bowl 2025 (2022 season, weeks 1-9). Raw CSVs live in `Data/raw/`
 (git-ignored, never imported into Unity). `tools/export_plays.py` turns them into play JSON,
@@ -109,17 +110,17 @@ branch until merged). The list is `GET /video/clips` (those with `hasTrack`) plu
 the model, `POST /video/clips/{name}/review`, and shows its `forecast` as the suggested play; the
 review's `recommendation.evidence` is mapped onto our `Recommendation` (targeted vs best
 alternative receiver). The review only exists for clips the backend has run, and returns 422
-with `analysisBlockers` until a person has reviewed the clip's formation and pass; the header
+with `analysisBlockers` until the automatic pipeline has sufficient field and pass evidence; the header
 shows those blockers. Video plays differ from NGS ones:
-- Players are missing from frames when off camera, and the ball when nobody knows where it is.
-  `PlayTimeline.PlayerVisible` / `BallVisible` hide them there (nearest frame), and positions are
-  never interpolated across a gap, so nobody slides to where they reappear. NGS plays always
-  have everyone, so nothing changes for them.
+- Automatic video exports retain a stable known roster across every frame. `observed` and
+  `trackingStatus` distinguish sightings from interpolation, coasting and remembered positions.
+  `PlayTimeline.PlayerObserved` drives the observed count; estimated players keep their actor
+  with a `~` label. Sparse legacy exports still hide actors when no position exists.
 - `ball.carrierNflId` says who has the ball; when any frame has it, `PlayTimeline` uses it
   instead of the distance heuristic. `ball.dataOrigin` (detected / carrier / coasted /
   interpolated) is shown in the status line with the on-camera count.
-- No jersey numbers or positions: players are labeled with their tracker ID (p00..p21), the
-  same IDs Hassan's review files use. No home team: `VideoPlaySource` makes the defense the
+- Jersey numbers appear when automatic OCR has enough evidence; otherwise players use the
+  tracker ID (p00..p21). Position roles may be unknown. No home team: `VideoPlaySource` makes the defense the
   home side so one team wears color and the other white.
 - IDs are synthetic (game 999000001). Positions are estimates; the header says so.
 
@@ -168,7 +169,9 @@ scramble, gold TD). Hover shows the play description above the bar.
 - Build scene content from code. Avoid hand-editing scene/prefab YAML; use the editor menu.
 - Colors are set via `MaterialPropertyBlock` / runtime instances of `Unlit.mat`. Don't use
   `Shader.Find` at runtime: shaders only referenced that way get stripped from WebGL builds.
-- File/network reads go through `IPlaySource` + `UnityWebRequest`, never `System.IO`.
+- Play file/network reads go through `IPlaySource` + `UnityWebRequest`. The upload picker
+  returns a user-selected path; `System.IO.Path` only supplies its filename. Editor build
+  tooling uses `System.IO` to import resources and create build artifacts.
 - Input uses the Input System package (`Keyboard.current`); the legacy Input Manager is disabled.
 - After script changes, check `~/Library/Logs/Unity/Editor.log` for compile errors.
 
@@ -301,3 +304,13 @@ Notes for producers (exporter or backend):
   (from `huddle_break_offense`), so playback starts 1.5 s before the snap by default.
 - `plays.absoluteYardlineNumber` is in raw (unflipped) tracking x, within ~0.5 yd of the ball at the snap.
 - Only `tracking_week_1.csv` is currently in `Data/raw/`.
+
+## Integrated demo additions
+
+`VideoUploadPanel` selects footage, POSTs a multipart upload with automatic analysis, polls
+its job, and refreshes the Film index to open a successful result. `ReceiverWhatIfSource`
+loads recorded/alternative pairs from the receiver router on the same API. What if toggles
+that library; Real/Suggested compares the two plays. `DemoBuild` and `DemoVerify` prepare
+and validate the project for the macOS build; see `docs/running-the-demo.md` in the parent
+repository. The browser review desk at `/demo` also supports uploads and synchronized
+side-by-side playback. Unity compile/runtime verification requires an activated license.

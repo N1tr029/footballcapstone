@@ -38,6 +38,7 @@ namespace Hindsight.UI
         CameraRig cameras;
         Action<string> hoverChanged;
         Action showShortcuts;
+        Action showUpload;
         float fontSize;
 
         readonly List<Control> controls = new();
@@ -48,13 +49,14 @@ namespace Hindsight.UI
         bool updatingScrubber;
 
         public void Init(PlaybackController playbackController, PlayLoader playLoader, CameraRig cameraRig,
-            Action<string> onHoverChanged, Action onShowShortcuts, float textSize)
+            Action<string> onHoverChanged, Action onShowShortcuts, Action onShowUpload, float textSize)
         {
             playback = playbackController;
             loader = playLoader;
             cameras = cameraRig;
             hoverChanged = onHoverChanged;
             showShortcuts = onShowShortcuts;
+            showUpload = onShowUpload;
             fontSize = textSize;
             Build();
         }
@@ -215,6 +217,10 @@ namespace Hindsight.UI
                     ? "Back to the game's plays (F)"
                     : "Plays tracked from game film by the backend's video pipeline (F)");
             film.ActiveColor = UiStyle.Accent;
+            AddTextButton("What if", 76f, loader.ToggleReceiverWhatIf,
+                active: () => loader.Kind == PlayLoader.SourceKind.ReceiverWhatIf,
+                hint: () => "Receiver model: recorded play and alternative throw, with expected points and win probability estimates");
+            AddTextButton("Upload", 70f, showUpload, hint: () => "Upload footage and automatically track its plays");
             AddTextButton("?", 30f, showShortcuts, hint: () => "Keyboard shortcuts (?)");
         }
 

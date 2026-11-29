@@ -13,7 +13,7 @@ namespace Hindsight.Data
     public class PlayLoader : MonoBehaviour
     {
         // Backend is 0 so scenes saved before it existed (StreamingAssets was 0) switch to it.
-        public enum SourceKind { Backend, StreamingAssets, Video }
+        public enum SourceKind { Backend, StreamingAssets, Video, ReceiverWhatIf }
 
         /// <summary>The schemaVersion this client understands (see CLAUDE.md).</summary>
         public const int SchemaVersion = 1;
@@ -30,10 +30,12 @@ namespace Hindsight.Data
         public event Action IndexChanged;
 
         public SourceKind Kind => source;
+        public string ApiBaseUrl => apiBaseUrl.TrimEnd('/');
         /// <summary>The source to go back to from Video (Backend unless the scene starts offline).</summary>
         SourceKind gameSource;
 
         public PlayIndex Index => index;
+        public PlayData CurrentPlay { get; private set; }
         public IReadOnlyList<PlayIndexEntry> Plays => index?.plays ?? Array.Empty<PlayIndexEntry>();
         public int CurrentIndex { get; private set; } = -1;
         public bool IsLoading { get; private set; }
@@ -54,6 +56,7 @@ namespace Hindsight.Data
         {
             SourceKind.Backend => new ApiPlaySource(apiBaseUrl, gameId),
             SourceKind.Video => new VideoPlaySource(apiBaseUrl),
+            SourceKind.ReceiverWhatIf => new ReceiverWhatIfSource(apiBaseUrl, gameId),
             _ => WebPlaySource.StreamingAssets(),
         };
 
@@ -61,6 +64,8 @@ namespace Hindsight.Data
 
         /// <summary>Between the game's plays and the film clips (F).</summary>
         public void ToggleFilm() => _ = SwitchSourceAsync(source == SourceKind.Video ? gameSource : SourceKind.Video);
+
+        public void ToggleReceiverWhatIf() => _ = SwitchSourceAsync(source == SourceKind.ReceiverWhatIf ? gameSource : SourceKind.ReceiverWhatIf);
 
         /// <summary>Replace the play list with another source's and load its first play.
         /// The old index stays if the new one fails to load.</summary>
@@ -76,6 +81,18 @@ namespace Hindsight.Data
                 source = previous;
                 playSource = previousSource;
             }
+        }
+
+        /// <summary>Refresh the film index after an upload, then open its first usable play.</summary>
+        public async Awaitable OpenUploadedClipAsync(string clip)
+        {
+            source = SourceKind.Video;
+            playSource = null;
+            if (!await InitializeAsync()) throw new Exception("Could not refresh the video library.");
+            int at = IndexOf(clip);
+            if (at < 0) throw new Exception($"Tracked clip {clip} is absent from the film index.");
+            await LoadAtAsync(at);
+            if (CurrentPlay?.clipName != clip) throw new Exception("The uploaded replay could not be loaded.");
         }
 
         /// <summary>Fetch the play list, then load the first play. False if the list didn't load.</summary>
@@ -239,6 +256,7 @@ namespace Hindsight.Data
                 Fail($"{label} has no frames.");
                 return;
             }
+            CurrentPlay = play;
             PlayLoaded?.Invoke(play);
         }
 

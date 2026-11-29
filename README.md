@@ -1,5 +1,10 @@
 # Football Capstone
 
+Run the integrated local demo by double-clicking **Run Hindsight.command**, or open
+[the review desk](http://127.0.0.1:8000/demo) with the API running.
+See [running the demo](docs/running-the-demo.md) for setup, Unity activation/build,
+uploads and model comparisons.
+
 **See the play. Understand the mistake. Relive the alternative.**
 
 Football Capstone ingests American football game data, finds the plays that

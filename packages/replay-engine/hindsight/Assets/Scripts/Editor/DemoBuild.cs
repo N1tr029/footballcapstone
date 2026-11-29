@@ -1,0 +1,69 @@
+using System;
+using System.IO;
+using TMPro;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEditor.PackageManager;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace Hindsight.EditorTools
+{
+    /// <summary>Reproducible setup/build entry points used by scripts/build_demo.sh.</summary>
+    public static class DemoBuild
+    {
+        const string Scene = "Assets/Scenes/Hindsight.unity";
+
+        [MenuItem("Hindsight/Prepare Demo")]
+        public static void Prepare()
+        {
+            if (Resources.Load<TMP_Settings>("TMP Settings") == null)
+            {
+                var package = PackageInfo.FindForAssetPath("Packages/com.unity.ugui");
+                string essentials = Path.Combine(package.resolvedPath, "Package Resources/TMP Essential Resources.unitypackage");
+                if (!File.Exists(essentials)) throw new FileNotFoundException("TMP essential resources package is missing", essentials);
+                AssetDatabase.ImportPackage(essentials, false);
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            }
+            if (Resources.Load<TMP_Settings>("TMP Settings") == null)
+                throw new Exception("TMP resource import did not complete. Re-run Prepare Demo after import.");
+
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            HindsightSetup.SetupScene();
+            if (UnityEngine.Object.FindAnyObjectByType<HindsightApp>() == null)
+                throw new Exception("Hindsight scene setup failed; inspect the editor log.");
+            EditorSceneManager.SaveScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), Scene);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(Scene, true) };
+            PlayerSettings.companyName = "Hindsight";
+            PlayerSettings.productName = "Hindsight";
+            PlayerSettings.defaultScreenWidth = 1600;
+            PlayerSettings.defaultScreenHeight = 1000;
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Hindsight] Demo scene prepared.");
+        }
+
+        public static void BuildMac()
+        {
+            Prepare();
+            DemoVerify.Run();
+            string pluginPath = "Assets/Plugins/macOS/HindsightFilePicker.bundle";
+            var importer = AssetImporter.GetAtPath(pluginPath) as PluginImporter;
+            if (importer == null) throw new Exception("Build the native file picker first (scripts/build_demo.sh).");
+            importer.SetCompatibleWithAnyPlatform(false);
+            importer.SetCompatibleWithEditor(false);
+            importer.SetCompatibleWithPlatform(BuildTarget.StandaloneOSX, true);
+            importer.SaveAndReimport();
+            string output = Environment.GetEnvironmentVariable("HINDSIGHT_BUILD_PATH");
+            if (string.IsNullOrEmpty(output)) output = "Builds/Hindsight.app";
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { Scene }, locationPathName = output,
+                target = BuildTarget.StandaloneOSX, options = BuildOptions.Development,
+            });
+            if (report.summary.result != BuildResult.Succeeded)
+                throw new Exception($"Hindsight build failed: {report.summary.result}, {report.summary.totalErrors} errors.");
+            Debug.Log($"[Hindsight] Built {output}");
+        }
+    }
+}

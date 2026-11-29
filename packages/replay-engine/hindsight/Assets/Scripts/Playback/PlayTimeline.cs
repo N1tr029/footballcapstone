@@ -41,6 +41,7 @@ namespace Hindsight.Playback
         readonly float[] orientations;  // degrees, 0 = +y, clockwise
         readonly Vector2[] ballPositions;
         readonly bool[] seen;           // [player * FrameCount + frame]: a sample exists
+        readonly bool[] observed;
         readonly bool[] ballSeen;
         readonly string[] latestEvent;  // most recent event at or before each frame
         readonly int[] carriers;        // player index holding the ball per frame, -1 if loose
@@ -68,6 +69,7 @@ namespace Hindsight.Playback
                 slot[Players[p].nflId] = p;
 
             seen = new bool[playerCount * FrameCount];
+            observed = new bool[playerCount * FrameCount];
             var explicitCarrier = new long[FrameCount];
             bool anyExplicitCarrier = false;
             string lastEvent = null;
@@ -102,6 +104,7 @@ namespace Hindsight.Playback
                     positions[k] = new Vector2(s.x, s.y);
                     orientations[k] = s.o;
                     seen[k] = true;
+                    observed[k] = s.PositionObserved;
                 }
             }
 
@@ -227,6 +230,8 @@ namespace Hindsight.Playback
         /// <summary>Whether the player was tracked at the nearest frame (always, on NGS plays).</summary>
         public bool PlayerVisible(int player, float frame) => seen[player * FrameCount + Nearest(frame)];
 
+        public bool PlayerObserved(int player, float frame) => observed[player * FrameCount + Nearest(frame)];
+
         /// <summary>Whether the ball has a position at the nearest frame (always, on NGS plays).</summary>
         public bool BallVisible(float frame) => ballSeen[Nearest(frame)];
 
@@ -235,7 +240,7 @@ namespace Hindsight.Playback
         {
             int f = Nearest(frame), count = 0;
             for (int p = 0; p < Players.Length; p++)
-                if (seen[p * FrameCount + f]) count++;
+                if (observed[p * FrameCount + f]) count++;
             return count;
         }
 

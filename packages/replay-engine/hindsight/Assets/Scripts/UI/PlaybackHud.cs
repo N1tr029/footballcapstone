@@ -29,6 +29,7 @@ namespace Hindsight.UI
         TextMeshProUGUI status;
         TextMeshProUGUI simulatedBadge;
         ShortcutsModal shortcuts;
+        VideoUploadPanel uploader;
         string loadError;
         string hoverText;
 
@@ -71,7 +72,7 @@ namespace Hindsight.UI
             header.text =
                 $"{matchup}   Q{p.quarter} {p.gameClock}   {Ordinal(p.down)} & {p.yardsToGo}   " +
                 $"<size=80%>drive {p.driveNumber}, play {loader.CurrentIndex + 1}/{loader.Plays.Count}</size>\n" +
-                $"<size=80%>{p.description}</size>";
+                $"<size=80%>{p.receiverWhatIf?.Summary ?? p.description}</size>";
 
             // A simulated play must never draw like a measured one. The description
             // says so too, but a description is read once and a badge is on every
@@ -99,7 +100,7 @@ namespace Hindsight.UI
         void ShowSimulated(bool on)
         {
             if (simulatedBadge == null) return;
-            simulatedBadge.gameObject.SetActive(on);
+            simulatedBadge.transform.parent.gameObject.SetActive(on);
         }
 
         // A clip from game film: no quarter, clock or down, and the positions are estimates.
@@ -211,7 +212,7 @@ namespace Hindsight.UI
             if (!p.suggested || p.simulationStartFrameId <= 0) return "";
             return t.FrameIdAt(frame) >= p.simulationStartFrameId
                 ? $"   <color={RecommendedColor}>MODEL PREDICTION</color>"
-                : "   RECORDED";
+                : t.Play.IsFilm ? "   ESTIMATED FROM VIDEO" : "   RECORDED";
         }
 
         /// <summary>On a film clip, how much of the field the camera saw at this frame.</summary>
@@ -222,7 +223,7 @@ namespace Hindsight.UI
             BallState ball = t.Play.frames[f].ball;
             string ballText = !t.BallVisible(frame) ? "ball not seen"
                 : string.IsNullOrEmpty(ball?.dataOrigin) ? "ball" : $"ball: {ball.dataOrigin}";
-            return $"   <color={FilmColor}>{t.VisiblePlayers(frame)}/{t.Players.Length} on camera, {ballText}</color>";
+            return $"   <color={FilmColor}>{t.VisiblePlayers(frame)}/{t.Players.Length} observed; ~ = estimated, {ballText}</color>";
         }
 
         static string Ordinal(int n) => n switch { 1 => "1st", 2 => "2nd", 3 => "3rd", _ => $"{n}th" };
@@ -257,7 +258,7 @@ namespace Hindsight.UI
             controlsRect.anchoredPosition = new Vector2(0f, Margin + navigatorHeight + 6f);
             controlsRect.sizeDelta = new Vector2(-2f * Margin, controlBarHeight);
             controlsRect.gameObject.AddComponent<ControlBar>()
-                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), fontSize);
+                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), () => uploader.Toggle(), fontSize);
 
             status = CreateText(canvas.transform, "Status", top: false);
             ((RectTransform)status.transform).anchoredPosition =
@@ -273,7 +274,7 @@ namespace Hindsight.UI
             navRect.gameObject.AddComponent<PlayNavigator>().Init(loader, text => hoverText = text);
 
             simulatedBadge = BuildSimulatedBadge(canvas.transform);
-            simulatedBadge.gameObject.SetActive(false);
+            ShowSimulated(false);
             // Last, so it draws over everything else.
             var shortcutsRect = new GameObject("ShortcutsModal", typeof(RectTransform)).GetComponent<RectTransform>();
             shortcutsRect.SetParent(canvas.transform, false);
@@ -282,6 +283,13 @@ namespace Hindsight.UI
             shortcutsRect.offsetMin = shortcutsRect.offsetMax = Vector2.zero;
             shortcuts = shortcutsRect.gameObject.AddComponent<ShortcutsModal>();
             shortcuts.Init(fontSize);
+
+            var uploadRect = new GameObject("VideoUpload", typeof(RectTransform)).GetComponent<RectTransform>();
+            uploadRect.SetParent(canvas.transform, false);
+            uploadRect.anchorMin = Vector2.zero; uploadRect.anchorMax = Vector2.one;
+            uploadRect.offsetMin = uploadRect.offsetMax = Vector2.zero;
+            uploader = uploadRect.gameObject.AddComponent<VideoUploadPanel>();
+            uploader.Init(loader);
 
             // Clicks need an EventSystem; the Input System module picks up its default UI actions.
             if (EventSystem.current == null && FindAnyObjectByType<EventSystem>() == null)
@@ -301,8 +309,8 @@ namespace Hindsight.UI
             rt.anchorMin = new Vector2(0.5f, 1f);
             rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = new Vector2(0f, -Margin);
-            rt.sizeDelta = new Vector2(760f, 64f);
+            rt.anchoredPosition = new Vector2(0f, -112f);
+            rt.sizeDelta = new Vector2(620f, 36f);
 
             var background = go.AddComponent<Image>();
             background.color = new Color(0.72f, 0.12f, 0.12f, 0.88f);

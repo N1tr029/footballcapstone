@@ -589,6 +589,12 @@ def _render_clip(name):
             _progress("detection",message)
         elif "anchor:" in message or "paint calibration:" in message:
             _progress("calibration","Finding the field geometry")
+        elif "camera motion:" in message:
+            _progress("calibration", "Following camera movement across the clip")
+        elif "field marks:" in message:
+            _progress("calibration", "Rechecking field markings as the camera moves")
+        elif "uniforms:" in message:
+            _progress("roster", "Separating team uniforms")
         elif "jerseys:" in message:
             _progress("jerseys",message)
         elif "role check" in message:

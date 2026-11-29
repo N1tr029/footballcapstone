@@ -208,9 +208,11 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
         horizon_frac=spec.register.horizon_frac,
         mask_boxes=mask,
     )
+    log("    camera motion: following field geometry across the clip")
     rep = prop.build(_FrameBag(frames), ordered[0], ordered[-1] + 1, spec.step)
     log(f"    propagation: {rep.summary()}")
     if spec.register.resnap:
+        log("    field marks: rechecking geometry against visible yard markings")
         prop.resnap(frames, field_spec, log=log)
     if rep.coverage < 0.9:
         problems.append(f"camera motion only solved on {rep.coverage * 100:.0f}% of frames")
@@ -936,6 +938,7 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
     res.n_boxes = sum(len(v) for v in boxes.values())
 
     if spec.track.pre_teams:
+        log("    uniforms: separating team colors")
         _label_kits(spec, frames, boxes, log)
 
     automatic_identity = spec.track.identity_mode == "sam2" and spec.track.full_roster_frame is None

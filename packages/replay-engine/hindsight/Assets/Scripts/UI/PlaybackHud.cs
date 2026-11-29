@@ -1,3 +1,4 @@
+using Hindsight.Cameras;
 using Hindsight.Data;
 using Hindsight.Playback;
 using TMPro;
@@ -10,27 +11,32 @@ namespace Hindsight.UI
 {
     /// <summary>
     /// Minimal screen overlay built in code: play context at the top, the play navigator bar
-    /// at the bottom, and playback state just above it.
+    /// at the bottom, the control bar above it, and playback state above that.
     /// </summary>
     public class PlaybackHud : MonoBehaviour
     {
         [SerializeField] float fontSize = 22f;
         [SerializeField] float navigatorHeight = 116f;
+        [SerializeField] float followPickerWidth = 360f;
+        [SerializeField] float controlBarHeight = 38f;
 
         const float Margin = 16f;
 
         PlaybackController playback;
         PlayLoader loader;
+        CameraRig cameras;
         TextMeshProUGUI header;
         TextMeshProUGUI status;
         TextMeshProUGUI simulatedBadge;
+        ShortcutsModal shortcuts;
         string loadError;
         string hoverText;
 
-        public void Init(PlaybackController playbackController, PlayLoader playLoader)
+        public void Init(PlaybackController playbackController, PlayLoader playLoader, CameraRig cameraRig)
         {
             playback = playbackController;
             loader = playLoader;
+            cameras = cameraRig;
             BuildCanvas();
             playback.PlayChanged += OnPlayChanged;
             loader.LoadFailed += message => loadError = message;
@@ -45,6 +51,20 @@ namespace Hindsight.UI
         {
             loadError = null;
             PlayData p = timeline.Play;
+            ShowSimulated(p.simulated || p.suggested || p.IsFilm || AnyOrientationInferred(p));
+            simulatedBadge.text = p.simulated || p.suggested
+                ? "SIMULATED — THIS DID NOT HAPPEN"
+                : p.IsFilm ? "ESTIMATED FROM VIDEO" : "FACING DIRECTION ESTIMATED";
+            if (p.suggested)
+            {
+                header.text = SuggestedHeader(timeline);
+                return;
+            }
+            if (p.IsFilm)
+            {
+                header.text = FilmHeader(p);
+                return;
+            }
             string matchup = p.possessionTeam == p.homeTeam
                 ? $"{p.visitorTeam} @ <b>{p.homeTeam}</b>"
                 : $"<b>{p.visitorTeam}</b> @ {p.homeTeam}";
@@ -57,7 +77,6 @@ namespace Hindsight.UI
             // says so too, but a description is read once and a badge is on every
             // frame — which is the standard docs/roles.md sets: "The simulation is
             // never presented as fact. Every simulated frame is labelled."
-            ShowSimulated(p.simulated || AnyOrientationInferred(p));
         }
 
         static bool AnyOrientationInferred(PlayData play)
@@ -83,6 +102,57 @@ namespace Hindsight.UI
             simulatedBadge.gameObject.SetActive(on);
         }
 
+        // A clip from game film: no quarter, clock or down, and the positions are estimates.
+        string FilmHeader(PlayData p)
+        {
+            string situation = p.yardsToGo > 0 ? $"& {p.yardsToGo}   " : "";
+            string next = p.analysisReady
+                ? "Press S for the model's review."
+                : p.analysisBlockers is { Length: > 0 } b
+                    ? $"Not ready for the model: {string.Join("; ", b)}"
+                    : "Not ready for the model yet.";
+            return
+                $"<color={FilmColor}><b>FILM</b></color> {p.description}   " +
+                $"<b>{p.possessionTeam}</b> vs {p.defensiveTeam}   {situation}" +
+                $"<size=80%>clip {loader.CurrentIndex + 1}/{loader.Plays.Count}</size>\n" +
+                $"<size=80%>Estimated from video, not recorded{(p.trackingQuality?.assisted == true ? "; throw and catch marked by hand" : "")}. {next}</size>";
+        }
+
+        const string FilmColor = "#7FC8FF";
+
+        // The suggested play's source has no teams, quarter, clock or drive, so the header shows
+        // the model's verdict instead: who it would have thrown to, and why.
+        string SuggestedHeader(PlayTimeline t)
+        {
+            PlayData p = t.Play;
+            Recommendation rec = p.recommendation;
+            string situation = p.down > 0 ? $"{Ordinal(p.down)} & {p.yardsToGo}   " : "";
+            string verdict = "";
+            if (rec != null && rec.targetNflId != 0)
+            {
+                verdict = rec.targetNflId == rec.targetedNflId
+                    ? $"model agrees with the throw to {PlayerName(t, rec.targetNflId)}   "
+                    : $"model throws to <color={RecommendedColor}>{PlayerName(t, rec.targetNflId)}</color>, " +
+                      $"not {PlayerName(t, rec.targetedNflId)}" +
+                      (rec.separationAdvantageYards > 0 ? $" (+{rec.separationAdvantageYards:0.0} yd open)   " : "   ");
+            }
+            string name = p.IsFilm ? $"<color={FilmColor}>FILM</color> {p.realPlayDescription}" : $"{p.gameId}_{p.playId}";
+            string caveat = p.IsFilm && !string.IsNullOrEmpty(rec?.caveat) ? $" <color=#FFFFFF99>({rec.caveat})</color>" : "";
+            return
+                $"<color={RecommendedColor}><b>SUGGESTED</b></color> {name}   {situation}{verdict}" +
+                $"<size=80%>suggested {loader.CurrentSuggestedIndex + 1}/{loader.Suggested.Count}</size>\n" +
+                $"<size=80%>{rec?.reason ?? p.description}{caveat}</size>";
+        }
+
+        static string PlayerName(PlayTimeline t, long nflId)
+        {
+            PlayerInfo info = System.Array.Find(t.Players, p => p.nflId == nflId);
+            if (info == null) return $"#{nflId}";
+            return string.IsNullOrEmpty(info.name) ? $"{info.position} {nflId}" : info.name;
+        }
+
+        const string RecommendedColor = "#FFC62F";
+
         void Update()
         {
             if (status == null) return;
@@ -97,14 +167,62 @@ namespace Hindsight.UI
                 status.text = "Loading...";
                 return;
             }
+            // Play state, speed and camera are on the control bar, so this line is only what it can't show.
             float frame = playback.CurrentFrame;
-            string state = playback.IsPlaying ? "PLAYING" : "PAUSED";
-            string evt = t.EventAt(frame) ?? "-";
+            string evt = t.EventAt(frame);
             status.text =
-                $"{state}  {playback.Speed:0.##}x   frame {t.FrameIdAt(frame)}/{t.Play.frames[t.FrameCount - 1].frameId}" +
-                $"   {(frame - t.SnapIndex) / t.FrameRate:+0.0;-0.0}s from snap   {evt}" +
+                $"<color=#FFFFFFAA>frame {t.FrameIdAt(frame)}/{t.Play.frames[t.FrameCount - 1].frameId}" +
+                $"   {(frame - t.SnapIndex) / t.FrameRate:+0.0;-0.0}s from snap" +
+                (evt != null ? $"   {evt}" : "") + "</color>" +
+                SourceLabel(t, frame) +
+                FilmLabel(t, frame) +
                 (loader.IsLoading ? "   loading..." : "") +
-                $"\n<size=75%><color=#AAB4C0>{hoverText ?? PlaybackInput.Help}</color></size>";
+                (cameras != null && cameras.IsFollowView ? $"   <color=#FFFFFFAA>{CameraLabel(t, frame)}</color>" : "") +
+                (hoverText != null ? $"\n<size=75%><color=#FFFFFF99>{hoverText}</color></size>" : "");
+        }
+
+        string CameraLabel(PlayTimeline t, float frame)
+        {
+            if (cameras == null) return "";
+            string view = cameras.Current switch
+            {
+                CameraRig.View.TopDown => "top-down",
+                CameraRig.View.Broadcast => "broadcast",
+                CameraRig.View.FirstPerson => "first person",
+                _ => "third person",
+            };
+            if (!cameras.IsFollowView) return $"[{view}]";
+
+            int subject = -1;
+            if (cameras.FollowedPlayerId != 0)
+                subject = System.Array.FindIndex(t.Players, p => p.nflId == cameras.FollowedPlayerId);
+            else
+                subject = t.CarrierAt(frame);
+            string who = subject < 0
+                ? "ball"
+                : $"{t.Players[subject].club} {t.Players[subject].NumberLabel} {t.Players[subject].name}";
+            return $"[{view}: {who}]";
+        }
+
+        /// <summary>On a suggested play, whether this frame is recorded tracking or the model's prediction.</summary>
+        static string SourceLabel(PlayTimeline t, float frame)
+        {
+            PlayData p = t.Play;
+            if (!p.suggested || p.simulationStartFrameId <= 0) return "";
+            return t.FrameIdAt(frame) >= p.simulationStartFrameId
+                ? $"   <color={RecommendedColor}>MODEL PREDICTION</color>"
+                : "   RECORDED";
+        }
+
+        /// <summary>On a film clip, how much of the field the camera saw at this frame.</summary>
+        static string FilmLabel(PlayTimeline t, float frame)
+        {
+            if (!t.Play.IsFilm) return "";
+            int f = Mathf.Clamp(Mathf.RoundToInt(frame), 0, t.FrameCount - 1);
+            BallState ball = t.Play.frames[f].ball;
+            string ballText = !t.BallVisible(frame) ? "ball not seen"
+                : string.IsNullOrEmpty(ball?.dataOrigin) ? "ball" : $"ball: {ball.dataOrigin}";
+            return $"   <color={FilmColor}>{t.VisiblePlayers(frame)}/{t.Players.Length} on camera, {ballText}</color>";
         }
 
         static string Ordinal(int n) => n switch { 1 => "1st", 2 => "2nd", 3 => "3rd", _ => $"{n}th" };
@@ -121,8 +239,29 @@ namespace Hindsight.UI
             scaler.matchWidthOrHeight = 0.5f;
 
             header = CreateText(canvas.transform, "Header", top: true);
+            // Leave the top-right corner for the follow picker.
+            var headerRect = (RectTransform)header.transform;
+            headerRect.offsetMax = new Vector2(headerRect.offsetMax.x - followPickerWidth - Margin, headerRect.offsetMax.y);
+
+            var pickerRect = new GameObject("FollowPicker", typeof(RectTransform)).GetComponent<RectTransform>();
+            pickerRect.SetParent(canvas.transform, false);
+            pickerRect.anchorMin = pickerRect.anchorMax = pickerRect.pivot = Vector2.one;
+            pickerRect.anchoredPosition = new Vector2(-Margin, -Margin);
+            pickerRect.sizeDelta = new Vector2(followPickerWidth, 36f);
+            pickerRect.gameObject.AddComponent<FollowPicker>().Init(playback, cameras, fontSize);
+            var controlsRect = new GameObject("ControlBar", typeof(RectTransform)).GetComponent<RectTransform>();
+            controlsRect.SetParent(canvas.transform, false);
+            controlsRect.anchorMin = Vector2.zero;
+            controlsRect.anchorMax = new Vector2(1f, 0f);
+            controlsRect.pivot = new Vector2(0.5f, 0f);
+            controlsRect.anchoredPosition = new Vector2(0f, Margin + navigatorHeight + 6f);
+            controlsRect.sizeDelta = new Vector2(-2f * Margin, controlBarHeight);
+            controlsRect.gameObject.AddComponent<ControlBar>()
+                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), fontSize);
+
             status = CreateText(canvas.transform, "Status", top: false);
-            ((RectTransform)status.transform).anchoredPosition = new Vector2(0f, Margin + navigatorHeight + 6f);
+            ((RectTransform)status.transform).anchoredPosition =
+                new Vector2(0f, Margin + navigatorHeight + 6f + controlBarHeight + 6f);
 
             var navRect = new GameObject("PlayNavigator", typeof(RectTransform)).GetComponent<RectTransform>();
             navRect.SetParent(canvas.transform, false);
@@ -135,6 +274,14 @@ namespace Hindsight.UI
 
             simulatedBadge = BuildSimulatedBadge(canvas.transform);
             simulatedBadge.gameObject.SetActive(false);
+            // Last, so it draws over everything else.
+            var shortcutsRect = new GameObject("ShortcutsModal", typeof(RectTransform)).GetComponent<RectTransform>();
+            shortcutsRect.SetParent(canvas.transform, false);
+            shortcutsRect.anchorMin = Vector2.zero;
+            shortcutsRect.anchorMax = Vector2.one;
+            shortcutsRect.offsetMin = shortcutsRect.offsetMax = Vector2.zero;
+            shortcuts = shortcutsRect.gameObject.AddComponent<ShortcutsModal>();
+            shortcuts.Init(fontSize);
 
             // Clicks need an EventSystem; the Input System module picks up its default UI actions.
             if (EventSystem.current == null && FindAnyObjectByType<EventSystem>() == null)

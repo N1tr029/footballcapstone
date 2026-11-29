@@ -8,21 +8,16 @@ using UnityEngine;
 namespace Hindsight.EditorTools
 {
     /// <summary>
-    /// Generates the materials and prefabs from code and adds the app to the open scene,
-    /// so nothing has to be hand-edited. Safe to re-run; it overwrites the generated assets.
-    /// Prefabs are only regenerated when missing, so swapped-in models are kept.
+    /// Generates the field material, builds the player and ball prefabs from the models in
+    /// Assets/Art (AnimatedPlayerSetup, BallModelSetup) and adds the app to the open scene,
+    /// so nothing has to be hand-edited. Safe to re-run; existing prefabs are kept (re-run
+    /// Setup Animated Player / Setup Football Model to rebuild them).
     /// </summary>
     public static class HindsightSetup
     {
         const string MaterialsFolder = "Assets/Art/Materials";
-        const string PrefabsFolder = "Assets/Prefabs";
         const string UnlitPath = MaterialsFolder + "/Unlit.mat";
-        const string BallMaterialPath = MaterialsFolder + "/Ball.mat";
-        const string PlayerPrefabPath = PrefabsFolder + "/Player.prefab";
-        const string BallPrefabPath = PrefabsFolder + "/Ball.prefab";
         const string UnlitShader = "Universal Render Pipeline/Unlit";
-
-        static readonly Color BallColor = new Color32(0xFF, 0x7A, 0x1A, 0xFF);
 
         [MenuItem("Hindsight/Setup Scene")]
         public static void SetupScene()
@@ -30,25 +25,15 @@ namespace Hindsight.EditorTools
             if (!EnsureTmpResources()) return;
 
             Material unlit = EnsureMaterial(UnlitPath, Color.white);
-            Material ballMaterial = EnsureMaterial(BallMaterialPath, BallColor);
-            if (unlit == null || ballMaterial == null) return;
+            if (unlit == null) return;
 
-            PlayerView player = AssetDatabase.LoadAssetAtPath<PlayerView>(PlayerPrefabPath) ?? CreatePlayerPrefab(unlit);
-            BallView ball = AssetDatabase.LoadAssetAtPath<BallView>(BallPrefabPath) ?? CreateBallPrefab(ballMaterial);
+            // Built from the models in Assets/Art the first time; later runs reuse the prefabs.
+            PlayerView player = AnimatedPlayerSetup.LoadOrBuild();
+            BallView ball = BallModelSetup.LoadOrBuild();
+            if (player == null || ball == null) return;
+            GameObject goalPost = GoalPostSetup.LoadOrBuild(); // optional; the field is fine without
 
-            AddAppToScene(unlit, player, ball);
-        }
-
-        [MenuItem("Hindsight/Regenerate Prefabs")]
-        public static void RegeneratePrefabs()
-        {
-            if (!EnsureTmpResources()) return;
-            Material unlit = EnsureMaterial(UnlitPath, Color.white);
-            Material ballMaterial = EnsureMaterial(BallMaterialPath, BallColor);
-            if (unlit == null || ballMaterial == null) return;
-            CreatePlayerPrefab(unlit);
-            CreateBallPrefab(ballMaterial);
-            Debug.Log("[Hindsight] Regenerated Player and Ball prefabs.");
+            AddAppToScene(unlit, player, ball, goalPost);
         }
 
         static bool EnsureTmpResources()
@@ -78,25 +63,12 @@ namespace Hindsight.EditorTools
             return material;
         }
 
-        static PlayerView CreatePlayerPrefab(Material unlit)
+        /// <summary>The jersey number floating above a player, always facing the camera.</summary>
+        internal static TextMeshPro CreateNumberLabel(Transform parent, float height)
         {
-            EnsureFolder(PrefabsFolder);
-            var root = new GameObject("Player");
-            var view = root.AddComponent<PlayerView>();
-
-            // Body: 0.9 yd wide, 0.8 yd tall (cylinder primitive is 2 units tall).
-            GameObject body = Primitive(PrimitiveType.Cylinder, "Body", root.transform, unlit);
-            body.transform.localPosition = new Vector3(0f, 0.4f, 0f);
-            body.transform.localScale = new Vector3(0.9f, 0.4f, 0.9f);
-
-            // Facing marker on the front (+z) edge.
-            GameObject facing = Primitive(PrimitiveType.Cube, "Facing", root.transform, unlit);
-            facing.transform.localPosition = new Vector3(0f, 0.55f, 0.45f);
-            facing.transform.localScale = new Vector3(0.3f, 0.3f, 0.3f);
-
             var label = new GameObject("Number", typeof(RectTransform));
-            label.transform.SetParent(root.transform, false);
-            label.transform.localPosition = new Vector3(0f, 0.85f, 0f);
+            label.transform.SetParent(parent, false);
+            label.transform.localPosition = new Vector3(0f, height, 0f);
             label.AddComponent<Billboard>();
             var text = label.AddComponent<TextMeshPro>();
             text.text = "00";
@@ -105,28 +77,10 @@ namespace Hindsight.EditorTools
             text.alignment = TextAlignmentOptions.Center;
             text.textWrappingMode = TextWrappingModes.NoWrap;
             text.rectTransform.sizeDelta = new Vector2(2f, 1f);
-
-            var so = new SerializedObject(view);
-            SetArray(so.FindProperty("jerseyRenderers"), body.GetComponent<Renderer>());
-            SetArray(so.FindProperty("trimRenderers"), facing.GetComponent<Renderer>());
-            so.FindProperty("numberLabel").objectReferenceValue = text;
-            so.ApplyModifiedPropertiesWithoutUndo();
-
-            return SavePrefab(root, PlayerPrefabPath).GetComponent<PlayerView>();
+            return text;
         }
 
-        static BallView CreateBallPrefab(Material ballMaterial)
-        {
-            EnsureFolder(PrefabsFolder);
-            var root = new GameObject("Ball");
-            root.AddComponent<BallView>();
-            // Exaggerated football (real one is ~0.3 yd long) so it reads at full-field zoom.
-            GameObject mesh = Primitive(PrimitiveType.Sphere, "Mesh", root.transform, ballMaterial);
-            mesh.transform.localScale = new Vector3(0.4f, 0.4f, 0.65f);
-            return SavePrefab(root, BallPrefabPath).GetComponent<BallView>();
-        }
-
-        static void AddAppToScene(Material unlit, PlayerView player, BallView ball)
+        static void AddAppToScene(Material unlit, PlayerView player, BallView ball, GameObject goalPost)
         {
             var app = Object.FindAnyObjectByType<HindsightApp>();
             if (app == null)
@@ -140,6 +94,7 @@ namespace Hindsight.EditorTools
             so.FindProperty("unlitMaterial").objectReferenceValue = unlit;
             so.FindProperty("playerPrefab").objectReferenceValue = player;
             so.FindProperty("ballPrefab").objectReferenceValue = ball;
+            so.FindProperty("goalPostPrefab").objectReferenceValue = goalPost;
             so.ApplyModifiedProperties();
 
             // The app creates its own cameras; remove other scene cameras so they don't render over it.
@@ -155,34 +110,21 @@ namespace Hindsight.EditorTools
             Debug.Log("[Hindsight] Scene ready. Save the scene and press Play.");
         }
 
-        static GameObject Primitive(PrimitiveType type, string objectName, Transform parent, Material material)
-        {
-            GameObject go = GameObject.CreatePrimitive(type);
-            go.name = objectName;
-            go.transform.SetParent(parent, false);
-            Object.DestroyImmediate(go.GetComponent<Collider>());
-            var renderer = go.GetComponent<Renderer>();
-            renderer.sharedMaterial = material;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
-            return go;
-        }
-
-        static GameObject SavePrefab(GameObject root, string path)
+        internal static GameObject SavePrefab(GameObject root, string path)
         {
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
             Object.DestroyImmediate(root);
             return prefab;
         }
 
-        static void SetArray(SerializedProperty array, params Object[] values)
+        internal static void SetArray(SerializedProperty array, params Object[] values)
         {
             array.arraySize = values.Length;
             for (int i = 0; i < values.Length; i++)
                 array.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
         }
 
-        static void EnsureFolder(string path)
+        internal static void EnsureFolder(string path)
         {
             if (AssetDatabase.IsValidFolder(path)) return;
             string parent = System.IO.Path.GetDirectoryName(path)?.Replace('\\', '/');

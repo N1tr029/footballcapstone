@@ -22,6 +22,16 @@ namespace Hindsight.Playback
         [SerializeField] float ballGroundHeight = 0.15f;
         [Tooltip("Ball height while carried. Above the player bodies so it stays visible top-down.")]
         [SerializeField] float ballCarryHeight = 1.2f;
+        [Tooltip("Frames to ease the ball into a carrier's hands (catch, handoff) and back out (throw). " +
+                 "While carried it sits at the carrier's hold point instead of its jittery tracked position.")]
+        [SerializeField] float carryBlendFrames = 3f;
+        [Tooltip("Spiral of a thrown ball, degrees per second of play time (a real spiral is ~3600).")]
+        [SerializeField] float spiralDegreesPerSecond = 2400f;
+        [Tooltip("The tackled ball carrier starts falling this many seconds before the tackle event, " +
+                 "so they hit the turf about when the data says they were down.")]
+        [SerializeField] float fallLeadSeconds = 0.5f;
+        [Tooltip("How far the ball rolls out of a tackled carrier's hands once they hit the turf, yards.")]
+        [SerializeField] float tackleRollYards = 1.2f;
 
         public PlayTimeline Timeline { get; private set; }
         public bool IsPlaying { get; private set; }
@@ -33,6 +43,8 @@ namespace Hindsight.Playback
         /// <summary>The spawned player views, in the play's roster order. Read-only:
         /// the list is rebuilt on every SetPlay, so hold an index, not a reference.</summary>
         public IReadOnlyList<PlayerView> Players => views;
+        /// <summary>Spawned player visuals, in the same order as Timeline.Players.</summary>
+        public IReadOnlyList<PlayerView> PlayerViews => views;
 
         public event Action<PlayTimeline> PlayChanged;
 
@@ -40,6 +52,7 @@ namespace Hindsight.Playback
         Transform viewRoot;
         BallView ball;
         float elapsed; // seconds of play time since frame 0
+        float endTime; // when playback stops: the last frame, or later if a tackle animation is still going
 
         public void Configure(PlayerView player, BallView ballView)
         {
@@ -51,6 +64,7 @@ namespace Hindsight.Playback
         {
             Timeline = new PlayTimeline(play);
             SpawnViews();
+            endTime = EndTime();
             ball.ResetHeading();
             Restart();
             IsPlaying = true;
@@ -60,7 +74,7 @@ namespace Hindsight.Playback
         public void TogglePlay()
         {
             if (Timeline == null) return;
-            if (!IsPlaying && CurrentFrame >= Timeline.LastFrame) Restart();
+            if (!IsPlaying && elapsed >= endTime - 1e-4f) Restart();
             IsPlaying = !IsPlaying;
         }
 
@@ -83,6 +97,14 @@ namespace Hindsight.Playback
             SeekFrame(start);
         }
 
+        /// <summary>Pause and jump to a fractional frame (the control bar's scrubber).</summary>
+        public void Scrub(float frame)
+        {
+            if (Timeline == null) return;
+            IsPlaying = false;
+            SeekFrame(frame);
+        }
+
         public void SetSpeedIndex(int index) => SpeedIndex = Mathf.Clamp(index, 0, Speeds.Length - 1);
 
         public void SeekFrame(float frame)
@@ -98,9 +120,10 @@ namespace Hindsight.Playback
             if (IsPlaying)
             {
                 elapsed += Time.deltaTime * Speed;
-                if (elapsed >= Timeline.Duration)
+                // Past the last frame everyone holds their final position while the fall finishes.
+                if (elapsed >= endTime)
                 {
-                    elapsed = Timeline.Duration;
+                    elapsed = endTime;
                     IsPlaying = false;
                 }
             }
@@ -110,18 +133,125 @@ namespace Hindsight.Playback
         void Apply()
         {
             float frame = CurrentFrame;
+            float rate = IsPlaying ? Speed : 0f;
             for (int p = 0; p < views.Count; p++)
             {
                 Vector2 xy = Timeline.PlayerPosition(p, frame);
-                views[p].SetPose(new Vector3(xy.x, 0f, xy.y), Timeline.PlayerOrientation(p, frame));
+                float fallen = p == Timeline.TackledPlayer
+                    ? (frame - Timeline.TackleIndex) / Timeline.FrameRate + fallLeadSeconds
+                    : -1f;
+                // Once falling, keep the facing they went down with. The tracked orientation keeps
+                // drifting in the pile, which would spin the body on the turf.
+                float yaw = Timeline.PlayerOrientation(p, fallen >= 0f ? frame - fallen * Timeline.FrameRate : frame);
+                views[p].SetPose(new Vector3(xy.x, 0f, xy.y), yaw);
+                views[p].SetFallen(fallen);
+                views[p].SetMotion(LocalVelocity(p, frame, yaw), rate);
+                views[p].SetTracked(Timeline.PlayerVisible(p, frame));
             }
 
             Vector2 b = Timeline.BallPosition(frame);
-            ball.SetPosition(new Vector3(b.x, BallHeight(frame), b.y));
+            var position = new Vector3(b.x, BallHeight(frame), b.y);
+            // The ball is tracked separately from the players and wobbles around the carrier by up
+            // to a yard; pin it to their hands instead. Players are posed above, so this is current.
+            int holder = Timeline.BallHolderAt(frame, carryBlendFrames, out float hold);
+            if (holder >= 0 && holder < views.Count)
+                position = Vector3.Lerp(position, views[holder].BallHoldPosition, hold);
+            bool dead = Timeline.IsBallDead(frame);
+            // The tackled player is the carrier at the tackle by definition, so this doesn't depend on
+            // the carrier guess surviving the pile.
+            if (Timeline.TackledPlayer >= 0 && TackleBall(frame, position, out Vector3 loose, out float rollYaw, out float roll))
+                ball.SetRolling(loose, rollYaw, roll);
+            else
+                ball.SetPosition(position, Spiral(frame), lying: dead);
+            ball.SetVisible(dead || Timeline.BallVisible(frame));
         }
+
+        const float BallRadius = 0.1f; // yd, across the middle of the ball, for how fast it turns as it rolls
+        const float RollSeconds = 0.35f; // time constant of the roll slowing down
+        const float RollAngle = 25f; // degrees off the faller's facing, so it squirts out to the side
+
+        /// <summary>The tackled carrier's ball: from their hands down to the turf just ahead of them by
+        /// the time they land (the tackle event), then rolling out a little and stopping. Worked out
+        /// from the frame alone, so scrubbing and slow motion agree. False until they start to fall.</summary>
+        bool TackleBall(float frame, Vector3 held, out Vector3 position, out float rollYaw, out float roll)
+        {
+            position = held; rollYaw = 0f; roll = 0f;
+            float fallen = (frame - Timeline.TackleIndex) / Timeline.FrameRate + fallLeadSeconds;
+            if (fallen < 0f || views[Timeline.TackledPlayer].FallClipLength <= 0f) return false;
+
+            int p = Timeline.TackledPlayer;
+            float startFrame = Timeline.TackleIndex - fallLeadSeconds * Timeline.FrameRate;
+            float yaw = Timeline.PlayerOrientation(p, startFrame); // the facing they went down with
+            Vector3 forward = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+            Vector2 down = Timeline.PlayerPosition(p, Timeline.TackleIndex);
+            // Where their arms hit the turf, about a yard ahead of their feet.
+            Vector3 landing = new Vector3(down.x, ballGroundHeight, down.y) + forward * 0.9f;
+
+            float impact = Mathf.Max(fallLeadSeconds, 0.05f);
+            if (fallen < impact)
+            {
+                float t = fallen / impact;
+                position = Vector3.Lerp(held, landing, t * t); // accelerating, like the body
+                rollYaw = yaw + RollAngle;
+                return true;
+            }
+
+            rollYaw = yaw + RollAngle;
+            Vector3 direction = Quaternion.Euler(0f, rollYaw, 0f) * Vector3.forward;
+            float distance = tackleRollYards * (1f - Mathf.Exp(-(fallen - impact) / RollSeconds));
+            position = landing + direction * distance;
+            roll = distance / BallRadius * Mathf.Rad2Deg;
+            return true;
+        }
+
+        /// <summary>The tracking often stops right at the tackle, before the fall is over, so play
+        /// on until it lands. Scrubbing still stops at the last frame.</summary>
+        float EndTime()
+        {
+            float end = Timeline.Duration;
+            int p = Timeline.TackledPlayer;
+            if (p >= 0 && p < views.Count && views[p].FallClipLength > 0f)
+                end = Mathf.Max(end, Timeline.TackleIndex / Timeline.FrameRate - fallLeadSeconds + views[p].FallClipLength);
+            return end;
+        }
+
+        /// <summary>Roll of the ball in flight, from the release; 0 otherwise. Derived from the frame,
+        /// not accumulated, so scrubbing and slow motion stay consistent.</summary>
+        float Spiral(float frame)
+        {
+            ThrowArc.Window t = Timeline.Throw;
+            if (!t.IsValid || frame <= t.Start || frame >= t.End) return 0f;
+            return (frame - t.Start) / Timeline.FrameRate * spiralDegreesPerSecond;
+        }
+
+        /// <summary>Velocity in yd/s relative to the player's facing (x = right, y = forward),
+        /// over two frames to smooth the 10 Hz tracking noise.</summary>
+        Vector2 LocalVelocity(int player, float frame, float yaw)
+        {
+            Vector2 v = (Timeline.PlayerPosition(player, frame + 1f) - Timeline.PlayerPosition(player, frame - 1f))
+                * (Timeline.FrameRate * 0.5f);
+            float r = yaw * Mathf.Deg2Rad, sin = Mathf.Sin(r), cos = Mathf.Cos(r);
+            return new Vector2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+        }
+
+        /// <summary>yd/s², for the drop of an incomplete pass.</summary>
+        const float Gravity = 10.7f;
+        /// <summary>Share of its landing speed the ball keeps on its one bounce.</summary>
+        const float Bounce = 0.3f;
 
         float BallHeight(float frame)
         {
+            // An incomplete pass drops from where it arrived, bounces once and stays down.
+            float t = Timeline.SecondsDead(frame);
+            if (t >= 0f)
+            {
+                float drop = Mathf.Max(ballCarryHeight - ballGroundHeight, 0f);
+                float fall = Mathf.Sqrt(2f * drop / Gravity);
+                if (t < fall) return ballCarryHeight - 0.5f * Gravity * t * t;
+                float up = Bounce * Gravity * fall, s = t - fall;
+                return ballGroundHeight + Mathf.Max(0f, up * s - 0.5f * Gravity * s * s);
+            }
+
             // Rises from the turf into the QB's hands over the first few frames after the snap.
             float lift = Mathf.Clamp01((frame - Timeline.SnapIndex) / 3f);
             float baseHeight = Mathf.Lerp(ballGroundHeight, ballCarryHeight, lift);
@@ -146,10 +276,15 @@ namespace Hindsight.Playback
             if (views.Count > players.Length)
                 views.RemoveRange(players.Length, views.Count - players.Length);
 
+            // On a suggested play, the receiver the model would have thrown to stands out.
+            long recommended = play.suggested && play.recommendation != null ? play.recommendation.targetNflId : 0;
             for (int p = 0; p < players.Length; p++)
             {
                 bool isHome = players[p].club == play.homeTeam;
-                views[p].Setup(players[p], TeamColors.For(players[p].club, isHome));
+                TeamColors.Kit kit = recommended != 0 && players[p].nflId == recommended
+                    ? TeamColors.Recommended
+                    : TeamColors.For(players[p].club, isHome);
+                views[p].Setup(players[p], kit);
             }
         }
     }

@@ -36,7 +36,9 @@ namespace Hindsight.UI
             connection=ReviewUi.Text(bar,"Connecting…",600,25,280,28,15,UiStyle.TextMuted);
             Right(ReviewUi.Button(bar,"Upload video",0,14,180,44,OpenUpload,true),210);
             Right(ReviewUi.Button(bar,"Settings & help",0,14,170,44,OpenHelp),24);
-            ContextBar=ReviewUi.Panel(transform,"Current game and clip",18,86,1494,104);
+            var contextBar=ReviewUi.Panel(transform,"Current game and clip",18,86,1494,104);
+            contextBar.anchorMin=new Vector2(0,1);contextBar.anchorMax=Vector2.one;
+            contextBar.sizeDelta=new Vector2(-406,104);ContextBar=contextBar;
 
             var panel=ReviewUi.Panel(transform,"Replay tools",0,88,350,798);
             panel.anchorMin=panel.anchorMax=panel.pivot=Vector2.one;panel.anchoredPosition=new Vector2(-18,-88);

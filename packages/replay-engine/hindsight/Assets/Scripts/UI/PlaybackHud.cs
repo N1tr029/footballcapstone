@@ -152,8 +152,8 @@ namespace Hindsight.UI
             var workspaceRect=(RectTransform)workspaceGo.transform;workspaceRect.anchorMin=Vector2.zero;workspaceRect.anchorMax=Vector2.one;workspaceRect.offsetMin=workspaceRect.offsetMax=Vector2.zero;
             workspace=workspaceGo.AddComponent<ReviewWorkspace>();workspace.Init(loader,playback,cameras,uploader);
             var headerRect=header.rectTransform;headerRect.SetParent(workspace.ContextBar,false);
-            headerRect.anchorMin=headerRect.anchorMax=headerRect.pivot=new Vector2(0,1);
-            headerRect.anchoredPosition=new Vector2(22,-14);headerRect.sizeDelta=new Vector2(1100,80);header.fontSize=28;
+            headerRect.anchorMin=headerRect.pivot=new Vector2(0,1);headerRect.anchorMax=Vector2.one;
+            headerRect.anchoredPosition=new Vector2(22,-14);headerRect.sizeDelta=new Vector2(-342,80);header.fontSize=28;
             var badgeRect=(RectTransform)simulatedBadge.transform.parent;badgeRect.SetParent(workspace.ContextBar,false);
             badgeRect.anchorMin=badgeRect.anchorMax=badgeRect.pivot=Vector2.one;
             badgeRect.anchoredPosition=new Vector2(-20,-22);badgeRect.sizeDelta=new Vector2(280,58);

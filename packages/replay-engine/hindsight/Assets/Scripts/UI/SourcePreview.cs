@@ -14,7 +14,7 @@ namespace Hindsight.UI
     {
         PlayLoader loader;PlaybackController playback;RectTransform panel;VideoPlayer video;RenderTexture texture;
         RawImage image;TextMeshProUGUI message;string source,localFile;
-        bool seeking,needsFrame,priming,loading,failed;float seekStarted;int version;UnityWebRequest download;
+        bool seeking,needsFrame,loading,failed;float seekStarted;double presentedTime=-1;int version;UnityWebRequest download;
         public void Init(PlayLoader l,PlaybackController p)
         {
             loader=l;playback=p;panel=ReviewUi.Panel(transform,"Original footage",20,165,510,382);
@@ -29,22 +29,26 @@ namespace Hindsight.UI
             video.errorReceived+=(v,error)=>Unavailable();
             video.sendFrameReadyEvents=true;
             video.frameReady+=(v,frame)=>{
-                if(priming){priming=false;return;}
-                if(seeking||!panel.gameObject.activeSelf)return;
-                needsFrame=false;message.gameObject.SetActive(false);image.enabled=true;
+                if(!panel.gameObject.activeSelf)return;
+                presentedTime=v.frameRate>0?frame/v.frameRate:v.time;
+                bool matched=Math.Abs(presentedTime-TargetTime())<=Tolerance();
+                needsFrame=!matched;
+                if(!matched)return;
+                seeking=false;message.gameObject.SetActive(false);image.enabled=true;
                 if(!playback.IsPlaying&&v.isPlaying)v.Pause();
             };
             // AVFoundation may finish a seek without presenting its decoded frame
             // while paused. Run the decoder until frameReady, then pause again.
-            video.seekCompleted+=v=>seeking=false;
-            video.prepareCompleted+=v=>{loading=false;seeking=false;priming=needsFrame=true;if(panel.gameObject.activeSelf)v.Play();};
+            // Only frameReady acknowledges a seek: an older decoded frame can
+            // arrive after seekCompleted, and pausing on that frame cancels it.
+            video.prepareCompleted+=v=>{loading=false;seeking=false;needsFrame=true;if(panel.gameObject.activeSelf)v.Play();};
             loader.PlayLoaded+=OnPlay;panel.gameObject.SetActive(false);
         }
         void OnPlay(PlayData play)
         {
             string next=play.sourceVideo?.url;
             if(next==source)return;
-            version++;download?.Abort();download=null;source=next;seeking=needsFrame=priming=loading=failed=false;
+            version++;download?.Abort();download=null;source=next;seeking=needsFrame=loading=failed=false;presentedTime=-1;
             video.Stop();DeleteLocal();panel.gameObject.SetActive(false);
         }
         public void Toggle()
@@ -54,7 +58,7 @@ namespace Hindsight.UI
             if(panel.gameObject.activeSelf)
             {
                 transform.SetAsLastSibling();
-                if(failed){video.Stop();DeleteLocal();loading=priming=needsFrame=seeking=false;}
+                if(failed){video.Stop();DeleteLocal();loading=needsFrame=seeking=false;presentedTime=-1;}
                 failed=false;
                 if(!video.isPrepared){message.gameObject.SetActive(true);message.text="Loading source footage…";}
             }
@@ -64,18 +68,21 @@ namespace Hindsight.UI
         {
             if(video==null||!panel.gameObject.activeSelf||failed)return;
             if(!video.isPrepared){if(!loading)PrepareLocal();return;}
-            if(priming){if(!video.isPlaying)video.Play();return;}
-            var timeline=playback.Timeline;var mapping=timeline?.Play.sourceVideo;if(mapping==null)return;
-            double time=mapping.snapSeconds+(playback.CurrentFrame-timeline.SnapIndex)/timeline.FrameRate;
-            double lastFrame=video.frameRate>0?System.Math.Max(0,video.length-1/video.frameRate):System.Math.Max(0,video.length-.05);
-            time=System.Math.Clamp(time,0,lastFrame);
-            // Some native decoders omit the completion callback at end-of-file.
-            // Keep the latest replay position eligible rather than latching forever.
+            double time=TargetTime();
             if(seeking && Time.realtimeSinceStartup-seekStarted>1f)seeking=false;
-            if(!seeking && System.Math.Abs(video.time-time)>.2){seeking=needsFrame=true;seekStarted=Time.realtimeSinceStartup;video.time=time;}
+            if(presentedTime>=0 && !seeking && Math.Abs(presentedTime-time)>Tolerance())
+            {seeking=needsFrame=true;seekStarted=Time.realtimeSinceStartup;video.time=time;}
             video.playbackSpeed=playback.Speed;
             if((playback.IsPlaying||needsFrame)&&!video.isPlaying)video.Play();
             else if(!playback.IsPlaying&&!needsFrame&&video.isPlaying)video.Pause();
+        }
+        double Tolerance()=>playback.IsPlaying ? .2 : Math.Max(.04,video.frameRate>0?2/video.frameRate:.04);
+        double TargetTime()
+        {
+            var timeline=playback.Timeline;var mapping=timeline?.Play.sourceVideo;if(mapping==null)return 0;
+            double time=mapping.snapSeconds+(playback.CurrentFrame-timeline.SnapIndex)/timeline.FrameRate;
+            double lastFrame=video.frameRate>0?System.Math.Max(0,video.length-1/video.frameRate):System.Math.Max(0,video.length-.05);
+            return Math.Clamp(time,0,lastFrame);
         }
         async void PrepareLocal()
         {

@@ -48,8 +48,9 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
   a Mac bundle-relative startup path error and omitted TorchVision 0.29 native libraries.
   Both platform builds now require a real detector inference pass before packaging succeeds.
   Final native preview checks also found stalled paused/HTTP source seeking. The
-  local-file/decoded-frame fix compiles for both players; its final visual acceptance
-  is waiting for the Mac to be unlocked.
+  local-file/decoded-frame fix passed native Mac start/middle/end seeking, backward
+  seeking after the end, and play/pause synchronization on November 30.
+  Source updates wait for the actual decoded frame rather than seek completion alone.
 - Windows backend CI passed detector inference, API/model, upload and H.264 preview checks
   at commit `0affcb1` (run `46352919668`). A real Windows GUI launch remains
   a separate acceptance check.
@@ -60,7 +61,7 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
 CodeRabbit raised **13 issues: 3 major and 10 minor**. All were addressed in source.
 The review covered 50 source/configuration files, including the new helpers, excluding
 baked Unity artifacts. Later packaging/guard/workflow/source-preview additions were validated separately;
-final native source-scrubbing acceptance is still pending.
+native source-scrubbing acceptance passed on November 30.
 
 ### Major
 
@@ -110,8 +111,8 @@ this limitation in provenance and review notes.
 
 ## Preview artifacts
 
-- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,062,763 bytes).
-- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,464,992 bytes).
+- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,062,931 bytes).
+- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,465,059 bytes).
 - Both archives passed CRC checks and contain the platform-specific local service.
   The Windows archive combines the local Unity player with the successful Windows CI backend.
 - SHA-256 values are recorded in `runs/demo/desktop-preview-artifacts.json`.
@@ -124,9 +125,8 @@ The file-backed download avoids retaining the full video body in managed memory.
 
 ## Remaining release actions
 
-1. Unlock the Mac and finish start/middle/end paused-source scrubbing checks.
-2. Reduce the 23-minute cold analysis time while checking identity/foot-position accuracy.
-3. Exercise the Windows GUI, native chooser and an actual Ollama-backed upload on Windows.
-4. Verify fresh-machine model downloads; finish publisher signing and Mac notarization.
-5. Extend held-out football-clip accuracy measurements. Constant roster size alone does
+1. Reduce the 23-minute cold analysis time while checking identity/foot-position accuracy.
+2. Exercise the Windows GUI, native chooser and an actual Ollama-backed upload on Windows.
+3. Verify fresh-machine model downloads; finish publisher signing and Mac notarization.
+4. Extend held-out football-clip accuracy measurements. Constant roster size alone does
    not prove that the underlying player identities or field coordinates are correct.

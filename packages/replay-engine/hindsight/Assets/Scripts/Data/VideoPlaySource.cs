@@ -25,13 +25,15 @@ namespace Hindsight.Data
         const string ExamplePrefix = "example:";
 
         readonly string baseUrl;
+        readonly bool examplesOnly;
         readonly Dictionary<string, string> titles = new();
         readonly HashSet<string> reviewable = new();
 
         /// <param name="baseUrl">API root, e.g. http://localhost:8000.</param>
-        public VideoPlaySource(string baseUrl)
+        public VideoPlaySource(string baseUrl, bool examplesOnly = false)
         {
             this.baseUrl = baseUrl.TrimEnd('/');
+            this.examplesOnly = examplesOnly;
         }
 
         public async Awaitable<PlayIndex> LoadIndexAsync()
@@ -40,10 +42,10 @@ namespace Hindsight.Data
             titles.Clear(); reviewable.Clear();
 
             // Clips first: they are what someone uploaded. A backend on main has no /video at all.
-            ClipList clips;
+            ClipList clips = null;
             try
             {
-                clips = JsonUtility.FromJson<ClipList>(await GetTextAsync($"{baseUrl}/video/clips"));
+                if (!examplesOnly) clips = JsonUtility.FromJson<ClipList>(await GetTextAsync($"{baseUrl}/video/clips"));
             }
             catch (Exception e) when (e.Message.Contains("404"))
             {
@@ -52,25 +54,32 @@ namespace Hindsight.Data
             foreach (Clip c in clips?.clips ?? Array.Empty<Clip>())
                 if (c.hasTrack)
                 {
-                    entries.Add(Entry(c.clip, string.IsNullOrEmpty(c.title) ? c.clip : c.title));
+                    entries.Add(Entry(c.clip, !string.IsNullOrEmpty(c.displayTitle) ? c.displayTitle : string.IsNullOrEmpty(c.title) ? c.clip : c.title));
                     if (c.analysisReady) reviewable.Add(c.clip);
                 }
 
-            var examples = JsonUtility.FromJson<ExampleList>(await GetTextAsync($"{baseUrl}/video/examples"));
+            var examples = examplesOnly ? JsonUtility.FromJson<ExampleList>(await GetTextAsync($"{baseUrl}/video/examples")) : null;
             foreach (Example x in examples?.examples ?? Array.Empty<Example>())
                 if (!entries.Exists(e => e.id == x.name)) // a clip that was run beats its checked copy
                 {
                     string id = ExamplePrefix + x.name;
-                    entries.Add(Entry(id, $"{x.name} (example)"));
+                    entries.Add(Entry(id, DemoTitle(x.name)));
                     if (x.analysisReady) reviewable.Add(id);
                 }
 
-            int automaticExample = entries.FindIndex(e => e.id == "example:nfl_sf_sea_auto" || e.id == "nfl_sf_sea_auto");
-            if (automaticExample > 0) { var preferred = entries[automaticExample]; entries.RemoveAt(automaticExample); entries.Insert(0, preferred); }
-            if (entries.Count == 0)
-                throw new Exception("The video API has no tracked clips yet. Upload and run one (see docs/video-analysis-api.md).");
+            int preferred=entries.FindIndex(e=>e.id=="example:nfl_sf_sea_auto");
+            if(examplesOnly&&preferred>0){var demo=entries[preferred];entries.RemoveAt(preferred);entries.Insert(0,demo);}
             return new PlayIndex { schemaVersion = PlayLoader.SchemaVersion, plays = entries.ToArray() };
         }
+
+        public static string DemoTitle(string name) => name switch
+        {
+            "nfl_sf_sea_auto" => "49ers vs Seahawks · automatic tracking",
+            "nfl_sf_sea" => "49ers vs Seahawks · reviewed example",
+            "nw_michigan_auto" => "Michigan tracking demo",
+            "oregon_wsu_auto" => "Oregon tracking demo",
+            _ => name.Replace('_', ' '),
+        };
 
         PlayIndexEntry Entry(string id, string title)
         {
@@ -207,7 +216,7 @@ namespace Hindsight.Data
         // ---------- Response shapes (field names match the JSON) ----------
 
         [Serializable] class ClipList { public Clip[] clips; }
-        [Serializable] class Clip { public string clip; public string title; public bool registered; public bool hasTrack; public bool analysisReady; }
+        [Serializable] class Clip { public string clip; public string title; public string displayTitle; public bool registered; public bool hasTrack; public bool analysisReady; }
         [Serializable] class ExampleList { public Example[] examples; }
         [Serializable] class Example { public string name; public bool analysisReady; }
         [Serializable] class TextError { public string detail; }

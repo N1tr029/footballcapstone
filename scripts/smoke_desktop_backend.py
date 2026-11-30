@@ -24,8 +24,12 @@ def main():
             ffmpeg=args.executable.resolve().parent/'_internal'/('ffmpeg.exe' if sys.platform=='win32' else 'ffmpeg')
             subprocess.run([str(ffmpeg),'-version'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             assert request('/desktop/status')['backendReady']
-            with urllib.request.urlopen(base+'/demo') as response:assert b'HINDSIGHT' in response.read()
+            with urllib.request.urlopen(base+'/demo') as response:
+                page=response.read()
+                assert all(label in page for label in (b'HINDSIGHT',b'My videos',b'Samples'))
             with urllib.request.urlopen(base+'/demo/app.js') as response:assert b'kitColor' in response.read()
+            assert request('/video/clips')['clips']==[], 'A fresh upload library must not contain demos'
+            assert request('/video/examples')['examples'], 'Demo videos must remain available separately'
             sample=folder/'sample.mp4'
             subprocess.run([str(ffmpeg),'-hide_banner','-loglevel','error','-y','-f','lavfi','-i',
                 'color=c=green:s=320x180:r=30','-t','0.4','-c:v','mpeg4',str(sample)],check=True)
@@ -37,6 +41,9 @@ def main():
             payload={'videoId':vid,'name':'preview','startFrame':0,'stopFrame':12}
             create=urllib.request.Request(base+'/video/clips',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
             with urllib.request.urlopen(create) as response:assert response.status==200
+            clip=request('/video/clips')['clips'][0]
+            assert clip['clip']=='preview' and clip['sourceFilename']=='sample.mp4'
+            assert 'sample.mp4' in clip['displayTitle']
             with urllib.request.urlopen(base+'/video/clips/preview/source-preview.mp4') as response:
                 preview=folder/'preview.mp4';preview.write_bytes(response.read())
             import cv2
@@ -67,6 +74,7 @@ def main():
             future=review['forecast']['frames'][review['forecast']['simulationStartFrameId']-1:]
             assert all(frame['ball']['dataOrigin']=='model_alternative_path' for frame in future)
             print(json.dumps({'health':health,'examplePlayers':len(play['players']),'forecastFrames':len(review['forecast']['frames']),
+                              'sourceClarity':'separate empty upload library, demo library and persistent upload filename passed',
                               'retrospectiveBallCorrection':'passed replay JSON, BDB rows/metadata and raw preservation'}))
         finally:
             process.terminate()

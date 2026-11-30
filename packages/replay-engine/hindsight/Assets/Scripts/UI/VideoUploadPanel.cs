@@ -21,6 +21,8 @@ namespace Hindsight.UI
         string pendingTicket;
         string TicketKey => "Hindsight.UploadJob." + loader.ApiBaseUrl;
         public bool IsBusy { get; private set; }
+        public bool IsOpen => panel!=null&&panel.activeSelf;
+        public void Open(){panel.SetActive(true);transform.SetAsLastSibling();}
         public string Status { get; private set; }
         bool destroyed;
 
@@ -240,8 +242,9 @@ namespace Hindsight.UI
                     await loader.OpenUploadedClipAsync(playable.clip);
                     SaveTicket("");
                     SetStatus(playable.analysisReady
-                        ? "Replay ready. Choose Suggested to run the model review."
+                        ? "Replay ready. Explore a what-if from the replay."
                         : "Replay ready. The clip lacks enough evidence for a model review; the replay lists the reasons.");
+                    panel.SetActive(false);
                     return;
                 }
                 SetStatus(job.progress?.message ?? "Analysis queued or running…");

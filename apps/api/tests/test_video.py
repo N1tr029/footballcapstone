@@ -73,6 +73,17 @@ def test_upload_metadata_source_and_motion_tracking_defaults(client, source_vide
     assert client.get("/video/clips").json()["clips"][0]["hasTrack"] is False
 
 
+def test_uploaded_filename_survives_into_the_replay_library(client, source_video):
+    _clip(client, source_video)
+    spec = ClipSpec.load("play", video.SPEC_DIR)
+    spec.title = "Uploaded play 1"
+    spec.save(video.SPEC_DIR)
+    row = client.get("/video/clips").json()["clips"][0]
+    assert row["sourceFilename"] == "play.mp4"
+    assert row["displayTitle"] == "play.mp4 · Play 1"
+    assert row["title"] == "Uploaded play 1", "existing API titles must remain compatible"
+
+
 def test_reupload_reuses_the_source_and_inference_cache_location(client, source_video):
     contents = source_video.read_bytes()
     first = client.post("/video/uploads", files={"file": ("first.mp4", contents)}, data={"autoAnalyze": "false"}).json()

@@ -58,8 +58,8 @@ namespace Hindsight
         {
             if (!enabled) return;
             var runtime=GetComponent<DesktopRuntime>()??gameObject.AddComponent<DesktopRuntime>();
-            if(await runtime.EnsureAsync(loader.ApiBaseUrl))await loader.InitializeAsync();
-            else await loader.SwitchSourceAsync(PlayLoader.SourceKind.StreamingAssets);
+            if(await runtime.EnsureAsync(loader.ApiBaseUrl))
+                if(loader.Index==null&&!loader.IsLoading)await loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
         }
 
         void OnDestroy()
@@ -69,7 +69,9 @@ namespace Hindsight
 
         void OnPlayLoaded(PlayData play)
         {
+            if (play == null) { playback.Clear(); field.SetMarkers(0,0); return; }
             playback.SetPlay(play);
+            if(FindAnyObjectByType<ReviewWorkspace>()?.IsNavigationOpen==true)playback.Scrub(playback.CurrentFrame);
             field.SetMarkers(play.lineOfScrimmage, play.firstDownLine);
             cameras.SetTarget(playback.Ball.transform);
 

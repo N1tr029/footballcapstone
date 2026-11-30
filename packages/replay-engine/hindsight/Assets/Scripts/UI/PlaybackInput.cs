@@ -32,9 +32,9 @@ namespace Hindsight.UI
             (new[] { "N", "]" }, "Next play"),
             (new[] { "P", "[" }, "Previous play"),
             (new[] { "S" }, "Compare actual / what-if for this play"),
-            (new[] { "G" }, "Next suggested play"),
-            (new[] { "Shift+G" }, "Previous suggested play"),
-            (new[] { "F" }, "Switch between the game's plays and film clips"),
+            (new[] { "L" }, "Open the library"),
+            (new[] { "U" }, "Upload a video"),
+            (new[] { "H" }, "Setup and help"),
             (new[] { "C" }, "Next camera"),
             (new[] { "Shift+C" }, "Previous camera"),
             (new[] { "?" }, "Show or hide these shortcuts"),
@@ -58,7 +58,10 @@ namespace Hindsight.UI
             var selected = UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject;
             if (selected != null && selected.GetComponentInParent<TMPro.TMP_InputField>() != null) return;
             var workspace = FindAnyObjectByType<ReviewWorkspace>();
-            if (workspace?.IsWhatIfNoticeOpen == true) return;
+            if(kb.lKey.wasPressedThisFrame)workspace?.OpenHome();
+            if(kb.uKey.wasPressedThisFrame)workspace?.OpenUpload();
+            if(kb.hKey.wasPressedThisFrame)workspace?.OpenHelp();
+            if (workspace?.IsNavigationOpen == true) return;
 
             if (kb.spaceKey.wasPressedThisFrame) playback.TogglePlay();
             if (kb.rightArrowKey.wasPressedThisFrame) playback.Step(+1);
@@ -79,8 +82,7 @@ namespace Hindsight.UI
                     if (workspace != null) workspace.ShowCurrentWhatIf();
                     else loader.TryToggleCurrentWhatIf();
                 }
-                if (kb.gKey.wasPressedThisFrame) loader.NextSuggested(kb.shiftKey.isPressed ? -1 : 1);
-                if (kb.fKey.wasPressedThisFrame) loader.ToggleFilm();
+
             }
 
             if (cameras != null && kb.cKey.wasPressedThisFrame)

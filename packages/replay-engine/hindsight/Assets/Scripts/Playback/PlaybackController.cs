@@ -71,6 +71,15 @@ namespace Hindsight.Playback
             PlayChanged?.Invoke(Timeline);
         }
 
+        public void Clear()
+        {
+            IsPlaying = false; Timeline = null; elapsed = 0;
+            foreach (var view in views) Destroy(view.gameObject);
+            views.Clear();
+            if (ball != null) ball.SetVisible(false);
+            PlayChanged?.Invoke(null);
+        }
+
         public void TogglePlay()
         {
             if (Timeline == null) return;

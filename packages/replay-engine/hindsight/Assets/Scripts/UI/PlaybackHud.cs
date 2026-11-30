@@ -52,13 +52,11 @@ namespace Hindsight.UI
         void OnPlayChanged(PlayTimeline timeline)
         {
             loadError = null;
+            if (timeline == null) { header.text="Choose a video from My videos, or explore Samples."; ShowSimulated(false); return; }
             PlayData p = timeline.Play;
-            bool receiverWhatIf=loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf;
-            ShowSimulated(receiverWhatIf || p.simulated || p.suggested || p.IsFilm || AnyOrientationInferred(p));
-            simulatedBadge.text = p.simulated || p.suggested
-                ? "SIMULATED — THIS DID NOT HAPPEN"
-                : receiverWhatIf ? "ACTUAL PLAY · WHAT-IF REVIEW" : p.IsFilm ? "ESTIMATED FROM VIDEO" : "FACING DIRECTION ESTIMATED";
-            simulatedBadge.color=p.simulated||p.suggested?new Color32(255,205,106,255):new Color32(153,211,244,255);
+            ShowSimulated(true);
+            simulatedBadge.text = loader.CurrentSourceLabel.ToUpperInvariant()+" · "+(p.simulated||p.suggested?"WHAT-IF ESTIMATE":"ORIGINAL REPLAY");
+            simulatedBadge.color=p.simulated||p.suggested?new Color32(255,205,106,255):ReviewUi.Mint;
             if (p.suggested)
             {
                 header.text = SuggestedHeader(timeline);
@@ -83,23 +81,6 @@ namespace Hindsight.UI
             // never presented as fact. Every simulated frame is labelled."
         }
 
-        static bool AnyOrientationInferred(PlayData play)
-        {
-            // Not only fully simulated plays: a track from video has every body angle
-            // inferred from its own velocity, and a viewer reading a player's facing
-            // off the screen deserves to know that nothing measured it.
-            if (play.frames == null) return false;
-            foreach (var frame in play.frames)
-            {
-                if (frame.players == null) continue;
-                foreach (var p in frame.players)
-                {
-                    if (!p.OrientationMeasured) return true;
-                }
-            }
-            return false;
-        }
-
         void ShowSimulated(bool on)
         {
             if (simulatedBadge == null) return;
@@ -109,44 +90,19 @@ namespace Hindsight.UI
         // A clip from game film: no quarter, clock or down, and the positions are estimates.
         string FilmHeader(PlayData p)
         {
-            string situation = p.yardsToGo > 0 ? $"& {p.yardsToGo}   " : "";
-            string next = p.analysisReady
-                ? "Suggested review available."
-                : p.analysisBlockers is { Length: > 0 } b
-                    ? "Replay available; see review readiness in the side panel."
-                    : "Replay available.";
-            string teams=string.IsNullOrEmpty(p.possessionTeam)?"Team roles not identified":$"{p.possessionTeam} vs {p.defensiveTeam}";
-            return
-                $"<color={FilmColor}><b>FILM</b></color> {p.description}   " +
-                $"<b>{teams}</b>   {situation}" +
-                $"<size=80%>clip {loader.CurrentIndex + 1}/{loader.Plays.Count}</size>\n" +
-                $"<size=80%>Estimated from video, not recorded{(p.trackingQuality?.assisted == true ? "; throw and catch marked by hand" : "")}. {next}</size>";
+            string label=loader.CurrentKind==PlayLoader.SourceKind.Video?"Reconstructed from your uploaded video":"Reconstructed from demo footage";
+            return $"<b>{ReviewUi.Safe(loader.CurrentTitle)}</b>\n<size=80%>{label} · Positions may include estimates.</size>";
         }
 
-        const string FilmColor = "#7FC8FF";
 
         // The suggested play's source has no teams, quarter, clock or drive, so the header shows
         // the model's verdict instead: who it would have thrown to, and why.
         string SuggestedHeader(PlayTimeline t)
         {
             PlayData p = t.Play;
-            Recommendation rec = p.recommendation;
-            string situation = p.down > 0 ? $"{Ordinal(p.down)} & {p.yardsToGo}   " : "";
-            string verdict = "";
-            if (rec != null && rec.targetNflId != 0)
-            {
-                verdict = rec.targetNflId == rec.targetedNflId
-                    ? $"model agrees with the throw to {PlayerName(t, rec.targetNflId)}   "
-                    : $"model throws to <color={RecommendedColor}>{PlayerName(t, rec.targetNflId)}</color>, " +
-                      $"not {PlayerName(t, rec.targetedNflId)}" +
-                      (rec.separationAdvantageYards > 0 ? $" (+{rec.separationAdvantageYards:0.0} yd open)   " : "   ");
-            }
-            string name = p.IsFilm ? $"<color={FilmColor}>FILM</color> {p.realPlayDescription}" : $"{p.gameId}_{p.playId}";
-            string caveat = p.IsFilm && !string.IsNullOrEmpty(rec?.caveat) ? $" <color=#FFFFFF99>({rec.caveat})</color>" : "";
-            return
-                $"<color={RecommendedColor}><b>SUGGESTED</b></color> {name}   {situation}{verdict}" +
-                $"<size=80%>suggested {loader.CurrentSuggestedIndex + 1}/{loader.Suggested.Count}</size>\n" +
-                $"<size=80%>{rec?.reason ?? p.description}{caveat}</size>";
+            var rec=p.recommendation;
+            string target=rec!=null&&rec.targetNflId!=0?" · Suggested receiver: "+PlayerName(t,rec.targetNflId):"";
+            return $"<b>{ReviewUi.Safe(loader.CurrentTitle)} · What-if</b>\n<size=80%>Model estimate{ReviewUi.Safe(target)}. Player reactions to a different throw are not predicted.</size>";
         }
 
         static string PlayerName(PlayTimeline t, long nflId)
@@ -156,78 +112,30 @@ namespace Hindsight.UI
             return string.IsNullOrEmpty(info.name) ? $"{info.position} {nflId}" : info.name;
         }
 
-        const string RecommendedColor = "#FFC62F";
 
         void Update()
         {
             if (status == null) return;
             if (loadError != null)
             {
-                status.text = $"<color=#FF6B6B>{loadError}</color>";
+                status.text = "<color=#FF6B6B>Could not open this replay. Choose it again from My videos or Samples.</color>";
                 return;
             }
             PlayTimeline t = playback.Timeline;
             if (t == null)
             {
-                status.text = "Loading...";
+                status.text = loader.IsLoading?"Opening replay…":"Choose a video to begin.";
                 return;
             }
             // Play state, speed and camera are on the control bar, so this line is only what it can't show.
             float frame = playback.CurrentFrame;
             string evt = t.EventAt(frame);
-            status.text =
-                $"<color=#FFFFFFAA>frame {t.FrameIdAt(frame)}/{t.Play.frames[t.FrameCount - 1].frameId}" +
-                $"   {(frame - t.SnapIndex) / t.FrameRate:+0.0;-0.0}s from snap" +
-                (evt != null ? $"   {evt}" : "") + "</color>" +
-                SourceLabel(t, frame) +
-                FilmLabel(t, frame) +
-                (loader.IsLoading ? "   loading..." : "") +
-                (cameras != null && cameras.IsFollowView ? $"   <color=#FFFFFFAA>{CameraLabel(t, frame)}</color>" : "") +
-                (hoverText != null ? $"\n<size=75%><color=#FFFFFF99>{hoverText}</color></size>" : "");
-        }
-
-        string CameraLabel(PlayTimeline t, float frame)
-        {
-            if (cameras == null) return "";
-            string view = cameras.Current switch
-            {
-                CameraRig.View.TopDown => "top-down",
-                CameraRig.View.Broadcast => "broadcast",
-                CameraRig.View.FirstPerson => "first person",
-                _ => "third person",
-            };
-            if (!cameras.IsFollowView) return $"[{view}]";
-
-            int subject = -1;
-            if (cameras.FollowedPlayerId != 0)
-                subject = System.Array.FindIndex(t.Players, p => p.nflId == cameras.FollowedPlayerId);
-            else
-                subject = t.CarrierAt(frame);
-            string who = subject < 0
-                ? "ball"
-                : $"{t.Players[subject].club} {t.Players[subject].NumberLabel} {t.Players[subject].name}";
-            return $"[{view}: {who}]";
-        }
-
-        /// <summary>On a suggested play, whether this frame is recorded tracking or the model's prediction.</summary>
-        static string SourceLabel(PlayTimeline t, float frame)
-        {
-            PlayData p = t.Play;
-            if (!p.suggested || p.simulationStartFrameId <= 0) return "";
-            return t.FrameIdAt(frame) >= p.simulationStartFrameId
-                ? $"   <color={RecommendedColor}>MODEL PREDICTION</color>"
-                : t.Play.IsFilm ? "   ESTIMATED FROM VIDEO" : "   RECORDED";
-        }
-
-        /// <summary>On a film clip, how much of the field the camera saw at this frame.</summary>
-        static string FilmLabel(PlayTimeline t, float frame)
-        {
-            if (!t.Play.IsFilm) return "";
-            int f = Mathf.Clamp(Mathf.RoundToInt(frame), 0, t.FrameCount - 1);
-            BallState ball = t.Play.frames[f].ball;
-            string ballText = !t.BallVisible(frame) ? "ball not seen"
-                : string.IsNullOrEmpty(ball?.dataOrigin) ? "ball" : $"ball: {ball.dataOrigin}";
-            return $"   <color={FilmColor}>{t.VisiblePlayers(frame)}/{t.Players.Length} observed; ~ = estimated, {ballText}</color>";
+            int at=Mathf.Clamp(Mathf.RoundToInt(frame),0,t.FrameCount-1);
+            string origin=t.Play.frames[at].ball?.dataOrigin;
+            string ball=!t.BallVisible(frame)?"Ball not located":origin=="detected"?"Ball seen in video":t.Play.IsFilm?"Ball position estimated":"Ball from sample data";
+            status.text=$"{frame/t.FrameRate:0.0}s / {t.Duration:0.0}s   ·   {ball}"+
+                (loader.IsLoading?"   ·   Opening replay…":"")+
+                (hoverText!=null?$"\n<size=75%>{hoverText}</size>":"");
         }
 
         static string Ordinal(int n) => n switch { 1 => "1st", 2 => "2nd", 3 => "3rd", _ => $"{n}th" };
@@ -263,7 +171,7 @@ namespace Hindsight.UI
             controlsRect.anchoredPosition = new Vector2(0f, Margin + navigatorHeight + 6f);
             controlsRect.sizeDelta = new Vector2(-2f * Margin, controlBarHeight);
             controlsRect.gameObject.AddComponent<ControlBar>()
-                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), () => {if(workspace!=null)workspace.OpenUpload();else uploader.Toggle();}, () => workspace?.ShowCurrentWhatIf(), fontSize);
+                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), fontSize);
 
             status = CreateText(canvas.transform, "Status", top: false);
             ((RectTransform)status.transform).anchoredPosition =
@@ -318,8 +226,8 @@ namespace Hindsight.UI
             rt.anchorMin = new Vector2(0.5f, 1f);
             rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = new Vector2(-20f, -18f);
-            rt.sizeDelta = new Vector2(500f, 34f);
+            rt.anchoredPosition = new Vector2(-100f, -18f);
+            rt.sizeDelta = new Vector2(380f, 34f);
 
             var background = go.AddComponent<Image>();
             background.sprite=UiStyle.Rounded(10);background.type=Image.Type.Sliced;
@@ -335,7 +243,7 @@ namespace Hindsight.UI
 
             var label = labelGo.AddComponent<TextMeshProUGUI>();
             label.text = "SIMULATED — THIS DID NOT HAPPEN";
-            label.fontSize = 17f;
+            label.fontSize = 17f;label.enableAutoSizing=true;label.fontSizeMin=13;label.fontSizeMax=17;
             label.fontStyle = FontStyles.Bold;
             label.color = Color.white;
             label.alignment = TextAlignmentOptions.Center;

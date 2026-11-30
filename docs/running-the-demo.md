@@ -6,13 +6,17 @@ The built previews are `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` and
 `runs/demo/Hindsight-Windows-x64-preview.zip`. Extract the complete archive before opening.
 The Mac application is `runs/demo/Hindsight Desktop.app` (Apple Silicon). Open it
 normally: its bundled backend starts on localhost without a repository terminal.
-**Library** opens onboarding, searchable plays and local model setup. **Upload video**
+The app starts in **My videos**, containing only your uploads. **Samples** opens demo
+videos, sample game data or what-if demos; it never substitutes for an empty upload library.
+The persistent replay badge identifies **Your video**, **Demo video** or **Sample game data**,
+along with **Original replay** or **What-if estimate**. **Setup & help** is a separate screen.
+**Upload video**
 starts automatic play selection, tracking and backward recovery. **Original footage**
 opens a synchronized preview; unsupported source codecs have an Open in browser action.
-Native **What-if** and browser **Compare** review the selected clip, including saved
-examples and live uploads. Native **Actual** returns to that same recording. An unsupported
+**Explore a what-if** reviews the selected clip, including saved examples and live uploads.
+**Back to original** returns to that same recording. An unsupported
 clip stays selected and explains why a review is unavailable. Precomputed recorded-game
-alternatives are a separate **Library → Example what-ifs** choice in the desktop app.
+alternatives are a separate **Samples → What-if demos** choice.
 
 Ball tracking checks the complete clip before publishing positions. Later evidence
 can reject an earlier detection or carrier guess, choose another available candidate,
@@ -22,7 +26,7 @@ when opened through replay JSON or Big Data Bowl exports. The audit is available
 `provenance.ball.consistency` and the tracking metadata's `ballConsistency` field.
 
 The backend contains Python, FFmpeg, detector/recovery weights and the fitted play model.
-The larger Qwen weights are reused when available or downloaded through **Set up analysis**.
+The larger Qwen weights are reused when available or downloaded through **Setup & help**.
 Uploads, jobs, caches and model downloads live in the application's per-user data directory.
 Installed desktop requests are limited to localhost and the application's own browser origin.
 
@@ -49,13 +53,15 @@ Double-click **Run Hindsight.command** in the repository root. It starts the API
 Mac app if it has been built. Without a Mac build, it opens the Unity project too.
 The browser review desk works without a Unity account.
 
-The browser has three libraries:
+The browser uses the same two main choices as the desktop:
 
-- **Recorded game:** the exported BUF–LA game, with play/pause, scrubbing and speed controls.
-- **Video clips:** processed uploads and checked examples. Hollow circles identify estimated
+- **My videos:** your uploads only. New uploads retain their source filename in the library.
+  Older uploads without saved filename metadata keep their existing title.
+  Hollow circles identify estimated
   positions; filled circles identify observations. The football is brown. A constant roster
   does not mean all players were observed or that every identity is correct.
-- **Receiver what-if:** seven recorded plays paired with alternative ball paths. Compare
+- **Samples:** separate categories for demo videos, sample game data (the exported BUF–LA
+  game), and what-if demos. The latter contains seven recorded plays paired with alternative ball paths. Compare
   opens synchronized original/model views and displays completion and expected-points
   estimates. Legacy win-probability estimates are withheld until independently regenerated.
   The alternate ball path uses recorded player trajectories;
@@ -66,7 +72,7 @@ The page polls `/video/jobs/{id}` and opens the first usable replay when it is r
 Jobs and results survive API restarts. The native app remembers an accepted ticket
 when closed; the browser resumes a saved `?job=` URL. Retry/resume and cancellation
 controls are available; running cancellation waits for an analysis checkpoint.
-An upload may produce several plays. Other processed plays are in the Video clips list.
+An upload may produce several plays. Other processed plays are in **My videos**.
 If the camera or ball evidence is insufficient, the replay explains why model review is
 unavailable. Failed field calibration leaves the original footage available in the
 browser without inventing field coordinates. Valid video replays synchronize their
@@ -96,11 +102,14 @@ It writes `runs/demo/unity-build.log`. Build output and generated native binarie
 ignored by git. Set `UNITY_EDITOR` or `HINDSIGHT_BUILD_PATH` to override their paths.
 
 In the editor, **Hindsight → Prepare Demo** generates the scene. Press Play with the
-API running. The control bar offers **Film** and **Upload**, alongside
-playback controls, the **Actual / What-if** comparison, and four camera views. **S** toggles
+API running. The app bar offers **My videos**, **Samples**, **Upload video** and
+**Setup & help**. The control bar contains replay transport, speed and camera views;
+the sidebar contains the same-clip what-if action. **S** toggles
 the selected play's comparison; it never selects the examples library. In video replays,
 `~` after a player label marks an estimated position. The observed count excludes those
 estimates while keeping the roster visible. Desktop upload picking supports macOS and Windows.
+**L** opens the library, **U** opens upload, **H** opens help, and **Esc** closes a panel.
+Opening the library or help pauses playback; playback shortcuts do not act behind those screens.
 
 The November 29 Mac build succeeds and runs as a standalone app. Interactive checks
 cover recorded replay, camera changes, video examples, receiver alternatives and the

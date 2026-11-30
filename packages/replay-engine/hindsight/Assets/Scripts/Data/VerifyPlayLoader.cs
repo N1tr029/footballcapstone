@@ -16,12 +16,13 @@ namespace Hindsight.EditorTools
     {
         public string Name;
         public string ReviewableId = "same";
+        public bool EmptyIndex;
         public AwaitableCompletionSource<PlayIndex> PendingIndex;
         public AwaitableCompletionSource<SuggestedList> PendingList;
         public AwaitableCompletionSource<PlayData> PendingAlternative;
         public int AlternativeRequests;
         public readonly Dictionary<string, AwaitableCompletionSource<PlayData>> PendingPlays = new();
-        public PlayIndex Index => new() { schemaVersion = 1, plays = new[] {
+        public PlayIndex Index => new() { schemaVersion = 1, plays = EmptyIndex ? Array.Empty<PlayIndexEntry>() : new[] {
             new PlayIndexEntry { id = "same" }, new PlayIndexEntry { id = "second" }, new PlayIndexEntry { id = "third" } } };
         public SuggestedList Suggestions => new() { plays = new[] {
             new SuggestedEntry { playId = ReviewableId, reason = Name },

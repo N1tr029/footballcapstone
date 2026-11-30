@@ -46,7 +46,7 @@ namespace Hindsight.UI
         }
         void OnPlay(PlayData play)
         {
-            string next=play.sourceVideo?.url;
+            string next=play?.sourceVideo?.url;
             if(next==source)return;
             version++;download?.Abort();download=null;source=next;seeking=needsFrame=loading=failed=false;presentedTime=-1;
             video.Stop();DeleteLocal();panel.gameObject.SetActive(false);

@@ -224,7 +224,7 @@ namespace Hindsight.UI
 
             foreach (Node q in quarters)
             {
-                string name = QuarterName(plays[q.First].quarter);
+                string name = plays[q.First].quarter<=0?loader.CurrentSourceLabel:QuarterName(plays[q.First].quarter);
                 q.CollapsedText = $"{name}\n<size=70%><color=#{Hex(MutedText)}>{q.Children.Count} drives</color></size>";
                 q.ExpandedText = $"<b>{name}</b>";
                 q.HoverText = $"{name}: {q.Children.Count} drives, {q.Last - q.First + 1} plays";
@@ -235,9 +235,9 @@ namespace Hindsight.UI
                     if (IsFilm(first))
                     {
                         q.CollapsedText = $"{name}\n<size=70%><color=#{Hex(MutedText)}>{count} clips</color></size>";
-                        q.HoverText = $"Plays tracked from game film: {count} clips";
+                        q.HoverText = $"{loader.CurrentSourceLabel}: {count} clips";
                         d.CollapsedText = "Clips";
-                        d.ExpandedText = $"<b>Clips</b>  <color=#{Hex(MutedText)}>estimated from video</color>";
+                        d.ExpandedText = $"<b>{loader.CurrentSourceLabel}</b>  <color=#{Hex(MutedText)}>choose a clip</color>";
                         d.HoverText = $"{count} clips. Positions are estimated from video, not recorded.";
                         continue;
                     }

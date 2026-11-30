@@ -1,7 +1,7 @@
 # Desktop review and tracking fixes — November 29
 
-The application now includes a searchable library/onboarding screen, local model setup,
-upload progress and recovery, an observed-versus-retained roster inspector, Suggested,
+The application now includes separate My videos and Samples libraries, a Setup & help screen,
+local model setup, upload progress and recovery, an observed-versus-retained roster inspector, same-clip what-ifs,
 original-footage preview, and a generic CC0 stadium. This remains a video-review application.
 
 ## Functional changes
@@ -22,6 +22,11 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
   Mac OCR uses a bundled native Vision helper; Windows/Linux vision uses local Ollama.
 
 ## Validation
+
+The November 30 [UI audit and source-clarity changes](ui-audit-2026-11-30.md) add explicit
+upload/demo/sample-data labels, an uploads-first startup and simpler controls. The UI/API
+regression suite passed **88 tests**; final native Mac and browser navigation checks passed.
+That UI change has not received a new CodeRabbit review; its external submission is awaiting permission.
 
 - Latest tracking/model/API regression suite: **645 passed in 81.40 seconds**.
   Final targeted ball/export checks: **72 passed**.
@@ -102,9 +107,9 @@ unknown. Saved-upload replay JSON and BDB rows/CSV apply the same revision while
 raw tracking available. See [ball consistency validation](ball-consistency-2026-11-30.md).
 
 The native **What-if** action now reviews the selected recording instead of switching
-to the unrelated BUF–LA example library. **Actual**, the inspector action and **S** keep
+to the unrelated BUF–LA example library. **Back to original**, the inspector action and **S** keep
 the same clip identity. Unsupported uploads remain selected and show an explanation;
-the separate example library is explicitly labeled **Example what-ifs**. Unity loader
+the separate example library is explicitly labeled **Samples → What-if demos**. Unity loader
 regressions cover a non-default uploaded clip, return to its actual recording, and an
 unavailable review that makes no alternative request and preserves the source/selection.
 Mac native acceptance confirmed the Oregon upload's explanation without changing clips,

@@ -47,7 +47,7 @@ async function scenario(query, failJob=false) {
 (async()=>{
   assert.deepEqual(await scenario('?job=abcdef123456'),['abcdef123456']);
   assert.deepEqual(await scenario('?job=abcdef123456',true),['abcdef123456']);
-  assert.deepEqual(await scenario(''),['recorded']);
+  assert.deepEqual(await scenario(''),['film']);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 """
     subprocess.run(["node", "-e", test, str(script)], check=True, capture_output=True, text=True)
@@ -68,3 +68,27 @@ const custom={players:[{club:'Michigan'},{club:'Northwestern'}]};
 assert.notEqual(context.kitColor(custom.players[0],custom),context.kitColor(custom.players[1],custom));
 """
     subprocess.run(["node","-e",test,str(script)],check=True,capture_output=True,text=True)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is needed for library navigation checks")
+def test_uploads_and_demos_are_separate_and_empty_uploads_never_show_sample_data():
+    script = Path(__file__).parents[1] / "api/web/app.js"
+    test = r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const nodes=new Map(),calls=[];
+function element(id){if(!nodes.has(id))nodes.set(id,{value:'',hidden:false,disabled:false,textContent:'',setAttribute(k,v){this[k]=v},replaceChildren(...options){this.options=options},pause(){},load(){},removeAttribute(){}});return nodes.get(id)}
+const context={document:{getElementById:element},window:{devicePixelRatio:1},Option:function(text,value){this.text=text;this.value=value}};
+vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[1],'utf8').split('function run(action)')[0]+'\nglobalThis.snapshot=()=>state;',context);
+let clips=[{clip:'upload_123_01',title:'My uploaded play',hasTrack:true}],delayed=null;
+context.api=async path=>{calls.push(path);if(path==='/video/clips'){if(delayed)return await delayed;return {clips}}if(path==='/video/examples')return {examples:[{name:'demo',tracking:'/demo-track'}]};throw Error('Unexpected API '+path)};
+context.loadPlay=async()=>{};
+(async()=>{
+ await context.loadLibrary('film');assert.equal(calls.at(-1),'/video/clips');assert.deepEqual(Array.from(context.snapshot().items,p=>p.id),['upload_123_01']);
+ await context.loadLibrary('demos');assert.equal(calls.at(-1),'/video/examples');assert.deepEqual(Array.from(context.snapshot().items,p=>p.id),['example:demo']);
+ vm.runInContext('state.play={description:"Old sample game"}',context);clips=[];await context.loadLibrary('film');
+ assert.equal(context.snapshot().play,null);assert.equal(element('empty').hidden,false);assert.equal(element('workspace').hidden,true);assert.equal(element('plays').disabled,true);assert.equal(element('my-videos')['aria-pressed'],'true');
+ let resolve;delayed=new Promise(done=>resolve=done);const old=context.loadLibrary('film');await context.loadLibrary('demos');resolve({clips:[{clip:'stale-upload'}]});await old;
+ assert.equal(context.snapshot().mode,'demos');assert.deepEqual(Array.from(context.snapshot().items,p=>p.id),['example:demo']);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+    subprocess.run(["node", "-e", test, str(script)], check=True, capture_output=True, text=True)

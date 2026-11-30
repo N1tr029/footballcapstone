@@ -38,8 +38,6 @@ namespace Hindsight.UI
         CameraRig cameras;
         Action<string> hoverChanged;
         Action showShortcuts;
-        Action showUpload;
-        Action showWhatIf;
         float fontSize;
 
         readonly List<Control> controls = new();
@@ -50,15 +48,13 @@ namespace Hindsight.UI
         bool updatingScrubber;
 
         public void Init(PlaybackController playbackController, PlayLoader playLoader, CameraRig cameraRig,
-            Action<string> onHoverChanged, Action onShowShortcuts, Action onShowUpload, Action onShowWhatIf, float textSize)
+            Action<string> onHoverChanged, Action onShowShortcuts, float textSize)
         {
             playback = playbackController;
             loader = playLoader;
             cameras = cameraRig;
             hoverChanged = onHoverChanged;
             showShortcuts = onShowShortcuts;
-            showUpload = onShowUpload;
-            showWhatIf = onShowWhatIf;
             fontSize = textSize;
             Build();
         }
@@ -126,27 +122,6 @@ namespace Hindsight.UI
 
         // ---------- Actions ----------
 
-        string CurrentPlayId => loader.CurrentRecordedId;
-
-        void ShowRecorded()
-        {
-            if (loader.CurrentSuggestedId != null) loader.ToggleSuggested();
-        }
-
-        void ShowSuggested()
-        {
-            if (loader.CurrentSuggestedId == null) showWhatIf?.Invoke();
-        }
-
-        string SuggestedHint()
-        {
-            if (loader.CurrentSuggestedId != null) return "Showing the model's alternative for this play (S)";
-            string id = CurrentPlayId;
-            return id != null && loader.HasSuggested(id)
-                ? "Review a what-if for this same play (S)"
-                : "See why a what-if is unavailable for this play (S)";
-        }
-
         // ---------- Build ----------
 
         void Build()
@@ -164,15 +139,15 @@ namespace Hindsight.UI
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
 
-            AddIconButton(UiStyle.Glyph.SkipPrevious, loader.Previous, () => "Previous play (P)");
+
             AddIconButton(UiStyle.Glyph.Restart, playback.Restart, () => "Restart (R)");
             AddIconButton(UiStyle.Glyph.StepBack, () => playback.Step(-1), () => "Back one frame (Left)");
             playPauseIcon = (Image)AddIconButton(UiStyle.Glyph.Play, playback.TogglePlay, () => "Play / pause (Space)").Foreground;
             AddIconButton(UiStyle.Glyph.StepForward, () => playback.Step(+1), () => "Forward one frame (Right)");
-            AddIconButton(UiStyle.Glyph.SkipNext, loader.Next, () => "Next play (N)");
+
 
             AddDivider();
-            for (int i = 0; i < PlaybackController.Speeds.Length; i++)
+            for (int i = 1; i < PlaybackController.Speeds.Length; i++)
             {
                 int index = i;
                 AddTextButton($"{PlaybackController.Speeds[i]:0.##}x", 46f, () => playback.SetSpeedIndex(index),
@@ -183,35 +158,10 @@ namespace Hindsight.UI
             BuildScrubber();
 
             AddDivider();
-            AddTextButton("Actual", 74f, ShowRecorded,
-                active: () => loader.CurrentSuggestedId == null,
-                enabled: () => !loader.IsLoading && loader.CurrentPlay != null,
-                hint: () => "The play as recorded (S)");
-            Control suggested = AddTextButton("What-if", 92f, ShowSuggested,
-                active: () => loader.CurrentSuggestedId != null,
-                enabled: () => !loader.IsLoading && loader.CurrentPlay != null,
-                hint: SuggestedHint);
-            suggested.ActiveColor = UiStyle.Accent;
-            AddIconButton(UiStyle.Glyph.ChevronLeft, () => loader.NextSuggested(-1), () => "Previous suggested play (Shift+G)",
-                enabled: () => loader.Suggested.Count > 0, width: 26f);
-            AddIconButton(UiStyle.Glyph.ChevronRight, () => loader.NextSuggested(+1), () => "Next suggested play (G)",
-                enabled: () => loader.Suggested.Count > 0, width: 26f);
-
-            AddDivider();
-            AddView("Top", 46f, CameraRig.View.TopDown);
-            AddView("Broadcast", 84f, CameraRig.View.Broadcast);
-            AddView("1st person", 86f, CameraRig.View.FirstPerson);
-            AddView("3rd person", 86f, CameraRig.View.ThirdPerson);
-
-            AddDivider();
-            Control film = AddTextButton("Film", 52f, loader.ToggleFilm,
-                active: () => loader.Kind == PlayLoader.SourceKind.Video,
-                hint: () => loader.Kind == PlayLoader.SourceKind.Video
-                    ? "Back to the game's plays (F)"
-                    : "Plays tracked from game film by the backend's video pipeline (F)");
-            film.ActiveColor = UiStyle.Accent;
-            AddTextButton("Upload", 70f, showUpload, hint: () => "Upload footage and automatically track its plays");
-            AddTextButton("?", 30f, showShortcuts, hint: () => "Keyboard shortcuts (?)");
+            AddView("Overhead", 110f, CameraRig.View.TopDown);
+            AddView("3D sideline", 130f, CameraRig.View.Broadcast);
+            AddTextButton("More views", 120f, () => cameras.Next(1), hint: () => "Cycle all camera views (C)");
+            AddTextButton("?", 34f, showShortcuts, hint: () => "Keyboard shortcuts (?)");
         }
 
         void AddView(string label, float width, CameraRig.View view)

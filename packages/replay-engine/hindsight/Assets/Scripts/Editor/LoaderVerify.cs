@@ -22,6 +22,7 @@ namespace Hindsight.EditorTools
                 loader.Sources[PlayLoader.SourceKind.Backend] = backend;
                 loader.Sources[PlayLoader.SourceKind.Video] = video;
                 loader.Sources[PlayLoader.SourceKind.ReceiverWhatIf] = receiver;
+                loader.Sources[PlayLoader.SourceKind.VideoExamples] = new ControlledPlaySource { Name = "demo" };
                 Require(await loader.InitializeAsync(), "Initial source failed.");
 
                 backend.PendingPlays["second"] = new AwaitableCompletionSource<PlayData>();
@@ -35,6 +36,8 @@ namespace Hindsight.EditorTools
 
                 video.PendingIndex = new AwaitableCompletionSource<PlayIndex>();
                 var oldSwitch = loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
+                Require(loader.CurrentKind == PlayLoader.SourceKind.Backend && loader.CurrentSourceLabel == "Sample game data",
+                    "A pending library switch mislabeled the still-displayed source.");
                 await loader.SwitchSourceAsync(PlayLoader.SourceKind.ReceiverWhatIf);
                 video.PendingIndex.SetResult(video.Index);
                 await oldSwitch;
@@ -118,6 +121,18 @@ namespace Hindsight.EditorTools
                 await loader.InitializeAsync();
                 await loader.SwitchSourceAsync(PlayLoader.SourceKind.Backend);
                 Require(loader.Kind == PlayLoader.SourceKind.Backend, "Examples startup could not return to the game library.");
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.VideoExamples);
+                Require(loader.CurrentSourceLabel == "Demo video" && loader.CurrentPlay.description == "demo:same",
+                    "Demo videos were not distinguishable from uploaded clips.");
+                video.EmptyIndex = true;
+                bool cleared = false;
+                Action<PlayData> onEmpty = play => cleared = play == null;
+                loader.PlayLoaded += onEmpty;
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
+                loader.PlayLoaded -= onEmpty;
+                Require(cleared && loader.CurrentPlay == null && loader.CurrentIndex == -1 && loader.Plays.Count == 0 &&
+                    loader.Suggested.Count == 0 && loader.CurrentSourceLabel == "Your video",
+                    "Empty My videos retained a sample replay or fell back into demo data.");
                 Debug.Log("[Hindsight] Async loader verification passed: stale switches, initialization, cache, selection, retry and same-clip what-if.");
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }

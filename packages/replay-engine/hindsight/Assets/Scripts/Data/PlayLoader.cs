@@ -13,7 +13,7 @@ namespace Hindsight.Data
     public class PlayLoader : MonoBehaviour
     {
         // Backend is 0 so scenes saved before it existed (StreamingAssets was 0) switch to it.
-        public enum SourceKind { Backend, StreamingAssets, Video, ReceiverWhatIf }
+        public enum SourceKind { Backend, StreamingAssets, Video, ReceiverWhatIf, VideoExamples }
 
         /// <summary>The schemaVersion this client understands (see CLAUDE.md).</summary>
         public const int SchemaVersion = 1;
@@ -30,6 +30,17 @@ namespace Hindsight.Data
         public event Action IndexChanged;
 
         public SourceKind Kind => pendingSource ?? source;
+        public SourceKind CurrentKind => source;
+        public string CurrentSourceLabel => source switch
+        {
+            SourceKind.Video => "Your video",
+            SourceKind.VideoExamples => "Demo video",
+            SourceKind.ReceiverWhatIf => "What-if demo",
+            SourceKind.StreamingAssets => "Offline sample data",
+            _ => "Sample game data",
+        };
+        public string CurrentTitle => CurrentIndex >= 0 && CurrentIndex < Plays.Count
+            ? Plays[CurrentIndex].description : CurrentPlay?.realPlayDescription ?? CurrentRecordedId ?? "Choose a video";
         public string ApiBaseUrl => apiBaseUrl.TrimEnd('/');
         /// <summary>The source to go back to from Video (Backend unless the scene starts offline).</summary>
         SourceKind gameSource;
@@ -64,6 +75,7 @@ namespace Hindsight.Data
         {
             SourceKind.Backend => new ApiPlaySource(apiBaseUrl, gameId),
             SourceKind.Video => new VideoPlaySource(apiBaseUrl),
+            SourceKind.VideoExamples => new VideoPlaySource(apiBaseUrl, examplesOnly: true),
             SourceKind.ReceiverWhatIf => new ReceiverWhatIfSource(apiBaseUrl, gameId),
             _ => WebPlaySource.StreamingAssets(),
         };
@@ -111,7 +123,8 @@ namespace Hindsight.Data
                 if (loaded == null || loaded.schemaVersion != SchemaVersion)
                     throw new Exception($"Play index has schemaVersion {loaded?.schemaVersion}, this client reads {SchemaVersion}.");
                 DropOtherGames(loaded);
-                if ((loaded.plays?.Length ?? 0) == 0) throw new Exception("Play index is empty.");
+                bool emptyUploads = (loaded.plays?.Length ?? 0) == 0 && kind == SourceKind.Video && selectedClip == null;
+                if ((loaded.plays?.Length ?? 0) == 0 && !emptyUploads) throw new Exception("This sample library has no plays.");
 
                 // Keep all new data local until the complete initialization owns
                 // the operation. Old sources cannot append into the shared list.
@@ -123,18 +136,18 @@ namespace Hindsight.Data
                         Debug.LogWarning($"[PlayLoader] No suggested plays: {e.Message}");
                 }
                 if (generation != sourceVersion || request != requestVersion) return false;
-                int selected = selectedClip == null ? 0 : Array.FindIndex(loaded.plays, entry => entry.id == selectedClip);
-                if (selected < 0) throw new Exception($"Tracked clip {selectedClip} is absent from the film index.");
-                string selectedId = loaded.plays[selected].id;
-                PlayData initialPlay = await candidate.LoadPlayAsync(selectedId);
+                int selected = emptyUploads ? -1 : selectedClip == null ? 0 : Array.FindIndex(loaded.plays, entry => entry.id == selectedClip);
+                if (selected < 0 && !emptyUploads) throw new Exception($"Uploaded clip {selectedClip} is absent from My videos.");
+                string selectedId = emptyUploads ? null : loaded.plays[selected].id;
+                PlayData initialPlay = emptyUploads ? null : await candidate.LoadPlayAsync(selectedId);
                 if (generation != sourceVersion || request != requestVersion) return false;
-                if (initialPlay == null || initialPlay.schemaVersion != SchemaVersion || initialPlay.frames == null || initialPlay.frames.Length == 0)
+                if (!emptyUploads && (initialPlay == null || initialPlay.schemaVersion != SchemaVersion || initialPlay.frames == null || initialPlay.frames.Length == 0))
                     throw new Exception($"Play {selectedId} has no compatible tracking frames.");
 
                 source = kind; playSource = candidate; index = loaded;
                 cache.Clear(); suggested.Clear();
-                cache[selectedId] = initialPlay;
-                if (alternatives?.plays != null) suggested.AddRange(alternatives.plays);
+                if (!emptyUploads) cache[selectedId] = initialPlay;
+                if (!emptyUploads && alternatives?.plays != null) suggested.AddRange(alternatives.plays);
                 CurrentIndex = selected; CurrentSuggestedId = null; CurrentPlay = initialPlay;
                 currentRecordedId = selectedId;
                 requestedIndex = selected; requestedSuggestedId = null;

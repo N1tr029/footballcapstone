@@ -328,6 +328,13 @@ def upload(file: UploadFile = File(...), autoAnalyze: bool = Form(True)) -> dict
     finally:
         staged.unlink(missing_ok=True)
     vid = dest.stem
+    _tracking()
+    from gridiron_tracking.storage import atomic_json
+    label_path = UPLOADS.parent / "upload-metadata" / f"{vid}.json"
+    with _upload_lock:
+        if not label_path.is_file():
+            filename = Path((file.filename or dest.name).replace("\\", "/")).name
+            atomic_json(label_path, {"filename": filename})
     result = {"videoId": vid, "filename": file.filename,
             "bytes": dest.stat().st_size, "path": _resource_path(dest),
             "sourceUrl": f"/video/uploads/{vid}/source",
@@ -497,7 +504,17 @@ def clips() -> dict:
         spec = ClipSpec.load(name, SPEC_DIR)
         path = RUNS / name / "track.json"
         status = _track_status(str(path), path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else {"available": False, "problems": []}
-        out.append({"clip": name, "title": spec.title,
+        filename = ""
+        source = _source_path(spec)
+        if source.parent.resolve() == UPLOADS.resolve() and re.fullmatch(r"[a-f0-9]{12}", source.stem):
+            try:
+                label = json.loads((UPLOADS.parent / "upload-metadata" / f"{source.stem}.json").read_text())
+                filename = label.get("filename", "")
+                if not isinstance(filename, str): filename = ""
+            except (OSError, ValueError, AttributeError): pass
+        title = spec.title or name
+        display_title = f"{filename} · {title.replace('Uploaded play', 'Play')}" if filename and spec.title else filename or title
+        out.append({"clip": name, "title": spec.title, "displayTitle": display_title, "sourceFilename": filename,
                     "registered": spec.register.mode == "pinned",
                     "window": [spec.start, spec.stop],
                     "hasTrack": status["available"], "hasRawTrack": path.is_file(),

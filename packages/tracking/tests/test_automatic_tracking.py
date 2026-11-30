@@ -10,7 +10,25 @@ from gridiron_tracking.auto_identity import reconcile_window,crossing_windows
 from gridiron_tracking.auto_pass import infer,apply
 from gridiron_tracking.jerseys import consensus
 from gridiron_tracking.contract import PlayTrack,RosterEntry,TrackingFrame,PlayerFrame
-from gridiron_tracking.sam_video import cache_signature
+from gridiron_tracking.sam_video import cache_signature, configure_mps_memory
+
+
+def test_sam_reserves_shared_memory_for_the_rest_of_the_mac(monkeypatch):
+    monkeypatch.delenv("FOOTBALL_MPS_MEMORY_FRACTION", raising=False)
+    actions = []
+    torch = SimpleNamespace(mps=SimpleNamespace(
+        set_per_process_memory_fraction=lambda fraction: actions.append(("limit", fraction)),
+        empty_cache=lambda: actions.append(("release",)),
+    ))
+    configure_mps_memory(torch)
+    assert actions == [("limit", .5), ("release",)]
+
+
+@pytest.mark.parametrize("fraction", ["0", "-1", "1.01", "nan", "inf"])
+def test_sam_rejects_an_unbounded_or_invalid_shared_memory_limit(monkeypatch, fraction):
+    monkeypatch.setenv("FOOTBALL_MPS_MEMORY_FRACTION", fraction)
+    with pytest.raises(ValueError, match="FOOTBALL_MPS_MEMORY_FRACTION"):
+        configure_mps_memory(SimpleNamespace())
 
 
 def test_snap_comes_from_common_motion_without_annotated_frame():

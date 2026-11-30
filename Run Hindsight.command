@@ -8,10 +8,20 @@ if [[ ! -x .venv/bin/python ]]; then
   exit 1
 fi
 if ! curl --fail --silent http://127.0.0.1:8000/health >/dev/null; then
-  nohup .venv/bin/python -m uvicorn api.main:app --app-dir apps/api --host 127.0.0.1 --port 8000 \
-    </dev/null >runs/demo/api.log 2>&1 &
-  api_pid=$!
-  echo "$api_pid" >runs/demo/api.pid
+  .venv/bin/python - <<'PY'
+import subprocess
+import sys
+from pathlib import Path
+
+with Path("runs/demo/api.log").open("ab") as log:
+    process = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "api.main:app", "--app-dir", "apps/api",
+         "--host", "127.0.0.1", "--port", "8000"],
+        stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+    )
+Path("runs/demo/api.pid").write_text(str(process.pid) + "\n")
+PY
+  api_pid="$(cat runs/demo/api.pid)"
   for attempt in {1..60}; do
     if curl --fail --silent http://127.0.0.1:8000/health >/dev/null; then break; fi
     if ! kill -0 "$api_pid" 2>/dev/null; then cat runs/demo/api.log; exit 1; fi

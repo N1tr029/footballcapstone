@@ -7,6 +7,7 @@ actual ball sightings separate from estimates and missing observations.
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import re
 import shutil
@@ -38,6 +39,7 @@ EXAMPLES = REPO_ROOT / "docs" / "examples"
 _pool = ThreadPoolExecutor(max_workers=1)
 _jobs: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
+_upload_lock = threading.Lock()
 _current_job = threading.local()
 
 
@@ -53,7 +55,7 @@ def _tracking():
     return gridiron_tracking
 
 
-def _job(kind: str, fn) -> str:
+def _job(kind: str, fn, *, video_id: str | None = None) -> str:
     """Start work on a thread and hand back a ticket.
 
     Scanning a quarter takes ten seconds and rendering a clip takes minutes, which
@@ -61,8 +63,14 @@ def _job(kind: str, fn) -> str:
     """
     jid = uuid.uuid4().hex[:12]
     with _lock:
+        if kind == "analyze" and video_id:
+            for existing in _jobs.values():
+                if existing.get("videoId") == video_id and existing["state"] == "running":
+                    return existing["id"]
         _jobs[jid] = {"id": jid, "kind": kind, "state": "running",
                       "started": time.time(), "result": None, "error": None}
+        if video_id:
+            _jobs[jid]["videoId"] = video_id
 
     def run():
         _current_job.id = jid
@@ -257,6 +265,27 @@ def example_metadata(name: str):
 
 # ------------------------------------------------------------------ uploads
 
+def _reuse_upload(staged: Path, dest: Path) -> Path:
+    # Serialize publication and deduplication of closed, validated files without
+    # holding up job polling while large files are hashed.
+    with _upload_lock:
+        # Identical footage reuses its existing source and content-keyed inference
+        # caches. Prefer the latest copy, including an interrupted analysis run.
+        same_size = [p for p in UPLOADS.iterdir() if p.is_file()
+                     and re.fullmatch(r"[a-f0-9]{12}", p.stem)
+                     and p.stat().st_size == staged.stat().st_size]
+        if same_size:
+            with staged.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").digest()
+            for candidate in sorted(same_size, key=lambda p: p.stat().st_mtime_ns, reverse=True):
+                with candidate.open("rb") as stream:
+                    match = hashlib.file_digest(stream, "sha256").digest() == digest
+                if match:
+                    return candidate
+        staged.replace(dest)
+        return dest
+
+
 @router.post("/uploads", summary="Upload footage")
 def upload(file: UploadFile = File(...), autoAnalyze: bool = Form(True)) -> dict:
     import cv2
@@ -265,19 +294,26 @@ def upload(file: UploadFile = File(...), autoAnalyze: bool = Form(True)) -> dict
     suffix = Path(file.filename or "clip.mp4").suffix or ".mp4"
     vid = uuid.uuid4().hex[:12]
     dest = UPLOADS / f"{vid}{suffix}"
-    with dest.open("wb") as out:
-        shutil.copyfileobj(file.file, out)
-    cap = cv2.VideoCapture(str(dest))
+    # Keep unvalidated writes outside the published upload namespace. Only the
+    # atomic publication below makes them visible to listing/source/deduplication.
+    staged = UPLOADS.parent / f".{vid}.uploading{suffix}"
     try:
-        if not cap.isOpened():
-            dest.unlink()
-            raise HTTPException(400, "the uploaded file is not a readable video")
-        fps = float(cap.get(cv2.CAP_PROP_FPS))
-        count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        with staged.open("xb") as out:
+            shutil.copyfileobj(file.file, out)
+        cap = cv2.VideoCapture(str(staged))
+        try:
+            if not cap.isOpened():
+                raise HTTPException(400, "the uploaded file is not a readable video")
+            fps = float(cap.get(cv2.CAP_PROP_FPS))
+            count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        finally:
+            cap.release()
+        dest = _reuse_upload(staged, dest)
     finally:
-        cap.release()
+        staged.unlink(missing_ok=True)
+    vid = dest.stem
     result = {"videoId": vid, "filename": file.filename,
             "bytes": dest.stat().st_size, "path": str(dest.relative_to(REPO_ROOT)),
             "sourceUrl": f"/video/uploads/{vid}/source",
@@ -285,7 +321,7 @@ def upload(file: UploadFile = File(...), autoAnalyze: bool = Form(True)) -> dict
                       "width": width, "height": height,
                       "seconds": _finite(count / fps) if fps > 0 else None}}
     if autoAnalyze:
-        result["analysisJobId"]=_job("analyze",lambda:_analyze_video(vid))
+        result["analysisJobId"]=_job("analyze",lambda:_analyze_video(vid), video_id=vid)
     return result
 
 
@@ -313,7 +349,7 @@ def source(video_id: str):
 @router.post("/{video_id}/analyze",summary="Automatically select plays, calibrate, track identities, ball and events")
 def analyze(video_id: str):
     _video_path(video_id)
-    return {"videoId":video_id,"jobId":_job("analyze",lambda:_analyze_video(video_id))}
+    return {"videoId":video_id,"jobId":_job("analyze",lambda:_analyze_video(video_id), video_id=video_id)}
 
 
 def _analyze_video(video_id):

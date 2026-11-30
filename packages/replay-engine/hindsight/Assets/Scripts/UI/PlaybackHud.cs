@@ -72,7 +72,7 @@ namespace Hindsight.UI
             header.text =
                 $"{matchup}   Q{p.quarter} {p.gameClock}   {Ordinal(p.down)} & {p.yardsToGo}   " +
                 $"<size=80%>drive {p.driveNumber}, play {loader.CurrentIndex + 1}/{loader.Plays.Count}</size>\n" +
-                $"<size=80%>{p.receiverWhatIf?.Summary ?? p.description}</size>";
+                $"<size=80%>{(p.receiverWhatIf?.HasEstimate == true ? p.receiverWhatIf.Summary : p.description)}</size>";
 
             // A simulated play must never draw like a measured one. The description
             // says so too, but a description is read once and a badge is on every

@@ -73,10 +73,81 @@ def test_upload_metadata_source_and_motion_tracking_defaults(client, source_vide
     assert client.get("/video/clips").json()["clips"][0]["hasTrack"] is False
 
 
+def test_reupload_reuses_the_source_and_inference_cache_location(client, source_video):
+    contents = source_video.read_bytes()
+    first = client.post("/video/uploads", files={"file": ("first.mp4", contents)}, data={"autoAnalyze": "false"}).json()
+    second = client.post("/video/uploads", files={"file": ("renamed.mp4", contents)}, data={"autoAnalyze": "false"}).json()
+    assert second["videoId"] == first["videoId"]
+    assert second["sourceUrl"] == first["sourceUrl"]
+    assert len(list(video.UPLOADS.iterdir())) == 1
+
+
+def test_duplicate_upload_does_not_queue_another_gpu_analysis(client, source_video, monkeypatch):
+    from threading import Event
+
+    started, release = Event(), Event()
+
+    def analyze(vid):
+        started.set()
+        release.wait(10)
+        return {"videoId": vid, "plays": []}
+
+    monkeypatch.setattr(video, "_analyze_video", analyze)
+    try:
+        first = client.post("/video/uploads", files={"file": ("first.mp4", source_video.read_bytes())}).json()
+        assert started.wait(5)
+        second = client.post("/video/uploads", files={"file": ("again.mp4", source_video.read_bytes())}).json()
+        assert second["analysisJobId"] == first["analysisJobId"]
+    finally:
+        release.set()
+    assert _finished(client, first["analysisJobId"])["state"] == "done"
+
+
+def test_upload_is_not_published_until_validated_even_during_concurrent_reupload(client, source_video, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, Lock
+
+    copied, release, lock = Event(), Event(), Lock()
+    original_copy = video.shutil.copyfileobj
+    first_copy = True
+
+    def pause_first_copy(source, target):
+        nonlocal first_copy
+        with lock:
+            pause = first_copy
+            first_copy = False
+        original_copy(source, target)
+        target.flush()
+        if pause:
+            copied.set()
+            assert release.wait(5)
+
+    monkeypatch.setattr(video.shutil, "copyfileobj", pause_first_copy)
+    contents = source_video.read_bytes()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(client.post, "/video/uploads", files={"file": ("first.mp4", contents)},
+                              data={"autoAnalyze": "false"})
+        try:
+            assert copied.wait(5)
+            assert client.get("/video/uploads").json()["videos"] == []
+            second = client.post("/video/uploads", files={"file": ("again.mp4", contents)},
+                                 data={"autoAnalyze": "false"})
+            assert second.status_code == 200
+        finally:
+            release.set()
+        first = pending.result(timeout=5)
+    assert first.status_code == 200
+    assert first.json()["videoId"] == second.json()["videoId"]
+    assert client.get(second.json()["sourceUrl"]).content == contents
+    assert len(list(video.UPLOADS.iterdir())) == 1
+    assert not list(video.UPLOADS.parent.glob(".*.uploading*"))
+
+
 def test_invalid_video_is_refused_and_removed(client):
     response = client.post("/video/uploads", files={"file": ("bad.mp4", b"not a video", "video/mp4")})
     assert response.status_code == 400
     assert list(video.UPLOADS.iterdir()) == []
+    assert not list(video.UPLOADS.parent.glob(".*.uploading*"))
 
 
 @pytest.mark.parametrize("change", [{"name": "../escape"}, {"stopFrame": 0},

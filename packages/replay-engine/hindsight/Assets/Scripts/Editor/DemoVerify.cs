@@ -16,6 +16,7 @@ namespace Hindsight.EditorTools
             PlayData recorded = JsonUtility.FromJson<PlayData>(File.ReadAllText(legacy));
             var original = new PlayTimeline(recorded);
             Require(original.VisiblePlayers(0) == 22, "Legacy NGS data must retain its 22 measured players.");
+            Require(recorded.receiverWhatIf?.HasEstimate != true, "An absent receiver review must not override recorded context.");
 
             string[] clips = { "nfl_sf_sea_auto", "nw_michigan_auto", "oregon_wsu_auto" };
             foreach (string clip in clips)

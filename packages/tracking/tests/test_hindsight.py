@@ -189,6 +189,27 @@ def test_an_empty_play_is_refused():
         hindsight.read_play({"schemaVersion": 1, "frames": []})
 
 
+def test_reexport_keeps_recorded_result_metadata_in_the_navigator(tmp_path):
+    track = hindsight.read_play(some_plays(1)[0])
+    path = hindsight.write_index(tmp_path, [track])
+    original = json.loads(path.read_text())
+    original["plays"][0].update(playType="pass", yardsGained=6, touchdown=False)
+    path.write_text(json.dumps(original))
+    rebuilt = json.loads(hindsight.write_index(tmp_path, [track]).read_text())
+    assert rebuilt["plays"][0]["playType"] == "pass"
+    assert rebuilt["plays"][0]["yardsGained"] == 6
+    assert rebuilt["plays"][0]["touchdown"] is False
+
+
+def test_a_truncated_index_can_be_regenerated_without_leaving_a_partial_replacement(tmp_path):
+    track = hindsight.read_play(some_plays(1)[0])
+    (tmp_path / "index.json").write_text('{"plays":[')
+    rebuilt = json.loads(hindsight.write_index(tmp_path, [track]).read_text())
+    assert len(rebuilt["plays"]) == 1
+    assert rebuilt["plays"][0]["id"] == f"{track.meta['game_id']}_{track.meta['play_id']}"
+    assert not list(tmp_path.glob(".index-*.tmp"))
+
+
 def test_a_play_with_no_snap_says_its_clock_is_arbitrary():
     doc = json.loads(some_plays(1)[0].read_text())
     del doc["snapFrameId"]

@@ -25,3 +25,29 @@ assert.equal(context.sampleReplay(play,2).players[0].x,20);
 assert.equal(context.sampleReplay(play,2).outside,true);
 """
     subprocess.run(["node", "-e", test, str(script)], check=True, capture_output=True, text=True)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is needed for browser startup checks")
+def test_job_resume_does_not_depend_on_recorded_data_and_releases_the_upload_button():
+    script = Path(__file__).parents[1] / "api/web/app.js"
+    test = r"""
+const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
+const source=fs.readFileSync(process.argv[1],'utf8').split('function run(action)')[0];
+async function scenario(query, failJob=false) {
+  const button={disabled:false}, calls=[];
+  const context={document:{getElementById:()=>button},window:{devicePixelRatio:1},location:{search:query},URLSearchParams};
+  vm.createContext(context);vm.runInContext(source,context);
+  context.loadLibrary=async name=>{calls.push(name);if(query)throw new Error('recorded data unavailable');};
+  context.followJob=async id=>{calls.push(id);if(failJob)throw new Error('job failed');};
+  if(failJob)await assert.rejects(context.bootstrap(),/job failed/);
+  else await context.bootstrap();
+  assert.equal(button.disabled,false);
+  return calls;
+}
+(async()=>{
+  assert.deepEqual(await scenario('?job=abcdef123456'),['abcdef123456']);
+  assert.deepEqual(await scenario('?job=abcdef123456',true),['abcdef123456']);
+  assert.deepEqual(await scenario(''),['recorded']);
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+    subprocess.run(["node", "-e", test, str(script)], check=True, capture_output=True, text=True)

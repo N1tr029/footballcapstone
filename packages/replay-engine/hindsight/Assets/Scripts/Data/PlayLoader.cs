@@ -139,7 +139,8 @@ namespace Hindsight.Data
         /// game's index; they would show up as an extra Q1 in the navigator.</summary>
         static void DropOtherGames(PlayIndex index)
         {
-            var kept = Array.FindAll(index.plays ?? Array.Empty<PlayIndexEntry>(), p => p.gameId == index.gameId);
+            var kept = Array.FindAll(index.plays ?? Array.Empty<PlayIndexEntry>(), p => p.gameId == index.gameId &&
+                !(p.description ?? "").StartsWith("SIMULATED", StringComparison.OrdinalIgnoreCase));
             int dropped = (index.plays?.Length ?? 0) - kept.Length;
             if (dropped > 0) Debug.LogWarning($"[PlayLoader] Ignoring {dropped} index entries from other games.");
             index.plays = kept;

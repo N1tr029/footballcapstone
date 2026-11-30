@@ -3,7 +3,6 @@ using System.IO;
 using TMPro;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
-using UnityEditor.PackageManager;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
@@ -19,7 +18,7 @@ namespace Hindsight.EditorTools
         {
             if (Resources.Load<TMP_Settings>("TMP Settings") == null)
             {
-                var package = PackageInfo.FindForAssetPath("Packages/com.unity.ugui");
+                var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.unity.ugui");
                 string essentials = Path.Combine(package.resolvedPath, "Package Resources/TMP Essential Resources.unitypackage");
                 if (!File.Exists(essentials)) throw new FileNotFoundException("TMP essential resources package is missing", essentials);
                 AssetDatabase.ImportPackage(essentials, false);

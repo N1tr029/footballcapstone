@@ -7,7 +7,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
+
+
+def configure_mps_memory(torch):
+    """Leave room for macOS, decoded footage and the app on shared-memory Macs."""
+    fraction = float(os.environ.get("FOOTBALL_MPS_MEMORY_FRACTION", ".5"))
+    if not 0 < fraction <= 1:
+        raise ValueError("FOOTBALL_MPS_MEMORY_FRACTION must be greater than 0 and at most 1")
+    torch.mps.set_per_process_memory_fraction(fraction)
+    torch.mps.empty_cache()
 
 
 def cache_signature(frames,anchor,boxes,*,fps,weights,cache_dir,reverse=False,stop=None,rate=10):
@@ -116,6 +126,8 @@ def track_boxes(frames, anchor, boxes, *, fps, weights, cache_dir, reverse=False
     prompts=[[b[0]*small_width/width,b[1]*small_height/height,
               b[2]*small_width/width,b[3]*small_height/height] for b in boxes.values()]
     device="cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    if device == "mps":
+        configure_mps_memory(torch)
     Predictor=predictor_class()
     predictor=Predictor(overrides={"conf":.01,"task":"segment","mode":"predict","imgsz":1024,
         "model":str(weights),"save":False,"verbose":False,"device":device})
@@ -143,6 +155,10 @@ def track_boxes(frames, anchor, boxes, *, fps, weights, cache_dir, reverse=False
                     continue
                 measured[ids[j]]=box
             output[sources[i]]=measured
+            if device == "mps":
+                # Decoder attention workspaces vary as temporal memory fills. Do
+                # not retain every workspace size in Metal's allocation cache.
+                torch.mps.empty_cache()
             if progress:
                 progress(i+1,len(sources))
             log(f"    SAM {'backward' if reverse else 'forward'}: {i+1}/{len(sources)} frames")

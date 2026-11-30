@@ -390,6 +390,7 @@ namespace Hindsight.UI
         {
             if (e.touchdown) return "TD";
             if (e.passResult == "IN") return "INT";
+            if (string.IsNullOrEmpty(e.playType)) return string.IsNullOrEmpty(e.passResult) ? "—" : e.passResult;
             if (e.playType == "pass" && e.passResult == "I") return "Inc";
             return e.yardsGained > 0 ? $"+{e.yardsGained}" : e.yardsGained.ToString();
         }

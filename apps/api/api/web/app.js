@@ -170,6 +170,14 @@ async function followJob(jobId) {
       await new Promise(resolve=>setTimeout(resolve,2000));
     }
 }
+async function bootstrap() {
+  const jobId=new URLSearchParams(location.search).get("job");
+  if(jobId&&/^[a-f0-9]{12}$/.test(jobId)) {
+    state.uploading=true;$("upload").disabled=true;
+    try { await followJob(jobId); }
+    finally {state.uploading=false;$("upload").disabled=false;}
+  } else await loadLibrary("recorded");
+}
 function run(action){Promise.resolve().then(action).catch(error=>notice(error.message));}
 $("library").onchange=()=>run(()=>loadLibrary($("library").value));
 $("plays").onchange=()=>run(loadPlay);
@@ -182,12 +190,4 @@ $("file").onchange=()=>run(()=>upload($("file").files[0]));
 window.addEventListener("resize",draw);
 let last=performance.now();
 function animate(now){if(state.playing&&state.play){state.time+=Math.min(.1,(now-last)/1000)*Number($("speed").value);if(state.time>=bounds(state.play).max){state.time=bounds(state.play).max;state.playing=false;}draw();}last=now;requestAnimationFrame(animate);}
-requestAnimationFrame(animate);run(async()=>{
-  await loadLibrary("recorded");
-  const jobId=new URLSearchParams(location.search).get("job");
-  if(jobId&&/^[a-f0-9]{12}$/.test(jobId)) {
-    state.uploading=true;$("upload").disabled=true;
-    try { await followJob(jobId); }
-    finally {state.uploading=false;$("upload").disabled=false;}
-  }
-});
+requestAnimationFrame(animate);run(bootstrap);

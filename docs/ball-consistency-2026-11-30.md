@@ -10,6 +10,8 @@ and carrier guesses. It considers speed, elapsed time, source and confidence. St
 surrounding or later motion can invalidate an earlier isolated point; the selection
 then considers other candidates for that frame. This is a deterministic temporal
 consistency heuristic, not a language-model assertion that a hidden ball was seen.
+Saved tracks do not retain per-frame classifier scores; their revisions use fixed
+source weights. A coherent carrier path still does not prove possession.
 
 Short compatible gaps use both accepted endpoints. Replacements are marked
 `interpolated`; open-ended predictions are `coasted`. Neither becomes a direct detection.
@@ -50,3 +52,15 @@ Validation on November 30:
   Preserving uncertainty takes precedence over filling the replay with false positions.
 - Local evidence: `runs/demo/ball-consistency-upload.play.json` and
   `runs/demo/ball-consistency-upload-audit.json`.
+- The rebuilt frozen Mac service passed real detector inference, multipart upload,
+  source-preview conversion, the existing 69-frame what-if, and the new correction
+  acceptance case through both public formats. The installed API returned the same
+  8 rejected guesses and 1 repaired gap for the actual saved upload.
+- Native Mac replay acceptance confirmed frame 26 is labeled `interpolated` and the
+  former teleport at frame 40 is unknown. Screenshot:
+  `runs/demo/native-ball-consistency-interpolated.jpg`.
+- The Windows frozen service passed the same detector, upload/preview, model and
+  ball-correction acceptance checks in
+  [CI run 46450462213](https://github.com/N1tr029/footballcapstone/actions/runs/46450462213).
+  Its first attempt encountered an FFmpeg package-server timeout; the retry succeeded.
+  A real Windows GUI launch remains a separate release check.

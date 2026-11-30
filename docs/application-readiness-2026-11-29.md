@@ -52,8 +52,8 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
   local-file/decoded-frame fix passed native Mac start/middle/end seeking, backward
   seeking after the end, and play/pause synchronization on November 30.
   Source updates wait for the actual decoded frame rather than seek completion alone.
-- Windows backend CI passed detector inference, API/model, upload and H.264 preview checks
-  at commit `0affcb1` (run `46352919668`). A real Windows GUI launch remains
+- Windows backend CI passed detector inference, API/model, upload, H.264 preview and
+  retrospective ball correction checks at commit `f6e70a4` (run `46450462213`). A real Windows GUI launch remains
   a separate acceptance check.
   Publisher signing/notarization and clean-computer first-run downloads remain unverified.
 
@@ -130,8 +130,8 @@ this limitation in provenance and review notes.
 
 ## Preview artifacts
 
-- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,063,294 bytes).
-- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,465,430 bytes).
+- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,075,629 bytes).
+- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,482,879 bytes).
 - Both archives passed CRC checks and contain the platform-specific local service.
   The Windows archive combines the local Unity player with the successful Windows CI backend.
 - SHA-256 values are recorded in `runs/demo/desktop-preview-artifacts.json`.

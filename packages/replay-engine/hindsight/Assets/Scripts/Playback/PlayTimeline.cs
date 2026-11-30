@@ -10,7 +10,7 @@ namespace Hindsight.Playback
     /// positions in play.frames, not the 1-based frameId from the data.
     /// NGS plays have every player and the ball on every frame. Video plays don't (off camera,
     /// lost in a pile): PlayerVisible/BallVisible say when there is a sample to show, and
-    /// positions are never interpolated across a gap, so nobody slides to where they reappear.
+    /// missing replay positions are retained/interpolated and explicitly marked as estimates.
     /// </summary>
     public class PlayTimeline
     {
@@ -28,6 +28,9 @@ namespace Hindsight.Playback
         public readonly int TackleIndex = -1;
         /// <summary>Player index brought down at TackleIndex (the ball carrier), or -1.</summary>
         public readonly int TackledPlayer = -1;
+        readonly float[] travel;
+        readonly bool[] tackleParticipants;
+        public readonly int FumbleIndex = -1;
 
         /// <summary>A player this close to the ball (yards) can pick it up as the carrier.</summary>
         const float CarrierRadius = 1.5f;
@@ -109,6 +112,13 @@ namespace Hindsight.Playback
             }
 
             FillGaps();
+            travel = new float[playerCount * FrameCount];
+            for (int p = 0; p < playerCount; p++)
+                for (int f = 1; f < FrameCount; f++)
+                {
+                    int row = p * FrameCount;
+                    travel[row+f] = travel[row+f-1] + Vector2.Distance(positions[row+f-1], positions[row+f]);
+                }
             FillBallGaps();
             Throw = ThrowArc.FindWindow(play.frames, ballPositions);
             if (Throw.IsValid && play.passResult == "I") DeadBallIndex = Throw.End;
@@ -131,6 +141,23 @@ namespace Hindsight.Playback
             for (int f = 0; f < FrameCount; f++)
                 carrierSince[f] = f > 0 && carriers[f] == carriers[f - 1] ? carrierSince[f - 1] : f;
             (TackleIndex, TackledPlayer) = FindTackle();
+            tackleParticipants = new bool[playerCount];
+            if (TackledPlayer >= 0)
+            {
+                var near = new List<(int player,float distance)>();
+                for (int p = 0; p < playerCount; p++)
+                {
+                    if (p == TackledPlayer || Players[p].club == Players[TackledPlayer].club ||
+                        string.IsNullOrEmpty(Players[p].club) || Players[p].club == "unknown" || Players[p].club == "?" || !PlayerObserved(p,TackleIndex)) continue;
+                    float distance = Vector2.Distance(PlayerPosition(p,TackleIndex),PlayerPosition(TackledPlayer,TackleIndex));
+                    if (distance <= 1.8f) near.Add((p,distance));
+                }
+                near.Sort((a,b)=>a.distance.CompareTo(b.distance));
+                for (int i=0;i<Mathf.Min(2,near.Count);i++) tackleParticipants[near[i].player]=true;
+            }
+            for (int f=0;f<FrameCount;f++)
+                if (play.frames[f].@event == "fumble" || System.Array.IndexOf(play.frames[f].events ?? System.Array.Empty<string>(),"fumble") >= 0)
+                { FumbleIndex=f; break; }
         }
 
         static readonly string[] CatchEvents = { "pass_outcome_caught", "pass_outcome_interception", "pass_outcome_touchdown" };
@@ -203,6 +230,14 @@ namespace Hindsight.Playback
             t = GapSafe(seen[row + a], seen[row + b], t);
             return Vector2.Lerp(positions[row + a], positions[row + b], t);
         }
+
+        public float PlayerTravel(int player,float frame)
+        {
+            Split(frame,out int a,out int b,out float t);int row=player*FrameCount;
+            return Mathf.Lerp(travel[row+a],travel[row+b],t);
+        }
+
+        public bool TackleParticipant(int player) => tackleParticipants[player];
 
         /// <summary>Interpolated orientation in degrees (0 = +y, clockwise), shortest path.</summary>
         public float PlayerOrientation(int player, float frame)

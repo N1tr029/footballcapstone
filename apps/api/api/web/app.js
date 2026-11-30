@@ -25,8 +25,8 @@ async function loadLibrary(mode, selectId) {
   let items;
   if (mode === "film") {
     const [clips,examples] = await Promise.all([api("/video/clips"),api("/video/examples")]);
-    items = clips.clips.map(c=>({id:c.clip,title:(c.title||c.clip)+(c.hasTrack?"":" · source only"),url:`/video/clips/${escapePath(c.clip)}/tracking`,clip:c.clip,blocked:!c.hasTrack,sourceUrl:c.sourceUrl,problems:c.problems}));
-    items.push(...examples.examples.map(c=>({id:`example:${c.name}`,title:`${c.name} · example`,url:c.tracking})));
+    items = clips.clips.map(c=>({id:c.clip,title:(c.title||c.clip)+(c.hasTrack?"":" · source only"),url:`/video/clips/${escapePath(c.clip)}/tracking`,reviewUrl:`/video/clips/${escapePath(c.clip)}/review`,clip:c.clip,blocked:!c.hasTrack,sourceUrl:c.sourceUrl,problems:c.problems}));
+    items.push(...examples.examples.filter(c=>!items.some(p=>p.id===c.name)).map(c=>({id:`example:${c.name}`,title:`${c.name} · example`,url:c.tracking,reviewUrl:`/video/examples/${escapePath(c.name)}/review`})));
   } else {
     const games = await api("/games");
     if (!games.games.length) throw new Error("No recorded games have been loaded.");
@@ -40,7 +40,7 @@ async function loadLibrary(mode, selectId) {
   state.items = items;
   $("plays").replaceChildren(...items.map(p=>new Option(p.title,p.id)));
   if (!items.length) throw new Error("No usable replays are available in this library yet.");
-  $("plays").value = items.some(p=>p.id===selectId) ? selectId : mode==="film" && items.some(p=>p.id==="example:nfl_sf_sea_auto") ? "example:nfl_sf_sea_auto" : items[0].id;
+  $("plays").value = items.some(p=>p.id===selectId) ? selectId : mode==="film" && items.some(p=>p.id==="example:nfl_sf_sea_auto"||p.id==="nfl_sf_sea_auto") ? items.find(p=>p.id==="example:nfl_sf_sea_auto"||p.id==="nfl_sf_sea_auto").id : items[0].id;
   await loadPlay();
 }
 async function loadPlay() {
@@ -48,6 +48,7 @@ async function loadPlay() {
   if (!item) return;
   const version = ++state.request;
   state.playing = false; state.alternative = null; state.review = null; state.sourceStarting=false;
+  $("reanalyze").hidden=!item.clip;
   document.body.classList.remove("compare"); $("review").disabled = true;
   $("review").textContent = "Compare model alternative"; notice("Loading replay…");
   if(item.blocked) {
@@ -55,9 +56,9 @@ async function loadPlay() {
     const video=$("source"); video.controls=true; video.src=item.sourceUrl;
     $("source-caption").textContent="Source footage · field reconstruction unavailable";
     $("title").textContent=item.title; $("count").textContent="Unavailable";
-    $("quality").textContent="No trustworthy field coordinates."; $("event").textContent="";
-    $("evidence").textContent=(item.problems||["Run analysis to create a replay."]).join("; ");
-    notice("This clip is available as source footage. Field replay needs reliable calibration."); return;
+    $("teams").textContent=""; $("quality").textContent="Tracking needs reanalysis."; $("event").textContent="";
+    $("evidence").textContent=(item.problems?.length?item.problems:["Run analysis to create a replay."]).join("; ");
+    notice("This clip needs reanalysis before field replay. Use Reanalyze clip to rebuild it automatically."); return;
   }
   const play = await api(item.url);
   if (version !== state.request) return;
@@ -74,14 +75,16 @@ async function loadPlay() {
   $("origin").textContent = film ? "ESTIMATED FROM VIDEO" : play.simulated ? "SIMULATED" : "RECORDED";
   $("origin").classList.toggle("estimate",film||play.simulated);
   $("description").textContent = play.description || item.title;
-  $("evidence").textContent = film ? (play.analysisReady ? (item.clip ? "Pass evidence is available. Run a model review to compare the throw." : "Pass evidence is available in this saved example. Upload its source clip to run a fresh model review.") : `Review unavailable: ${(play.analysisBlockers||["Insufficient pass evidence"]).join("; ")}`) : "Checking available model reviews…";
+  $("evidence").textContent = film ? (play.analysisReady ? "Pass evidence is available. Run Suggested to compare the model's alternative." : `Suggested unavailable: ${(play.analysisBlockers||["Insufficient pass evidence"]).join("; ")}`) : "Checking available model reviews…";
+  const groups=new Map();for(const p of play.players)groups.set(p.club||"unknown",(groups.get(p.club||"unknown")||0)+1);
+  $("teams").textContent=[...groups].map(([club,count])=>`${club==="unknown"?"Unassigned":club}: ${count}`).join(" · ");
   notice(""); draw();
   try {
     if (state.mode === "receiver") {
       const review = await api(`/plays/${escapePath(item.id)}/receiver-whatif`);
       if (version !== state.request) return;
       state.review = review; showReceiver(review); $("review").disabled = !review.hasSimulated;
-    } else if (film) $("review").disabled = !play.analysisReady || !item.clip;
+    } else if (film) $("review").disabled = !play.analysisReady || !item.reviewUrl;
     else {
       const list = await api("/suggested");
       if (version !== state.request) return;
@@ -114,7 +117,7 @@ async function compare() {
   try {
     let result;
     if(state.mode==="film") {
-      const review=await api(`/video/clips/${escapePath(item.clip)}/review`,{method:"POST"});
+      const review=await api(item.reviewUrl,{method:"POST"});
       result=review.forecast;
       if(version===state.request) showVideoReview(review);
     } else result=await api(`/plays/${escapePath(item.id)}/${state.mode==="receiver"?"receiver-whatif/simulated":"suggested"}`);
@@ -136,6 +139,16 @@ function sample(play,time) {
   const players=(a.players||[]).map(p=>{const q=next.get(p.nflId)||p; return {...(t<.5?p:q),x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t};});
   return {players,ball:a.ball&&b.ball?mix(a.ball,b.ball):a.ball,event:a.event,frame:a.frameId,outside:time<range.min||time>range.max};
 }
+function kitColor(info,play) {
+  const club=(info.club||"unknown").toLowerCase();
+  if(club==="unknown"||club==="?"||!club)return "#9baab5";
+  if(club==="teama"||club==="kita")return "#58bdf8";
+  if(club==="teamb"||club==="kitb")return "#ffda65";
+  if(info.side==="offense")return "#58bdf8";
+  if(info.side==="defense")return "#ffda65";
+  const clubs=[...new Set(play.players.map(p=>(p.club||"unknown").toLowerCase()).filter(c=>c!=="unknown"&&c!=="?"))].sort();
+  return clubs.indexOf(club)%2===0?"#58bdf8":"#ffda65";
+}
 function field(canvas,play,time) {
   const dpr=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
   if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
@@ -151,7 +164,7 @@ function field(canvas,play,time) {
   if(play.lineOfScrimmage){c.strokeStyle="#70bdff";c.beginPath();c.moveTo(X(play.lineOfScrimmage),pad);c.lineTo(X(play.lineOfScrimmage),h-pad);c.stroke();}
   if(play.firstDownLine){c.strokeStyle="#f5d65e";c.beginPath();c.moveTo(X(play.firstDownLine),pad);c.lineTo(X(play.firstDownLine),h-pad);c.stroke();}
   const frame=sample(play,time), roster=new Map(play.players.map(p=>[p.nflId,p])),r=Math.max(4,Math.min(8,w/100));
-  for(const p of frame.players){const info=roster.get(p.nflId)||{},observed=!p.trackingStatus||p.observed,offense=info.side==="offense",color=offense?"#58bdf8":info.side==="defense"?"#ffda65":"#ced7db";
+  for(const p of frame.players){const info=roster.get(p.nflId)||{},observed=!p.trackingStatus||p.observed,color=kitColor(info,play);
     c.beginPath();c.arc(X(p.x),Y(p.y),r,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=2;c.fillStyle=color;if(observed)c.fill();else c.stroke();
     c.fillStyle="#fff";c.textAlign="left";c.font=`${Math.max(8,r+2)}px system-ui`;
     c.fillText(info.jerseyNumber>0&&info.jerseyNumberKnown!==false?`#${info.jerseyNumber}`:info.trackId||info.position||String(p.nflId),X(p.x)+r+2,Y(p.y)-r);
@@ -208,7 +221,7 @@ async function followJob(jobId) {
       }
       if(job.state==="failed"||job.state==="cancelled")throw new Error(job.error||"Analysis cancelled.");
       if(job.state==="done") {
-        const plays=job.result?.plays||[],usable=plays.find(p=>p.hasTrack),first=usable||plays[0];
+        const plays=job.result?.plays||(job.result?.clip?[job.result]:[]),usable=plays.find(p=>p.hasTrack),first=usable||plays[0];
         if(!first)throw new Error("No playable field shot could be tracked in this video.");
         $("library").value="film";await loadLibrary("film",first.clip);
         notice(usable?(usable.analysisReady?"Upload complete. Replay and model review are ready.":"Upload complete. Replay ready; decision review needs more field or ball evidence."):"Source footage is available; field calibration did not produce a usable replay.");
@@ -244,6 +257,12 @@ $("play").onclick=()=>{if(state.play){state.playing=!state.playing;draw();}};
 $("restart").onclick=()=>{if(state.play){state.time=Math.max(bounds(state.play).min,-1.5);draw();}};
 $("seek").oninput=()=>{state.playing=false;state.time=Number($("seek").value);draw();};
 $("review").onclick=()=>run(compare);
+$("reanalyze").onclick=()=>run(async()=>{
+  const item=state.items.find(p=>p.id===$("plays").value);if(!item?.clip||state.uploading)return;
+  state.uploading=true;$("upload").disabled=true;$("reanalyze").disabled=true;
+  try {const ticket=await api(`/video/clips/${escapePath(item.clip)}/reanalyze`,{method:"POST"});history.replaceState(null,"",`/demo?job=${ticket.jobId}`);await followJob(ticket.jobId);}
+  finally {state.uploading=false;$("upload").disabled=false;$("reanalyze").disabled=false;}
+});
 $("retry-job").onclick=()=>run(retryJob);
 $("cancel-job").onclick=()=>run(async()=>{if(state.jobId){await api(`/video/jobs/${escapePath(state.jobId)}/cancel`,{method:"POST"});$("cancel-job").disabled=true;notice("Stopping at the next analysis checkpoint…");}});
 $("source").onloadedmetadata=syncSource;

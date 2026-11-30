@@ -39,6 +39,7 @@ namespace Hindsight.Field
         [SerializeField] Color scrimmageColor = new Color32(0x3D, 0x8B, 0xFF, 0xFF);
         [SerializeField] Color firstDownColor = new Color32(0xFF, 0xD4, 0x1F, 0xFF);
         [SerializeField] float numberFontSize = 22f;
+        [SerializeField] Material turfMaterial;
 
         Material baseMaterial;
         Transform scrimmageLine;
@@ -51,12 +52,13 @@ namespace Hindsight.Field
             baseMaterial = unlit;
 
             var surround = new QuadMeshBuilder();
-            surround.Rect(-6f, -6f, Length + 6f, Width + 6f, SurroundY);
+            surround.Rect(-70f, -85f, Length + 70f, Width + 85f, SurroundY);
             AddMesh("Surround", surround, surroundColor);
 
-            var grass = new QuadMeshBuilder();
-            grass.Rect(0f, 0f, Length, Width, GrassY);
+            var grass = new QuadMeshBuilder();var stripe=new QuadMeshBuilder();
+            for(int x=0;x<120;x+=5)(x%10==0?grass:stripe).Rect(x,0,x+5,Width,GrassY);
             AddMesh("Grass", grass, grassColor);
+            AddMesh("Grass stripes",stripe,grassColor*.9f);
 
             var endZones = new QuadMeshBuilder();
             endZones.Rect(0f, 0f, GoalLineLeft, Width, EndZoneY);
@@ -173,9 +175,17 @@ namespace Hindsight.Field
             go.transform.SetParent(transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = builder.ToMesh(meshName);
             var renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = MaterialFor(color);
+            bool grass=turfMaterial!=null && (meshName.StartsWith("Grass")||meshName=="Surround"||meshName=="EndZones");
+            if(grass)
+            {
+                var mesh=go.GetComponent<MeshFilter>().sharedMesh;var vertices=mesh.vertices;var uv=new Vector2[vertices.Length];
+                for(int i=0;i<vertices.Length;i++)uv[i]=new Vector2(vertices[i].x/5,vertices[i].z/5);
+                mesh.uv=uv;mesh.RecalculateNormals();
+                var material=new Material(turfMaterial){color=color};material.SetColor("_EmissionColor",color*.35f);materials[color]=material;renderer.sharedMaterial=material;
+            }
+            else renderer.sharedMaterial = MaterialFor(color);
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
+            renderer.receiveShadows = grass;
             return go;
         }
 

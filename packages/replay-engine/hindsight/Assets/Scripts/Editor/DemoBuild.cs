@@ -38,6 +38,10 @@ namespace Hindsight.EditorTools
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(Scene, true) };
             PlayerSettings.companyName = "Hindsight";
             PlayerSettings.productName = "Hindsight";
+            PlayerSettings.bundleVersion = "0.2.0";
+            PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Standalone,"edu.hindsight.review");
+            PlayerSettings.resizableWindow = true;
+            PlayerSettings.runInBackground = true;
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 1000;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
@@ -62,11 +66,22 @@ namespace Hindsight.EditorTools
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = new[] { Scene }, locationPathName = output,
-                target = BuildTarget.StandaloneOSX, options = BuildOptions.Development,
+                target = BuildTarget.StandaloneOSX, options = BuildOptions.None,
             });
             if (report.summary.result != BuildResult.Succeeded)
                 throw new Exception($"Hindsight build failed: {report.summary.result}, {report.summary.totalErrors} errors.");
             Debug.Log($"[Hindsight] Built {output}");
         }
+        public static void BuildWindows()
+        {
+            if(!TryPrepare())return;
+            DemoVerify.Run();
+            string output=Environment.GetEnvironmentVariable("HINDSIGHT_BUILD_PATH")??"Builds/Windows/Hindsight.exe";
+            var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions{scenes=new[]{Scene},locationPathName=output,
+                target=BuildTarget.StandaloneWindows64,options=BuildOptions.None});
+            if(report.summary.result!=BuildResult.Succeeded)throw new Exception("Windows build failed: "+report.summary.result);
+            Debug.Log("[Hindsight] Built Windows player "+output);
+        }
+
     }
 }

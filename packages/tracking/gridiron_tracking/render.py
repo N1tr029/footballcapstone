@@ -43,6 +43,7 @@ from .contract import Ball, PlayTrack
 from .detect import Detection
 from .pipeline import PipelineConfig, run as run_pipeline
 from .video import VideoSource, VideoFrames
+from .storage import atomic_json
 
 TEAM_COLORS = {"teamA": (242, 169, 59), "teamB": (79, 208, 242), "other": (150, 150, 150)}
 
@@ -165,11 +166,11 @@ def _detect(spec: ClipSpec, frames: dict[int, np.ndarray], out_dir: Path, force:
             log(f"      {n}/{len(frames)} frames, {sum(len(v) for v in boxes.values())} boxes, "
                 f"{(time.time() - t0) / n:.2f}s/frame")
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({
+    atomic_json(cache,{
         str(k): [{"x1": d.x1, "y1": d.y1, "x2": d.x2, "y2": d.y2, "score": d.score, "kind": d.kind}
                  for d in v]
         for k, v in boxes.items()
-    }))
+    })
     log(f"    detections: {sum(len(v) for v in boxes.values())} boxes in {time.time() - t0:.0f}s")
     return boxes, "computed"
 
@@ -317,12 +318,12 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log,b
     score, auto, fi = best
     spec.register.frame=fi
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({
+    atomic_json(cache,{
         "H": auto.homography.H.tolist(), "level": auto.reading.level,
         "frame": fi, "paint": score, "problems": auto.problems,
         "correspondences": len(auto.correspondences),
         "automaticEvidence":getattr(auto,"evidence",None),
-    }))
+    })
     log(f"    anchor: fitted on frame {fi} — {auto.summary()}")
     return auto.homography, auto.spec, "computed", list(auto.problems)
 
@@ -1138,7 +1139,7 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
     if paint_audit:
         out.track.meta["registration"]["paint_alignment_samples"] = paint_audit
     out.track.meta["verification"] = {"agreement": res.report.agreement} if hasattr(res.report, "agreement") else {}
-    (out_dir / "track.json").write_text(json.dumps(out.track.to_json()))
+    atomic_json(out_dir / "track.json",out.track.to_json())
     from . import bdb
     bdb.write_play(out_dir, out.track)
     report_txt = res.report.table()
@@ -1149,7 +1150,7 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
     if out.track.meta.get("automatic_pass"):
         report_txt += "\n\nAutomatic ball ground path (not detections): " + str(out.track.meta["ball"]["by_source"])
     (out_dir / "report.txt").write_text(report_txt + "\n")
-    (out_dir / "spec.json").write_text(json.dumps(spec.to_json(), indent=2) + "\n")
+    atomic_json(out_dir / "spec.json",spec.to_json(),indent=2)
     res.seconds = time.time() - t0
     return res
 

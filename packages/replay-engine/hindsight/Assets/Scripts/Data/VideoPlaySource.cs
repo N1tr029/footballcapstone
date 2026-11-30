@@ -17,7 +17,7 @@ namespace Hindsight.Data
     /// Clips have no quarter, drive or down, so the index puts them all in quarter 0, drive 0,
     /// which the navigator shows as "Film". The play id is the clip name, or "example:{name}".
     /// The review runs the model, so it takes a few seconds and only works on clips the API has
-    /// run (examples have no review endpoint) when automatic pass evidence is sufficient
+    /// run, including saved examples, when automatic pass evidence is sufficient
     /// (analysisReady); otherwise the API's blockers are shown.
     /// </summary>
     public class VideoPlaySource : IPlaySource
@@ -26,6 +26,7 @@ namespace Hindsight.Data
 
         readonly string baseUrl;
         readonly Dictionary<string, string> titles = new();
+        readonly HashSet<string> reviewable = new();
 
         /// <param name="baseUrl">API root, e.g. http://localhost:8000.</param>
         public VideoPlaySource(string baseUrl)
@@ -36,6 +37,7 @@ namespace Hindsight.Data
         public async Awaitable<PlayIndex> LoadIndexAsync()
         {
             var entries = new List<PlayIndexEntry>();
+            titles.Clear(); reviewable.Clear();
 
             // Clips first: they are what someone uploaded. A backend on main has no /video at all.
             ClipList clips;
@@ -48,14 +50,22 @@ namespace Hindsight.Data
                 throw new Exception($"{baseUrl} has no video API. It is on footballcapstone's carrier-ball branch; run the backend from that.");
             }
             foreach (Clip c in clips?.clips ?? Array.Empty<Clip>())
-                if (c.hasTrack) entries.Add(Entry(c.clip, string.IsNullOrEmpty(c.title) ? c.clip : c.title));
+                if (c.hasTrack)
+                {
+                    entries.Add(Entry(c.clip, string.IsNullOrEmpty(c.title) ? c.clip : c.title));
+                    if (c.analysisReady) reviewable.Add(c.clip);
+                }
 
             var examples = JsonUtility.FromJson<ExampleList>(await GetTextAsync($"{baseUrl}/video/examples"));
             foreach (Example x in examples?.examples ?? Array.Empty<Example>())
                 if (!entries.Exists(e => e.id == x.name)) // a clip that was run beats its checked copy
-                    entries.Add(Entry(ExamplePrefix + x.name, $"{x.name} (example)"));
+                {
+                    string id = ExamplePrefix + x.name;
+                    entries.Add(Entry(id, $"{x.name} (example)"));
+                    if (x.analysisReady) reviewable.Add(id);
+                }
 
-            int automaticExample = entries.FindIndex(e => e.id == "example:nfl_sf_sea_auto");
+            int automaticExample = entries.FindIndex(e => e.id == "example:nfl_sf_sea_auto" || e.id == "nfl_sf_sea_auto");
             if (automaticExample > 0) { var preferred = entries[automaticExample]; entries.RemoveAt(automaticExample); entries.Insert(0, preferred); }
             if (entries.Count == 0)
                 throw new Exception("The video API has no tracked clips yet. Upload and run one (see docs/video-analysis-api.md).");
@@ -82,7 +92,7 @@ namespace Hindsight.Data
         {
             var plays = new List<SuggestedEntry>();
             foreach (var pair in titles)
-                if (!pair.Key.StartsWith(ExamplePrefix))
+                if (reviewable.Contains(pair.Key))
                     plays.Add(new SuggestedEntry { playId = pair.Key, reason = pair.Value });
             var done = new AwaitableCompletionSource<SuggestedList>();
             done.SetResult(new SuggestedList { plays = plays.ToArray() });
@@ -91,10 +101,10 @@ namespace Hindsight.Data
 
         public async Awaitable<PlayData> LoadSuggestedAsync(string playId)
         {
-            if (playId.StartsWith(ExamplePrefix))
-                throw new Exception("Examples have no review endpoint. Run the clip on the backend to review it.");
-
-            string json = await SendAsync(UnityWebRequest.PostWwwForm($"{baseUrl}/video/clips/{Escape(playId)}/review", ""));
+            string route = playId.StartsWith(ExamplePrefix)
+                ? $"{baseUrl}/video/examples/{Escape(playId.Substring(ExamplePrefix.Length))}/review"
+                : $"{baseUrl}/video/clips/{Escape(playId)}/review";
+            string json = await SendAsync(UnityWebRequest.PostWwwForm(route, ""));
             VideoReview review = JsonUtility.FromJson<VideoReview>(json);
             PlayData play = review?.forecast;
             if (play == null || play.frames == null || play.frames.Length == 0)
@@ -197,9 +207,9 @@ namespace Hindsight.Data
         // ---------- Response shapes (field names match the JSON) ----------
 
         [Serializable] class ClipList { public Clip[] clips; }
-        [Serializable] class Clip { public string clip; public string title; public bool registered; public bool hasTrack; }
+        [Serializable] class Clip { public string clip; public string title; public bool registered; public bool hasTrack; public bool analysisReady; }
         [Serializable] class ExampleList { public Example[] examples; }
-        [Serializable] class Example { public string name; }
+        [Serializable] class Example { public string name; public bool analysisReady; }
         [Serializable] class TextError { public string detail; }
         [Serializable] class BlockedError { public Blockers detail; }
         [Serializable] class Blockers { public bool analysisReady; public string[] analysisBlockers; }

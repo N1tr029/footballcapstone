@@ -28,6 +28,32 @@ namespace Hindsight.UI
         [DllImport("HindsightFilePicker")] static extern IntPtr HindsightChooseVideo();
         [DllImport("HindsightFilePicker")] static extern void HindsightFreePath(IntPtr path);
 #endif
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        class OpenFileName
+        {
+            public int size = Marshal.SizeOf<OpenFileName>();
+            public IntPtr owner, instance;
+            public string filter = "Video files\0*.mp4;*.mov;*.m4v;*.avi;*.mkv;*.webm\0All files\0*.*\0\0";
+            public IntPtr customFilter;
+            public int maxCustomFilter, filterIndex = 1;
+            public IntPtr file;
+            public int maxFile = 32768;
+            public IntPtr fileTitle;
+            public int maxFileTitle;
+            public string initialDirectory, title = "Upload football footage";
+            public int flags = 0x00080000 | 0x00001000 | 0x00000800 | 0x00000008; // Explorer, file/path must exist
+            public short fileOffset, extensionOffset;
+            public string defaultExtension;
+            public IntPtr customData, hook;
+            public string templateName;
+            public IntPtr reserved;
+            public int reserved2, flagsEx;
+        }
+        [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool GetOpenFileNameW([In, Out] OpenFileName dialog);
+#endif
 
         public void Init(PlayLoader playLoader)
         {
@@ -59,11 +85,32 @@ namespace Hindsight.UI
                 path = Marshal.PtrToStringUTF8(result);
                 HindsightFreePath(result);
             }
+#elif UNITY_STANDALONE_WIN
+            var dialog = new OpenFileName{file=Marshal.AllocHGlobal(32768*2)};
+            try{Marshal.WriteInt16(dialog.file,0);if(GetOpenFileNameW(dialog))path=Marshal.PtrToStringUni(dialog.file);}
+            finally{Marshal.FreeHGlobal(dialog.file); }
 #else
-            SetStatus("Upload from the Mac desktop app. Film examples remain available on this platform.");
+            SetStatus("Use the browser review desk to upload video on this platform.");
 #endif
             if (!string.IsNullOrEmpty(path)) Upload(path);
         }
+
+        public async void Reanalyze(string clip)
+        {
+            if(IsBusy)return;
+            panel.SetActive(true);transform.SetAsLastSibling();IsBusy=true;choose.interactable=false;
+            try
+            {
+                using var request=UnityWebRequest.PostWwwForm(loader.ApiBaseUrl+"/video/clips/"+UnityWebRequest.EscapeURL(clip)+"/reanalyze","");
+                await request.SendWebRequest();Check(request);
+                SaveTicket(JsonUtility.FromJson<RunTicket>(request.downloadHandler.text).jobId);
+                cancel.gameObject.SetActive(true);await Poll(pendingTicket);
+            }
+            catch(OperationCanceledException){}
+            catch(Exception error){if(!destroyed)SetStatus("Could not rebuild clip: "+error.Message);}
+            finally{IsBusy=false;if(!destroyed){choose.interactable=true;cancel.gameObject.SetActive(false);resume.gameObject.SetActive(!string.IsNullOrEmpty(pendingTicket));}}
+        }
+        [Serializable] class RunTicket{public string jobId;}
 
         async void Upload(string path)
         {
@@ -181,6 +228,7 @@ namespace Hindsight.UI
                 if (job.state == "done")
                 {
                     ResultPlay playable = Array.Find(job.result?.plays ?? Array.Empty<ResultPlay>(), p => p.hasTrack);
+                    if(playable==null && job.result?.hasTrack==true)playable=new ResultPlay{clip=job.result.clip,hasTrack=true,analysisReady=job.result.analysisReady};
                     if (playable == null)
                     {
                         SaveTicket("");
@@ -263,7 +311,7 @@ namespace Hindsight.UI
         [Serializable] class UploadResponse { public string analysisJobId; }
         [Serializable] class Job { public string id; public string state; public string error; public Progress progress; public Result result; }
         [Serializable] class Progress { public string stage; public string message; }
-        [Serializable] class Result { public ResultPlay[] plays; }
+        [Serializable] class Result { public string clip;public bool hasTrack,analysisReady; public ResultPlay[] plays; }
         [Serializable] class ResultPlay { public string clip; public bool hasTrack; public bool analysisReady; public string[] problems; }
     }
 }

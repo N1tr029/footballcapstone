@@ -63,6 +63,7 @@ namespace Hindsight.Data
         /// <summary>Why the model can't review this clip yet, in plain English.</summary>
         public string[] analysisBlockers;
         public TrackingQuality trackingQuality;
+        public SourceVideo sourceVideo;
         /// <summary>The model's caveats on a film review (POST /video/clips/{name}/review).</summary>
         public string[] reviewNotes;
 
@@ -70,6 +71,8 @@ namespace Hindsight.Data
         /// the ball can be missing from frames (off camera); the timeline hides them there.</summary>
         public bool IsFilm => !string.IsNullOrEmpty(clipName) || (trackingQuality != null && trackingQuality.rosterSize > 0);
     }
+
+    [Serializable] public class SourceVideo {public string url;public double snapSeconds;}
 
     /// <summary>How much of a video-tracked play was actually seen.</summary>
     [Serializable]

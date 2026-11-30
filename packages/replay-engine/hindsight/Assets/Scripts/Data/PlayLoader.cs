@@ -54,6 +54,7 @@ namespace Hindsight.Data
         int sourceVersion;
         SourceKind? pendingSource;
         string currentRecordedId;
+        public string CurrentRecordedId => currentRecordedId;
         int requestedIndex = -1;
         string requestedSuggestedId;
 
@@ -170,7 +171,7 @@ namespace Hindsight.Data
         public bool HasSuggested(string playId) => suggested.Exists(s => s.playId == playId);
 
         public string NoSuggestedMessage => source == SourceKind.Video
-            ? "No film clip can be reviewed: the examples have no review endpoint. Run a clip on the backend first."
+            ? "These clips do not contain enough pass evidence for a model review. Choose a supported passing clip or upload another video."
             : "The API has no suggested plays (see SUGGESTED_PATH in its README).";
 
         public void Next() => _ = LoadAtAsync(requestedIndex < 0 ? 0 : Wrap(requestedIndex + 1));

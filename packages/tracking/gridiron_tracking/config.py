@@ -14,6 +14,7 @@ silently ignored. And nothing here ever logs or echoes a value — the loader re
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 
@@ -29,6 +30,8 @@ def find_env(start: Path | None = None) -> Path | None:
 
 def load_env(path: str | Path | None = None, override: bool = False) -> list[str]:
     """Load .env into os.environ. Returns the names that were set, never the values."""
+    if path is None and getattr(sys,"frozen",False):
+        return []  # A desktop installation must not discover unrelated .env files.
     p = Path(path) if path else find_env()
     if p is None or not Path(p).is_file():
         return []

@@ -55,6 +55,8 @@ namespace Hindsight.UI
         {
             Keyboard kb = Keyboard.current;
             if (kb == null || playback == null) return;
+            var selected = UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject;
+            if (selected != null && selected.GetComponentInParent<TMPro.TMP_InputField>() != null) return;
 
             if (kb.spaceKey.wasPressedThisFrame) playback.TogglePlay();
             if (kb.rightArrowKey.wasPressedThisFrame) playback.Step(+1);

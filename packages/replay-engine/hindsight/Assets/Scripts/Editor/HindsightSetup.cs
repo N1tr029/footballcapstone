@@ -95,7 +95,11 @@ namespace Hindsight.EditorTools
             so.FindProperty("playerPrefab").objectReferenceValue = player;
             so.FindProperty("ballPrefab").objectReferenceValue = ball;
             so.FindProperty("goalPostPrefab").objectReferenceValue = goalPost;
+            so.FindProperty("stadiumPrefab").objectReferenceValue=StadiumSetup.LoadOrBuild();
             so.ApplyModifiedProperties();
+            var field=new SerializedObject(app.GetComponent<Hindsight.Field.FieldBuilder>());
+            field.FindProperty("turfMaterial").objectReferenceValue=StadiumSetup.Turf();
+            field.ApplyModifiedPropertiesWithoutUndo();
 
             // The app creates its own cameras; remove other scene cameras so they don't render over it.
             foreach (var cam in Object.FindObjectsByType<Camera>(FindObjectsInactive.Include))

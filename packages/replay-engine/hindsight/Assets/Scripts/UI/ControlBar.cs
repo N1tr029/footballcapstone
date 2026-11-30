@@ -124,13 +124,11 @@ namespace Hindsight.UI
 
         // ---------- Actions ----------
 
-        string CurrentPlayId => loader.CurrentIndex >= 0 && loader.CurrentIndex < loader.Plays.Count
-            ? loader.Plays[loader.CurrentIndex].id
-            : null;
+        string CurrentPlayId => loader.CurrentRecordedId;
 
         void ShowRecorded()
         {
-            if (loader.CurrentSuggestedId != null) _ = loader.LoadAtAsync(loader.CurrentIndex);
+            if (loader.CurrentSuggestedId != null) loader.ToggleSuggested();
         }
 
         // The model only reviews pass plays, so some recorded plays have no suggested version;
@@ -190,7 +188,7 @@ namespace Hindsight.UI
             BuildScrubber();
 
             AddDivider();
-            AddTextButton("Real", 52f, ShowRecorded,
+            AddTextButton("Original", 74f, ShowRecorded,
                 active: () => loader.CurrentSuggestedId == null,
                 enabled: () => loader.Plays.Count > 0,
                 hint: () => "The play as recorded (S)");

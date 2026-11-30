@@ -133,7 +133,6 @@ namespace Hindsight.Playback
         void Apply()
         {
             float frame = CurrentFrame;
-            float rate = IsPlaying ? Speed : 0f;
             for (int p = 0; p < views.Count; p++)
             {
                 Vector2 xy = Timeline.PlayerPosition(p, frame);
@@ -144,8 +143,11 @@ namespace Hindsight.Playback
                 // drifting in the pile, which would spin the body on the turf.
                 float yaw = Timeline.PlayerOrientation(p, fallen >= 0f ? frame - fallen * Timeline.FrameRate : frame);
                 views[p].SetPose(new Vector3(xy.x, 0f, xy.y), yaw);
-                views[p].SetFallen(fallen);
-                views[p].SetMotion(LocalVelocity(p, frame, yaw), rate);
+                views[p].SetFallen(fallen,fallLeadSeconds);
+                float contact=Timeline.TackleIndex>=0 && Timeline.TackleParticipant(p)
+                    ? (fallLeadSeconds<=0 ? (frame>=Timeline.TackleIndex?1f:0f) : Mathf.SmoothStep(0,1,(frame-Timeline.TackleIndex+fallLeadSeconds*Timeline.FrameRate)/(fallLeadSeconds*Timeline.FrameRate))) : 0f;
+                Vector2 velocity=frame>=Timeline.LastFrame ? Vector2.zero : LocalVelocity(p,frame,yaw);
+                views[p].SetMotion(velocity,Timeline.PlayerTravel(p,frame),Mathf.Min(frame,Timeline.LastFrame)/Timeline.FrameRate,contact);
                 views[p].SetTracked(Timeline.PlayerVisible(p, frame));
                 views[p].SetEstimated(!Timeline.PlayerObserved(p, frame));
             }
@@ -155,12 +157,15 @@ namespace Hindsight.Playback
             // The ball is tracked separately from the players and wobbles around the carrier by up
             // to a yard; pin it to their hands instead. Players are posed above, so this is current.
             int holder = Timeline.BallHolderAt(frame, carryBlendFrames, out float hold);
+            if(Timeline.TackledPlayer>=0 && Timeline.PlayerVisible(Timeline.TackledPlayer,frame) && frame>=Timeline.TackleIndex && (Timeline.FumbleIndex<0||frame<Timeline.FumbleIndex))
+            {holder=Timeline.TackledPlayer;hold=1f;}
             if (holder >= 0 && holder < views.Count)
                 position = Vector3.Lerp(position, views[holder].BallHoldPosition, hold);
             bool dead = Timeline.IsBallDead(frame);
             // The tackled player is the carrier at the tackle by definition, so this doesn't depend on
             // the carrier guess surviving the pile.
-            if (Timeline.TackledPlayer >= 0 && TackleBall(frame, position, out Vector3 loose, out float rollYaw, out float roll))
+            if (Timeline.TackledPlayer >= 0 && Timeline.FumbleIndex>=0 && frame>=Timeline.FumbleIndex &&
+                TackleBall(frame, position, out Vector3 loose, out float rollYaw, out float roll))
                 ball.SetRolling(loose, rollYaw, roll);
             else
                 ball.SetPosition(position, Spiral(frame), lying: dead);
@@ -212,7 +217,7 @@ namespace Hindsight.Playback
             float end = Timeline.Duration;
             int p = Timeline.TackledPlayer;
             if (p >= 0 && p < views.Count && views[p].FallClipLength > 0f)
-                end = Mathf.Max(end, Timeline.TackleIndex / Timeline.FrameRate - fallLeadSeconds + views[p].FallClipLength);
+                end = Mathf.Max(end, Timeline.TackleIndex / Timeline.FrameRate + .25f);
             return end;
         }
 
@@ -281,11 +286,8 @@ namespace Hindsight.Playback
             long recommended = play.suggested && play.recommendation != null ? play.recommendation.targetNflId : 0;
             for (int p = 0; p < players.Length; p++)
             {
-                bool isHome = players[p].club == play.homeTeam;
-                TeamColors.Kit kit = recommended != 0 && players[p].nflId == recommended
-                    ? TeamColors.Recommended
-                    : TeamColors.For(players[p].club, isHome);
-                views[p].Setup(players[p], kit);
+                views[p].Setup(players[p], TeamColors.ForPlayer(players[p], play));
+                views[p].SetRecommended(recommended != 0 && players[p].nflId == recommended);
             }
         }
     }

@@ -1,0 +1,54 @@
+{
+  "source": "../Stadium.glb",
+  "copyright": "Innerscene Corp; embedded CC0 1.0 dedication",
+  "fieldUnits": "yards",
+  "uniformScale": 1.1,
+  "removed": [
+    "Pitch surround",
+    "Pitch",
+    "Pitch_1",
+    "Perimeter boards",
+    "Goals",
+    "Dugouts",
+    "Dugouts_1",
+    "Dugouts_2"
+  ],
+  "kept": [
+    "Upper tier",
+    "Upper tier_1",
+    "Stair cores",
+    "Stair cores_1",
+    "Stair core windows",
+    "Screen fins",
+    "Roof trusses",
+    "Roof trusses_1",
+    "Roof translucent edge",
+    "Roof",
+    "Lower tier",
+    "Lower tier_1",
+    "Hospitality glass",
+    "Hospitality boxes",
+    "Hospitality boxes_1",
+    "Hospitality boxes_2",
+    "Hospitality boxes_3",
+    "Gates",
+    "Gates_1",
+    "Floodlights",
+    "Floodlights_1",
+    "Facade screen",
+    "Concourse"
+  ],
+  "triangles": 31760,
+  "bounds": [
+    [
+      -55.059998321533214,
+      0.0005500000261235982,
+      -66.39333165486654
+    ],
+    [
+      175.05999832153321,
+      42.31700134277344,
+      119.72666498819989
+    ]
+  ]
+}

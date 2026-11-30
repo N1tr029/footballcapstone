@@ -53,6 +53,11 @@ class JobQueue:
                                  "AND state IN ('queued','running')", (video_id,)).fetchone()
                 if row:
                     return row[0]
+            if kind in ("run","setup"):
+                row = db.execute("SELECT id FROM jobs WHERE kind=? AND payload=? "
+                                 "AND state IN ('queued','running')", (kind,json.dumps(payload))).fetchone()
+                if row:
+                    return row[0]
             jid = uuid.uuid4().hex[:12]
             now = time.time()
             doc = {"id": jid, "kind": kind, "state": "queued", "started": now,

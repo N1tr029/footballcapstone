@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from .storage import atomic_json
 from pathlib import Path
 
 
@@ -172,7 +173,7 @@ def track_boxes(frames, anchor, boxes, *, fps, weights, cache_dir, reverse=False
             if progress:
                 progress(i+1,len(sources))
             log(f"    SAM {'backward' if reverse else 'forward'}: {i+1}/{len(sources)} frames")
-        target.write_text(json.dumps({"input":payload,"boxes":output}))
+        atomic_json(target,{"input":payload,"boxes":output})
     finally:
         video.unlink(missing_ok=True)
         del predictor

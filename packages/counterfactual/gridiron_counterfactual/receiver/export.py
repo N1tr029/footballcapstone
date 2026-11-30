@@ -21,6 +21,7 @@ game to ``data/bdb2025/`` instead, which is git-ignored.
 
 from __future__ import annotations
 
+import os
 import json
 from pathlib import Path
 
@@ -30,7 +31,7 @@ from gridiron_tracking import hindsight
 
 from . import bdb2025, simulate, whatif
 
-PACKAGE = Path(__file__).resolve().parents[2]          # packages/counterfactual
+PACKAGE = Path(os.environ["HINDSIGHT_RESOURCE_ROOT"])/"packages/counterfactual" if os.environ.get("HINDSIGHT_RESOURCE_ROOT") else Path(__file__).resolve().parents[2]          # packages/counterfactual
 REPO = PACKAGE.parents[1]
 REPORTS = PACKAGE / "reports"
 RECORDS = REPORTS / "receiver_whatif.jsonl"

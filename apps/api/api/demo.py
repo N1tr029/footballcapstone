@@ -3,9 +3,10 @@ from pathlib import Path
 
 from fastapi import APIRouter
 from fastapi.responses import FileResponse
+from .store import REPO_ROOT
 
 router = APIRouter()
-STATIC = Path(__file__).with_name("web")
+STATIC = REPO_ROOT / "apps/api/api/web"
 
 
 @router.get("/demo", include_in_schema=False)

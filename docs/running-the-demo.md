@@ -1,6 +1,37 @@
 # Run Hindsight locally
 
-## Launch
+## Packaged desktop preview
+
+The Mac application is `runs/demo/Hindsight Desktop.app` (Apple Silicon). Open it
+normally: its bundled backend starts on localhost without a repository terminal.
+**Library** opens onboarding, searchable plays and local model setup. **Upload video**
+starts automatic play selection, tracking and backward recovery. **Original footage**
+opens a synchronized preview; unsupported source codecs have an Open in browser action.
+The native and browser Suggested actions support saved examples as well as live clips.
+Unsupported passing evidence is explained instead of generating a review for every clip.
+
+The backend contains Python, FFmpeg, detector/recovery weights and the fitted play model.
+The larger Qwen weights are reused when available or downloaded through **Set up analysis**.
+Uploads, jobs, caches and model downloads live in the application's per-user data directory.
+Installed desktop requests are limited to localhost and the application's own browser origin.
+
+Build and package the preview:
+
+```bash
+./scripts/build_demo.sh
+.venv/bin/python scripts/package_desktop.py "runs/demo/Hindsight Desktop.app"
+.venv/bin/python scripts/smoke_desktop_backend.py "runs/demo/Hindsight Desktop.app/Contents/Resources/Backend/HindsightBackend"
+```
+
+The Windows player builds with `./scripts/build_windows.sh` after installing the matching
+Windows Mono build module. Its native picker is implemented. Build its Python backend on
+Windows with `scripts/package_desktop.py runs/demo/Windows/Hindsight.exe`; the Windows
+local-analysis workflow produces a backend artifact and smoke-tests its API/model.
+Windows first-run vision setup uses the local Ollama runtime and Qwen3.5:9b.
+The Windows GUI still needs a real Windows launch test. Distribution previews are unsigned
+by a publisher; Developer ID signing/notarization and Windows signing remain release work.
+
+## Repository launch
 
 Double-click **Run Hindsight.command** in the repository root. It starts the API on
 `127.0.0.1:8000`, opens [the review desk](http://127.0.0.1:8000/demo), and opens the
@@ -49,23 +80,22 @@ After activation, from the repository root:
 
 The script compiles the Mac native file chooser from `Native/FilePicker.m`, imports
 TextMeshPro essential resources, generates and saves `Assets/Scenes/Hindsight.unity`,
-runs the actual Unity JSON/timeline checks, and builds `runs/demo/Hindsight.app`.
+runs the actual Unity JSON/timeline checks, and builds `runs/demo/Hindsight Desktop.app`.
 It writes `runs/demo/unity-build.log`. Build output and generated native binaries are
 ignored by git. Set `UNITY_EDITOR` or `HINDSIGHT_BUILD_PATH` to override their paths.
 
 In the editor, **Hindsight → Prepare Demo** generates the scene. Press Play with the
 API running. The control bar offers **Film**, **What if**, and **Upload**, alongside
-playback controls, the Real/Suggested toggle, and four camera views. In video replays,
+playback controls, the Original/Suggested toggle, and four camera views. In video replays,
 `~` after a player label marks an estimated position. The observed count excludes those
-estimates while keeping the roster visible. Desktop upload picking supports macOS;
-other platforms can use the browser review desk.
+estimates while keeping the roster visible. Desktop upload picking supports macOS and Windows.
 
 The November 29 Mac build succeeds and runs as a standalone app. Interactive checks
 cover recorded replay, camera changes, video examples, receiver alternatives and the
 native upload chooser. Automatic analysis of a fresh native upload is a separate
 acceptance check; see the [project audit](project-audit-2026-11-29.md) for its result
-and remaining release work. The app still depends on the separately running API and
-local model installation. This is not yet a portable installer for a clean computer.
+and remaining release work. The unbundled Unity player needs the repository API. Packaging adds the local service;
+first-run model setup and publisher signing are separate release checks.
 
 ## API and dependencies
 
@@ -98,7 +128,7 @@ to localhost; this is a local demo launcher, not a production deployment.
   video replay provenance labels.
 - Native picker compiled for Apple Silicon and Intel. The Mac standalone build passes
   actual Unity compilation and the JSON/timeline checks in `DemoVerify.cs`.
-- Windows packaging and Windows native upload picking have not been verified.
+- Both Unity targets compile. The Windows GUI has not been exercised on a Windows computer.
 
 The automated data/timeline verification lives in `DemoVerify.cs` and runs during the
 Mac build. It checks legacy tracking, all-frame roster presence and observation labels

@@ -51,3 +51,20 @@ async function scenario(query, failJob=false) {
 })().catch(error=>{console.error(error);process.exitCode=1;});
 """
     subprocess.run(["node", "-e", test, str(script)], check=True, capture_output=True, text=True)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is needed for browser kit checks")
+def test_unknown_offense_does_not_collapse_team_colors():
+    script=Path(__file__).parents[1]/"api/web/app.js"
+    test=r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const context={document:{},window:{devicePixelRatio:1}};vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8').split('function run(action)')[0],context);
+const a={club:'teamA',side:'teama'},b={club:'teamB',side:'teamb'},u={club:'unknown'};
+const play={players:[a,b,u]};
+assert.notEqual(context.kitColor(a,play),context.kitColor(b,play));
+assert.notEqual(context.kitColor(u,play),context.kitColor(b,play));
+const custom={players:[{club:'Michigan'},{club:'Northwestern'}]};
+assert.notEqual(context.kitColor(custom.players[0],custom),context.kitColor(custom.players[1],custom));
+"""
+    subprocess.run(["node","-e",test,str(script)],check=True,capture_output=True,text=True)

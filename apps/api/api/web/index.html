@@ -12,7 +12,7 @@
  <div class="toolbar">
   <label>Library <select id="library"><option value="recorded">Recorded game</option><option value="film">Video clips</option><option value="receiver">Receiver what-if</option></select></label>
   <select id="plays" aria-label="Choose a play"></select>
-  <button id="upload" class="primary">Upload video</button><button id="retry-job" hidden>Retry / resume analysis</button><button id="cancel-job" hidden>Cancel analysis</button><input id="file" type="file" accept="video/*,.mkv">
+  <button id="upload" class="primary">Upload video</button><button id="reanalyze" hidden>Reanalyze clip</button><button id="retry-job" hidden>Retry / resume analysis</button><button id="cancel-job" hidden>Cancel analysis</button><input id="file" type="file" accept="video/*,.mkv">
  </div>
  <div id="message" role="status" aria-live="polite">Connecting to the local API…</div>
  <div class="workspace">
@@ -28,7 +28,7 @@
    <p id="description"></p>
   </div>
   <aside>
-   <section><div class="eyebrow">Tracking at this moment</div><p id="count" class="stat">—</p><p id="quality" class="small">Waiting for a play.</p><p id="event" class="small"></p></section>
+   <section><div class="eyebrow">Tracking at this moment</div><p id="count" class="stat">—</p><p id="teams" class="small"></p><p id="quality" class="small">Waiting for a play.</p><p id="event" class="small"></p></section>
    <section><h3>Decision review</h3><div id="evidence">Select a play to see whether a model comparison is available.</div><button id="review" disabled>Compare model alternative</button></section>
    <section><h3>From video to replay</h3><p class="small">Upload a short field-view clip. Play selection, field calibration, tracking and backward recovery run automatically.</p><p class="small">Missing positions stay labeled as estimates. Footage without enough field or ball evidence may support a replay without supporting a decision review.</p></section>
   </aside>

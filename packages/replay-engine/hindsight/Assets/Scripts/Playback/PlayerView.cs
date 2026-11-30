@@ -43,12 +43,21 @@ namespace Hindsight.Playback
         bool offCamera;
         float fallSeconds = -1f;
         bool positionEstimated;
+        bool recommended;
+        string Label => (recommended ? "* " : "") + Info.OverheadLabel + (positionEstimated ? " ~" : "");
 
         public PlayerInfo Info { get; private set; }
         public float EyeHeight => eyeHeight;
         /// <summary>World position of a ball this player is carrying. (When they are tackled,
         /// PlaybackController takes over and knocks it loose.)</summary>
-        public Vector3 BallHoldPosition => transform.TransformPoint(ballHoldOffset);
+        public Vector3 BallHoldPosition
+        {
+            get
+            {
+                Transform hand=animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.RightHand) : null;
+                return hand != null ? hand.position + transform.right * .06f : transform.TransformPoint(ballHoldOffset);
+            }
+        }
 
         /// <summary>Seconds the Tackled clip lasts; 0 when the prefab has none.</summary>
         public float FallClipLength => animator != null ? fallClipLength : 0f;
@@ -60,7 +69,13 @@ namespace Hindsight.Playback
         {
             Info = info;
             positionEstimated = false;
+            recommended = false;
             name = $"{info.club} {info.NumberLabel} {info.name}";
+            foreach(var renderer in GetComponentsInChildren<Renderer>(true))
+            {
+                if(renderer is MeshRenderer && renderer.GetComponent<TMP_Text>()!=null)continue;
+                renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.On;renderer.receiveShadows=true;
+            }
             Tint(jerseyRenderers, kit.Jersey);
             Tint(trimRenderers, kit.Number);
             if (numberLabel != null)
@@ -79,18 +94,29 @@ namespace Hindsight.Playback
 
         /// <param name="velocity">Yards per second of play time in the player's own frame: x = right, y = forward.</param>
         /// <param name="rate">Playback speed; 0 while paused, which freezes the pose.</param>
-        public void SetMotion(Vector2 velocity, float rate)
+        public void SetMotion(Vector2 velocity, float distance, float seconds, float contact = 0f)
         {
             if (animator == null || fallSeconds >= 0f) return;
-            float dt = Time.deltaTime * rate;
-            animator.SetFloat(StrafeParam, velocity.x, MotionDamping, dt);
-            animator.SetFloat(ForwardParam, velocity.y, MotionDamping, dt);
-            animator.speed = rate * Mathf.Max(1f, velocity.magnitude / Mathf.Max(topClipSpeed, 0.1f));
+            if (velocity.magnitude < .3f) velocity=Vector2.zero;
+            velocity *= 1f-contact*.85f;
+            animator.SetFloat(StrafeParam, velocity.x);
+            animator.SetFloat(ForwardParam, velocity.y);
+            // Distance, rather than accumulated render time, drives the gait.
+            // Pause, scrubbing, reverse seeking and repeated loads agree.
+            float phase=velocity.sqrMagnitude>.01f ? distance/2.4f : seconds*.25f;
+            animator.speed=0f;
+            animator.Play(LocomotionState,0,Mathf.Repeat(phase,1f));
+            animator.Update(0f);
+            if (contact>0 && animator.isHuman)
+            {
+                Transform spine=animator.GetBoneTransform(HumanBodyBones.Spine);
+                if(spine!=null)spine.localRotation*=Quaternion.Euler(18f*contact,0,0);
+            }
         }
 
         /// <param name="seconds">Play time since the fall began; negative = on their feet. The pose is
         /// set from this every frame rather than played forward, so scrubbing and slow motion match.</param>
-        public void SetFallen(float seconds)
+        public void SetFallen(float seconds, float duration = .65f)
         {
             if (animator == null || fallClipLength <= 0f) return;
             if (seconds < 0f)
@@ -101,7 +127,8 @@ namespace Hindsight.Playback
             }
             fallSeconds = seconds;
             animator.speed = 0f;
-            animator.Play(TackledState, 0, Mathf.Clamp01(seconds / fallClipLength));
+            animator.Play(TackledState, 0, Mathf.Clamp01(seconds / Mathf.Max(duration,.1f)));
+            animator.Update(0f);
         }
 
         /// <summary>Hide or show this player's meshes and number (e.g. for a first-person camera inside them).</summary>
@@ -124,7 +151,13 @@ namespace Hindsight.Playback
             if (positionEstimated == estimated) return;
             positionEstimated = estimated;
             if (numberLabel != null && Info != null)
-                numberLabel.text = Info.OverheadLabel + (estimated ? " ~" : "");
+                numberLabel.text = Label;
+        }
+
+        public void SetRecommended(bool value)
+        {
+            recommended = value;
+            if (numberLabel != null && Info != null) numberLabel.text = Label;
         }
 
         void ApplyVisibility()

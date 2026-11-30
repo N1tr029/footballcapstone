@@ -18,7 +18,7 @@ namespace Hindsight.UI
         [SerializeField] float fontSize = 22f;
         [SerializeField] float navigatorHeight = 116f;
         [SerializeField] float followPickerWidth = 360f;
-        [SerializeField] float controlBarHeight = 38f;
+        [SerializeField] float controlBarHeight = 52f;
 
         const float Margin = 16f;
 
@@ -30,6 +30,7 @@ namespace Hindsight.UI
         TextMeshProUGUI simulatedBadge;
         ShortcutsModal shortcuts;
         VideoUploadPanel uploader;
+        ReviewWorkspace workspace;
         string loadError;
         string hoverText;
 
@@ -56,6 +57,7 @@ namespace Hindsight.UI
             simulatedBadge.text = p.simulated || p.suggested
                 ? "SIMULATED — THIS DID NOT HAPPEN"
                 : p.IsFilm ? "ESTIMATED FROM VIDEO" : "FACING DIRECTION ESTIMATED";
+            simulatedBadge.color=p.simulated||p.suggested?new Color32(255,205,106,255):new Color32(153,211,244,255);
             if (p.suggested)
             {
                 header.text = SuggestedHeader(timeline);
@@ -108,13 +110,14 @@ namespace Hindsight.UI
         {
             string situation = p.yardsToGo > 0 ? $"& {p.yardsToGo}   " : "";
             string next = p.analysisReady
-                ? "Press S for the model's review."
+                ? "Suggested review available."
                 : p.analysisBlockers is { Length: > 0 } b
-                    ? $"Not ready for the model: {string.Join("; ", b)}"
-                    : "Not ready for the model yet.";
+                    ? "Replay available; see review readiness in the side panel."
+                    : "Replay available.";
+            string teams=string.IsNullOrEmpty(p.possessionTeam)?"Team roles not identified":$"{p.possessionTeam} vs {p.defensiveTeam}";
             return
                 $"<color={FilmColor}><b>FILM</b></color> {p.description}   " +
-                $"<b>{p.possessionTeam}</b> vs {p.defensiveTeam}   {situation}" +
+                $"<b>{teams}</b>   {situation}" +
                 $"<size=80%>clip {loader.CurrentIndex + 1}/{loader.Plays.Count}</size>\n" +
                 $"<size=80%>Estimated from video, not recorded{(p.trackingQuality?.assisted == true ? "; throw and catch marked by hand" : "")}. {next}</size>";
         }
@@ -242,12 +245,13 @@ namespace Hindsight.UI
             header = CreateText(canvas.transform, "Header", top: true);
             // Leave the top-right corner for the follow picker.
             var headerRect = (RectTransform)header.transform;
-            headerRect.offsetMax = new Vector2(headerRect.offsetMax.x - followPickerWidth - Margin, headerRect.offsetMax.y);
+            headerRect.anchoredPosition=new Vector2(0,-86);
+            headerRect.offsetMax = new Vector2(-730, headerRect.offsetMax.y);
 
             var pickerRect = new GameObject("FollowPicker", typeof(RectTransform)).GetComponent<RectTransform>();
             pickerRect.SetParent(canvas.transform, false);
             pickerRect.anchorMin = pickerRect.anchorMax = pickerRect.pivot = Vector2.one;
-            pickerRect.anchoredPosition = new Vector2(-Margin, -Margin);
+            pickerRect.anchoredPosition = new Vector2(-390, -88);
             pickerRect.sizeDelta = new Vector2(followPickerWidth, 36f);
             pickerRect.gameObject.AddComponent<FollowPicker>().Init(playback, cameras, fontSize);
             var controlsRect = new GameObject("ControlBar", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -258,7 +262,7 @@ namespace Hindsight.UI
             controlsRect.anchoredPosition = new Vector2(0f, Margin + navigatorHeight + 6f);
             controlsRect.sizeDelta = new Vector2(-2f * Margin, controlBarHeight);
             controlsRect.gameObject.AddComponent<ControlBar>()
-                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), () => uploader.Toggle(), fontSize);
+                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), () => {if(workspace!=null)workspace.OpenUpload();else uploader.Toggle();}, fontSize);
 
             status = CreateText(canvas.transform, "Status", top: false);
             ((RectTransform)status.transform).anchoredPosition =
@@ -290,6 +294,10 @@ namespace Hindsight.UI
             uploadRect.offsetMin = uploadRect.offsetMax = Vector2.zero;
             uploader = uploadRect.gameObject.AddComponent<VideoUploadPanel>();
             uploader.Init(loader);
+            var workspaceGo=new GameObject("Review workspace",typeof(RectTransform));workspaceGo.transform.SetParent(canvas.transform,false);
+            var workspaceRect=(RectTransform)workspaceGo.transform;workspaceRect.anchorMin=Vector2.zero;workspaceRect.anchorMax=Vector2.one;workspaceRect.offsetMin=workspaceRect.offsetMax=Vector2.zero;
+            workspace=workspaceGo.AddComponent<ReviewWorkspace>();workspace.Init(loader,playback,cameras,uploader);
+            simulatedBadge.transform.parent.SetParent(workspace.AppBar,false);
 
             // Clicks need an EventSystem; the Input System module picks up its default UI actions.
             if (EventSystem.current == null && FindAnyObjectByType<EventSystem>() == null)
@@ -309,11 +317,12 @@ namespace Hindsight.UI
             rt.anchorMin = new Vector2(0.5f, 1f);
             rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = new Vector2(0f, -112f);
-            rt.sizeDelta = new Vector2(620f, 36f);
+            rt.anchoredPosition = new Vector2(-20f, -18f);
+            rt.sizeDelta = new Vector2(500f, 34f);
 
             var background = go.AddComponent<Image>();
-            background.color = new Color(0.72f, 0.12f, 0.12f, 0.88f);
+            background.sprite=UiStyle.Rounded(10);background.type=Image.Type.Sliced;
+            background.color = new Color(.12f,.23f,.3f,.95f);
             background.raycastTarget = false;
 
             var labelGo = new GameObject("Label", typeof(RectTransform));
@@ -325,7 +334,7 @@ namespace Hindsight.UI
 
             var label = labelGo.AddComponent<TextMeshProUGUI>();
             label.text = "SIMULATED — THIS DID NOT HAPPEN";
-            label.fontSize = fontSize * 1.1f;
+            label.fontSize = 17f;
             label.fontStyle = FontStyles.Bold;
             label.color = Color.white;
             label.alignment = TextAlignmentOptions.Center;

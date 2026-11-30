@@ -15,8 +15,10 @@ import subprocess
 import threading
 import time
 import uuid
+import os
 from datetime import datetime
 from functools import lru_cache
+from collections import Counter
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -30,9 +32,10 @@ from .jobs import JobQueue
 
 router = APIRouter(prefix="/video", tags=["video"])
 
-UPLOADS = REPO_ROOT / "data" / "uploads"
-SPEC_DIR = REPO_ROOT / "data" / "clips" / "specs"
-RUNS = REPO_ROOT / "data" / "runs"
+DATA_ROOT = Path(os.environ.get("HINDSIGHT_DATA_DIR") or REPO_ROOT / "data")
+UPLOADS = DATA_ROOT / "uploads"
+SPEC_DIR = DATA_ROOT / "clips" / "specs"
+RUNS = DATA_ROOT / "runs"
 EXAMPLES = REPO_ROOT / "docs" / "examples"
 
 # One durable queue and one inference worker for the local installation.
@@ -63,7 +66,10 @@ def _execute_job(kind, payload, progress):
         if kind == "scan":
             return _scan_video(payload["videoId"])
         if kind == "run":
-            return _render_clip(payload["clip"])
+            return _render_clip(payload["clip"],payload.get("spec"))
+        if kind == "setup":
+            from .desktop import setup_models
+            return setup_models(progress)
         raise ValueError(f"unknown video job kind: {kind}")
     finally:
         _current_job.progress = None
@@ -83,6 +89,8 @@ def _tracking():
 
 def _job(kind: str, *, video_id: str | None = None, clip: str | None = None) -> str:
     payload = {"videoId": video_id} if video_id else {"clip": clip}
+    if kind=="run" and clip:
+        payload["spec"]=_load_clip(clip).to_json()
     return video_jobs().enqueue(kind, payload, video_id=video_id)
 
 
@@ -191,6 +199,11 @@ def _source_path(spec) -> Path:
     return path if path.is_absolute() else REPO_ROOT / path
 
 
+def _resource_path(path):
+    try:return str(path.relative_to(REPO_ROOT))
+    except ValueError:return str(path)
+
+
 def _reference_frame(spec) -> int:
     if spec.register.frame is not None:
         return spec.register.frame
@@ -212,6 +225,7 @@ def discover():
 @router.get("/examples", summary="Checked tracking examples available without running models")
 def examples():
     return {"examples": [{"name": p.name.removesuffix(".track.json"),
+                          **_review_summary(p.name.removesuffix('.track.json'), example=True),
                           "tracking": f"/video/examples/{p.name.removesuffix('.track.json')}/tracking",
                           "csv": f"/video/examples/{p.name.removesuffix('.track.json')}/tracking.csv"}
                          for p in sorted(EXAMPLES.glob("*.track.json"))]}
@@ -311,7 +325,7 @@ def upload(file: UploadFile = File(...), autoAnalyze: bool = Form(True)) -> dict
         staged.unlink(missing_ok=True)
     vid = dest.stem
     result = {"videoId": vid, "filename": file.filename,
-            "bytes": dest.stat().st_size, "path": str(dest.relative_to(REPO_ROOT)),
+            "bytes": dest.stat().st_size, "path": _resource_path(dest),
             "sourceUrl": f"/video/uploads/{vid}/source",
             "media": {"fps": _finite(fps), "frameCount": count,
                       "width": width, "height": height,
@@ -363,7 +377,7 @@ def _analyze_video(video_id):
     for i,shot in enumerate(candidates):
         name=f"upload_{video_id}_{i+1:02d}"
         start,stop=shots.play_window(path,shot)
-        spec=ClipSpec(name=name,video=str(path.relative_to(REPO_ROOT)),
+        spec=ClipSpec(name=name,video=str(path),
             start=start,stop=stop,
             title=f"Uploaded play {i+1}")
         spec.register.mode="auto"
@@ -445,7 +459,7 @@ def make_clip(req: ClipRequest) -> dict:
     path = _video_path(req.videoId)
     if (SPEC_DIR / f"{req.name}.json").exists():
         raise HTTPException(409, f"clip {req.name} already exists")
-    spec = ClipSpec(name=req.name, video=str(path.relative_to(REPO_ROOT)),
+    spec = ClipSpec(name=req.name, video=_resource_path(path),
                     start=req.startFrame, stop=req.stopFrame,
                     snap_frame=req.snapFrame, title=req.title)
     spec.register.level = req.level
@@ -464,7 +478,7 @@ def make_clip(req: ClipRequest) -> dict:
     if clubs:
         spec.bdb["teamClubs"] = clubs
     written = spec.save(SPEC_DIR)
-    return {"clip": req.name, "spec": str(written.relative_to(REPO_ROOT)),
+    return {"clip": req.name, "spec": _resource_path(written),
             "registered": False,
             "next": f"POST /video/clips/{req.name}/register"}
 
@@ -483,6 +497,7 @@ def clips() -> dict:
                     "registered": spec.register.mode == "pinned",
                     "window": [spec.start, spec.stop],
                     "hasTrack": status["available"], "hasRawTrack": path.is_file(),
+                    **(_review_summary(name) if status["available"] else {"analysisReady":False}),
                     "problems": status["problems"], "sourceUrl": f"/video/clips/{name}/source"})
     return {"clips": out}
 
@@ -497,8 +512,43 @@ def _track_status(path, modified, size):
     except (OSError, ValueError, TypeError):
         return {"available": False, "problems": ["Tracking output is unreadable; retry analysis."]}
     invalid = meta.get("registration", {}).get("trustworthy") is False
-    return {"available": not invalid,
-            "problems": ["Field calibration is unreliable; yard-coordinate replay is unavailable."] if invalid else []}
+    problems = ["Field calibration is unreliable; yard-coordinate replay is unavailable."] if invalid else _roster_problems(data)
+    return {"available": not problems, "problems": problems}
+
+
+def _roster_problems(raw):
+    roster = raw.get("roster", {})
+    if not isinstance(roster, dict) or any(not isinstance(p, dict) for p in roster.values()):
+        return ["Tracking roster is unreadable; retry analysis."]
+    teams = Counter(p.get("team") for p in roster.values() if p.get("team") not in (None,"unknown","?"))
+    if len(roster)>22 or any(count>11 for count in teams.values()):
+        return ["This older track contains fragmented player identities. Reanalyze it to create a fixed roster of at most 11 players per team."]
+    return []
+
+
+def _review_summary(name, example=False):
+    path=EXAMPLES/f"{name}.track.json" if example else RUNS/name/"track.json"
+    spec=SPEC_DIR/f"{name}.json"
+    try:
+        stat=path.stat()
+        return _cached_review_summary(name,example,str(path),stat.st_mtime_ns,stat.st_size,spec.stat().st_mtime_ns if spec.is_file() else 0)
+    except OSError:
+        return {"analysisReady":False,"analysisBlockers":["Tracking output is unavailable; retry analysis."]}
+
+
+@lru_cache(maxsize=128)
+def _cached_review_summary(name,example,path,modified,size,spec_modified):
+    _tracking()
+    try:
+        if example:
+            from gridiron_tracking.video_play import prepared
+            out, report = prepared(_example_track(name))
+        else:
+            out, report = _prepared(name)
+        return {"analysisReady": report.reviewable, "analysisBlockers": report.blockers,
+                "rosterSize":len(out.roster), "perTeam":dict(Counter(p.team for p in out.roster.values()))}
+    except (ValueError, HTTPException) as error:
+        return {"analysisReady":False,"analysisBlockers":[str(error)]}
 
 
 @router.get("/clips/{name}/source", summary="Source footage for a clip, including failed field calibration")
@@ -639,13 +689,34 @@ def run(name: str) -> dict:
     return {"jobId": _job("run", clip=name), "clip": name}
 
 
-def _render_clip(name):
-    from gridiron_tracking import render as rendermod
+@router.post("/clips/{name}/reanalyze", summary="Rebuild a clip automatically with a fixed football roster")
+def reanalyze(name: str):
     spec = _load_clip(name)
+    spec.register.mode = "auto"; spec.register.homography = None; spec.register.frame = None
+    spec.snap_frame = None; spec.reviewed_pass = {}
+    spec.track.identity_mode = "sam2"; spec.track.full_roster_frame = None; spec.track.identity_anchors = []
+    spec.track.max_team_players = 11; spec.track.pre_teams = True
+    spec.track.ball = False; spec.track.ball_motion = True; spec.track.carrier = True
+    spec.track.carrier_weights = "packages/tracking/models/carrier.joblib"
+    spec.save(SPEC_DIR)
+    return {"jobId":_job("run",clip=name),"clip":name}
+
+
+def _render_clip(name, spec_snapshot=None):
+    from gridiron_tracking import render as rendermod
+    from gridiron_tracking.clips import ClipSpec
+    spec = ClipSpec.from_json(spec_snapshot) if spec_snapshot else _load_clip(name)
     spec.video = str(_source_path(spec))
     for obj, key in ((spec.detect, "weights"), (spec.track, "ball_weights"),
                      (spec.track, "carrier_weights"),(spec.track,"identity_weights")):
         value = getattr(obj, key)
+        if value and Path(value).is_absolute():continue
+        managed = DATA_ROOT / "models" / Path(value).name if value else None
+        if managed is not None and managed.is_file():
+            setattr(obj,key,str(managed));continue
+        bundled=REPO_ROOT / "data/models" / Path(value).name if value else None
+        if bundled is not None and bundled.is_file():
+            setattr(obj,key,str(bundled));continue
         if value and not Path(value).is_absolute() and (REPO_ROOT / value).exists():
             setattr(obj, key, str(REPO_ROOT / value))
         elif key=="identity_weights" and value and not Path(value).is_absolute():
@@ -727,6 +798,10 @@ def _require_field_coordinates(raw, name):
         raise HTTPException(422, {"analysisReady": False,
             "analysisBlockers": ["Field calibration is unreliable; yard-coordinate replay is unavailable."],
             "sourceUrl": f"/video/clips/{name}/source"})
+    problems = _roster_problems(raw)
+    if problems:
+        raise HTTPException(409, {"analysisReady":False,"analysisBlockers":problems,
+            "reanalyzeUrl":f"/video/clips/{name}/reanalyze"})
 
 
 def _require_current_identities(raw, spec):
@@ -809,6 +884,18 @@ def identity_review(name: str, req: IdentityReviewRequest):
 @router.post("/clips/{name}/review", summary="Run the play model on validated video tracking")
 def review(name: str):
     out, report = _prepared(name)
+    return _review_play(out, report)
+
+
+@router.post("/examples/{name}/review", summary="Run the play model on a checked video example")
+def review_example(name: str):
+    _tracking()
+    from gridiron_tracking.video_play import prepared
+    out, report = prepared(_example_track(name))
+    return _review_play(out, report)
+
+
+def _review_play(out, report):
     if not report.reviewable:
         raise HTTPException(422,{"analysisReady":False,"analysisBlockers":report.blockers})
     import sys
@@ -829,6 +916,9 @@ def review(name: str):
     combined["simulationStartFrameId"] = min(i+1 for i,f in enumerate(out.frames) if f.t >= start)
     from gridiron_tracking.replay_stability import stabilize_document
     combined=stabilize_document(combined)
+    clip=out.meta.get('clip',{});fps=out.meta.get('fps_in')
+    if fps and clip.get('snap_source_frame') is not None and (SPEC_DIR/f"{clip.get('name')}.json").is_file():
+        combined['sourceVideo']={'url':f"/video/clips/{clip.get('name')}/source",'snapSeconds':clip['snap_source_frame']/fps}
     return {**result.to_json(),"trackingQuality":out.meta["tracking_quality"],
             "forecast":combined}
 

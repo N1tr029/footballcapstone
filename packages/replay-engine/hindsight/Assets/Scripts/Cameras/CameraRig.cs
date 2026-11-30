@@ -25,10 +25,10 @@ namespace Hindsight.Cameras
         [SerializeField] float topDownMargin = 4f;
 
         [Header("Broadcast")]
-        [SerializeField] float broadcastFov = 38f;
-        [SerializeField] float broadcastHeight = 24f;
+        [SerializeField] float broadcastFov = 52f;
+        [SerializeField] float broadcastHeight = 25f;
         [Tooltip("Distance behind the near sideline (data y = 0).")]
-        [SerializeField] float broadcastSetback = 22f;
+        [SerializeField] float broadcastSetback = 7f;
         [Tooltip("Field y the camera aims at.")]
         [SerializeField] float broadcastAimY = 22f;
         [SerializeField] float followSmoothTime = 0.35f;
@@ -102,7 +102,7 @@ namespace Hindsight.Cameras
             Follow = CreateCamera("FollowCamera");
             Follow.orthographic = false;
 
-            SetView(View.TopDown);
+            SetView(View.Broadcast);
         }
 
         void OnDestroy()
@@ -288,7 +288,7 @@ namespace Hindsight.Cameras
             var go = new GameObject(cameraName) { tag = "MainCamera" };
             go.transform.SetParent(transform, false);
             var cam = go.AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.clearFlags = CameraClearFlags.Skybox;
             cam.backgroundColor = background;
             cam.nearClipPlane = 0.3f;
             cam.farClipPlane = 300f;

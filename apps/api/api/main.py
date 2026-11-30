@@ -22,6 +22,8 @@ from .schema import SCHEMA_VERSION, GameList, GameSummary, PlayDetail, PlayIndex
 from .store import REPO_ROOT, PlayStore
 from .video import router as video_router, video_jobs
 from .demo import router as demo_router
+from .desktop import router as desktop_router
+from .desktop_guard import DesktopGuard
 
 # The repo's packages aren't installed during development (see pytest.ini), so make
 # the play model importable from a bare checkout. recommendation.py is pure Python.
@@ -51,10 +53,12 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "P
                    allow_headers=["*"], expose_headers=["X-Frame", "X-Width", "X-Height"])
 # Play files are large and repetitive; gzip shrinks them several-fold.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.add_middleware(DesktopGuard)
 
 app.include_router(video_router)
 app.include_router(receiver_router)
 app.include_router(demo_router)
+app.include_router(desktop_router)
 
 store = PlayStore()
 

@@ -22,7 +22,7 @@ namespace Hindsight.Playback
         public static readonly Kit Recommended = new(Hex("FFC62F"), Hex("101820"));
 
         // (home jersey, home number)
-        static readonly Dictionary<string, (string jersey, string number)> Clubs = new()
+        static readonly Dictionary<string, (string jersey, string number)> Clubs = new(System.StringComparer.OrdinalIgnoreCase)
         {
             ["ARI"] = ("97233F", "FFFFFF"), ["ATL"] = ("A71930", "FFFFFF"), ["BAL"] = ("241773", "FFFFFF"),
             ["BUF"] = ("00338D", "FFFFFF"), ["CAR"] = ("0085CA", "FFFFFF"), ["CHI"] = ("0B162A", "C83803"),
@@ -39,6 +39,10 @@ namespace Hindsight.Playback
 
         public static Kit For(string club, bool isHome)
         {
+            string group = (club ?? "").ToLowerInvariant();
+            if (group == "teama" || group == "kita") return new Kit(Hex("39B7EF"), Hex("102731"));
+            if (group == "teamb" || group == "kitb") return new Kit(Hex("F2BB49"), Hex("302817"));
+            if (group == "unknown" || group == "?" || group == "") return new Kit(Hex("7A8B98"), Color.white);
             Color primary = Hex("808080"), number = Color.white;
             if (club != null && Clubs.TryGetValue(club, out var c))
             {
@@ -47,6 +51,29 @@ namespace Hindsight.Playback
             }
             return isHome ? new Kit(primary, number) : new Kit(AwayWhite, primary);
         }
+
+        public static Kit ForPlayer(Data.PlayerInfo player, Data.PlayData play)
+        {
+            if (Clubs.ContainsKey(player.club ?? "") || IsSynthetic(player.club))
+                return For(player.club, string.IsNullOrEmpty(play.homeTeam) || string.Equals(player.club, play.homeTeam, System.StringComparison.OrdinalIgnoreCase));
+            // College/custom clubs also need distinct kits when possession and
+            // home/away metadata are unknown. Group identity does not infer role.
+            var clubs = new SortedSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            foreach (var p in play.players)
+                if (!string.IsNullOrEmpty(p.club) && !p.club.Equals("unknown",System.StringComparison.OrdinalIgnoreCase) && p.club != "?") clubs.Add(p.club);
+            int index = 0;
+            foreach (string club in clubs)
+            {
+                if (string.Equals(club, player.club, System.StringComparison.OrdinalIgnoreCase))
+                    return For(index % 2 == 0 ? "teamA" : "teamB", true);
+                index++;
+            }
+            return For("unknown", true);
+        }
+
+        static bool IsSynthetic(string club) => string.IsNullOrEmpty(club) ||
+            club.Equals("unknown", System.StringComparison.OrdinalIgnoreCase) || club == "?" ||
+            club.Equals("teamA", System.StringComparison.OrdinalIgnoreCase) || club.Equals("teamB", System.StringComparison.OrdinalIgnoreCase) || club.Equals("kitA", System.StringComparison.OrdinalIgnoreCase) || club.Equals("kitB", System.StringComparison.OrdinalIgnoreCase);
 
         static Color Hex(string hex) => ColorUtility.TryParseHtmlString("#" + hex, out var c) ? c : Color.magenta;
     }

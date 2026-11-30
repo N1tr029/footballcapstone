@@ -21,7 +21,7 @@ cat > "$plugin_dir/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --sign - "$project_dir/Assets/Plugins/macOS/HindsightFilePicker.bundle"
-export HINDSIGHT_BUILD_PATH="${HINDSIGHT_BUILD_PATH:-$repo_dir/runs/demo/Hindsight.app}"
+export HINDSIGHT_BUILD_PATH="${HINDSIGHT_BUILD_PATH:-$repo_dir/runs/demo/Hindsight Desktop.app}"
 "$editor_path" -batchmode -quit -projectPath "$project_dir" \
   -executeMethod Hindsight.EditorTools.DemoBuild.BuildMac \
   -logFile "$repo_dir/runs/demo/unity-build.log"

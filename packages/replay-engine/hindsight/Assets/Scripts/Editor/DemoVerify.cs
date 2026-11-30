@@ -30,6 +30,14 @@ namespace Hindsight.EditorTools
                     Require(timeline.PlayerVisible(p, f), $"{clip}: recovered roster member disappeared at {f}.");
                     if (!timeline.PlayerObserved(p, f)) estimated++;
                 }
+                if(clip=="nw_michigan_auto")
+                {
+                    var colors=new System.Collections.Generic.Dictionary<string,Color>();
+                    foreach(var player in video.players)colors[player.club]=TeamColors.ForPlayer(player,video).Jersey;
+                    Require(colors["teamA"]!=colors["teamB"],"Unknown possession must not paint both teams the same color.");
+                    for(int p=0;p<timeline.Players.Length;p++)
+                        Require(timeline.PlayerTravel(p,0)==0 && timeline.PlayerTravel(p,timeline.FrameCount-1)>=0,"Invalid distance-based animation phase.");
+                }
                 Require(estimated > 0, clip + ": estimated samples must remain distinguishable from observations.");
                 Require(timeline.VisiblePlayers(0) <= timeline.Players.Length, "Invalid observation count.");
             }
@@ -41,6 +49,8 @@ namespace Hindsight.EditorTools
             var ownership = LoaderVerify.Run().GetAwaiter();
             Require(ownership.IsCompleted, "Controlled loader verification unexpectedly needs an external response.");
             ownership.GetResult();
+            var custom=new PlayData{players=new[]{new PlayerInfo{club="Team Red"},new PlayerInfo{club="Unknown"},new PlayerInfo{club="Team Blue"}}};
+            Require(TeamColors.ForPlayer(custom.players[0],custom).Jersey!=TeamColors.ForPlayer(custom.players[2],custom).Jersey,"Custom team names collapsed to one kit.");
             VerifyMultipart();
             VerifyEstimatedLabel();
             recorded.passResult = "I";

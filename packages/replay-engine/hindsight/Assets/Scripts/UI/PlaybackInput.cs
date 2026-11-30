@@ -14,8 +14,6 @@ namespace Hindsight.UI
     ///   R            restart
     ///   N or ]       next play       P or [   previous play
     ///   S            toggle the recorded play and the model's suggested version
-    ///   G            next suggested play     Shift+G   previous suggested play
-    ///   F            switch between the game's plays and film clips
     ///   C            next camera: top-down > broadcast > first person > third person
     ///   Shift+C      previous camera
     ///   ?            keyboard shortcuts (ShortcutsModal handles this one)
@@ -31,7 +29,7 @@ namespace Hindsight.UI
             (new[] { "R" }, "Restart from just before the snap"),
             (new[] { "N", "]" }, "Next play"),
             (new[] { "P", "[" }, "Previous play"),
-            (new[] { "S" }, "Compare actual / what-if for this play"),
+            (new[] { "S" }, "Show original / suggested play"),
             (new[] { "L" }, "Open the library"),
             (new[] { "U" }, "Upload a video"),
             (new[] { "H" }, "Setup and help"),

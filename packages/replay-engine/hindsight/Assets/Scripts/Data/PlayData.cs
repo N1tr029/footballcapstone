@@ -251,5 +251,8 @@ namespace Hindsight.Data
         public bool touchdown;
         public string description;
         public string whatIfLabel;
+        public string sourceName;
+        public string sourceId;
+        public string clipLabel;
     }
 }

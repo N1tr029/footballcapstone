@@ -74,14 +74,20 @@ def test_upload_metadata_source_and_motion_tracking_defaults(client, source_vide
 
 
 def test_uploaded_filename_survives_into_the_replay_library(client, source_video):
-    _clip(client, source_video)
+    request, uploaded = _clip(client, source_video)
     spec = ClipSpec.load("play", video.SPEC_DIR)
     spec.title = "Uploaded play 1"
     spec.save(video.SPEC_DIR)
     row = client.get("/video/clips").json()["clips"][0]
     assert row["sourceFilename"] == "play.mp4"
+    assert row["sourceVideoId"] == uploaded["videoId"]
     assert row["displayTitle"] == "play.mp4 · Play 1"
     assert row["title"] == "Uploaded play 1", "existing API titles must remain compatible"
+    request["name"] = "second_clip"
+    assert client.post("/video/clips", json=request).status_code == 200
+    rows = client.get("/video/clips").json()["clips"]
+    assert len(rows) == 2
+    assert {clip["sourceVideoId"] for clip in rows} == {uploaded["videoId"]}, "Clips must remain grouped under their original upload"
 
 
 def test_reupload_reuses_the_source_and_inference_cache_location(client, source_video):

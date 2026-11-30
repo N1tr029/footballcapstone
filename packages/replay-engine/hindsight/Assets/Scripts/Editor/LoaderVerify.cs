@@ -36,7 +36,7 @@ namespace Hindsight.EditorTools
 
                 video.PendingIndex = new AwaitableCompletionSource<PlayIndex>();
                 var oldSwitch = loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
-                Require(loader.CurrentKind == PlayLoader.SourceKind.Backend && loader.CurrentSourceLabel == "Sample game data",
+                Require(loader.CurrentKind == PlayLoader.SourceKind.Backend && loader.CurrentSourceLabel == "Data",
                     "A pending library switch mislabeled the still-displayed source.");
                 await loader.SwitchSourceAsync(PlayLoader.SourceKind.ReceiverWhatIf);
                 video.PendingIndex.SetResult(video.Index);
@@ -121,9 +121,12 @@ namespace Hindsight.EditorTools
                 await loader.InitializeAsync();
                 await loader.SwitchSourceAsync(PlayLoader.SourceKind.Backend);
                 Require(loader.Kind == PlayLoader.SourceKind.Backend, "Examples startup could not return to the game library.");
+                Require(loader.CurrentCollection=="BUF at LA", "Data game identity must come from the recorded play when the index omits team names.");
                 await loader.SwitchSourceAsync(PlayLoader.SourceKind.VideoExamples);
-                Require(loader.CurrentSourceLabel == "Demo video" && loader.CurrentPlay.description == "demo:same",
+                Require(loader.CurrentSourceLabel == "Example clip" && loader.CurrentPlay.description == "demo:same",
                     "Demo videos were not distinguishable from uploaded clips.");
+                Require(loader.CurrentCollection=="Practice.mp4"&&loader.CurrentSelection=="Clip 1", "Clip context lost its parent video or clip label.");
+                Require(VideoPlaySource.UploadName("fcfd54f37fc2")=="Uploaded video FCFD54", "Legacy uploads need an identifiable video label.");
                 video.EmptyIndex = true;
                 bool cleared = false;
                 Action<PlayData> onEmpty = play => cleared = play == null;
@@ -131,7 +134,7 @@ namespace Hindsight.EditorTools
                 await loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
                 loader.PlayLoaded -= onEmpty;
                 Require(cleared && loader.CurrentPlay == null && loader.CurrentIndex == -1 && loader.Plays.Count == 0 &&
-                    loader.Suggested.Count == 0 && loader.CurrentSourceLabel == "Your video",
+                    loader.Suggested.Count == 0 && loader.CurrentSourceLabel == "Video uploads",
                     "Empty My videos retained a sample replay or fell back into demo data.");
                 Debug.Log("[Hindsight] Async loader verification passed: stale switches, initialization, cache, selection, retry and same-clip what-if.");
             }

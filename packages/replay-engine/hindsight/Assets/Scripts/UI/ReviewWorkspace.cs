@@ -13,102 +13,113 @@ namespace Hindsight.UI
     public class ReviewWorkspace : MonoBehaviour
     {
         public Transform AppBar {get;private set;}
-        PlayLoader loader;PlaybackController playback;DesktopRuntime runtime;VideoUploadPanel uploader;SourcePreview preview;
-        RectTransform home,settings,content,whatIfNotice;TextMeshProUGUI connection,setupText,teamText,countText,reviewText,errorText;
+        public Transform ContextBar {get;private set;}
+        PlayLoader loader;PlaybackController playback;CameraRig cameras;DesktopRuntime runtime;VideoUploadPanel uploader;SourcePreview preview;
+        RectTransform home,settings,content,whatIfNotice;TextMeshProUGUI connection,setupText,teamText,countText,reviewText,errorText,cameraHint;
         public bool IsWhatIfNoticeOpen => whatIfNotice != null && whatIfNotice.gameObject.activeSelf;
-        TextMeshProUGUI libraryTitle,libraryIntro; Button myVideos,samples,closeLibrary; Button[] sampleKinds;
+        TextMeshProUGUI libraryTitle,libraryIntro,libraryContext,libraryContextDetail;
+        Button uploadsTab,dataTab,headerUploads,headerData,closeLibrary,allPlays,suggestedPlays;Button[] cameraButtons;
         PlayLoader.SourceKind libraryKind=PlayLoader.SourceKind.Video;
         public bool IsNavigationOpen => IsWhatIfNoticeOpen || home.gameObject.activeSelf || settings.gameObject.activeSelf;
-        ClipRow[] repairs=Array.Empty<ClipRow>();bool fetchingRepairs;
+        ClipRow[] repairs=Array.Empty<ClipRow>();bool fetchingRepairs,suggestedOnly;
         Button review,sourceButton,setupButton;string filter="",lastError,setupError;bool busy;float refreshAt;string setupTicket;
 
-        public void Init(PlayLoader l,PlaybackController p,CameraRig cameras,VideoUploadPanel upload)
+        public void Init(PlayLoader l,PlaybackController p,CameraRig rig,VideoUploadPanel upload)
         {
-            loader=l;playback=p;uploader=upload;runtime=l.GetComponent<DesktopRuntime>()??l.gameObject.AddComponent<DesktopRuntime>();
-            foreach(var camera in new[]{cameras.TopDown,cameras.Broadcast,cameras.Follow})camera.rect=new Rect(0,.21f,.8f,.64f);
-            var bar=ReviewUi.Panel(transform,"Application bar",0,0,1920,72,ReviewUi.Ink);
-            AppBar=bar;
-            bar.anchorMin=new Vector2(0,1);bar.anchorMax=Vector2.one;bar.sizeDelta=new Vector2(0,72);
-            ReviewUi.Text(bar,"H I N D S I G H T",26,17,260,40,25,ReviewUi.Mint);
-            connection=ReviewUi.Text(bar,"Connecting to analysis…",300,24,330,30,16,UiStyle.TextMuted);
-            Right(ReviewUi.Button(bar,"My videos",0,14,145,44,OpenMyVideos),590);
-            Right(ReviewUi.Button(bar,"Samples",0,14,125,44,OpenSamples),445);
-            Right(ReviewUi.Button(bar,"Upload video",0,14,180,44,OpenUpload,true),245);
-            Right(ReviewUi.Button(bar,"Setup & help",0,14,195,44,OpenHelp),24);
-            var panel=ReviewUi.Panel(transform,"Review inspector",0,160,350,690);
-            panel.anchorMin=panel.anchorMax=panel.pivot=Vector2.one;panel.anchoredPosition=new Vector2(-18,-160);
-            ReviewUi.Text(panel,"PLAYERS",22,20,305,30,17,ReviewUi.Mint);
-            teamText=ReviewUi.Text(panel,"Load a replay to see its roster.",22,64,305,132,22);
-            countText=ReviewUi.Text(panel,"—",22,210,305,70,36);
-            ReviewUi.Text(panel,"seen now / tracked in this clip",22,278,305,30,17,UiStyle.TextMuted);
-            ReviewUi.Text(panel,"WHAT-IF",22,340,305,30,17,ReviewUi.Mint);
-            reviewText=ReviewUi.Text(panel,"Choose a passing clip or a recorded example.",22,383,305,110,20,UiStyle.TextMuted);
-            review=ReviewUi.Button(panel,"Show what-if",22,506,306,48,ShowCurrentWhatIf,true);
-            sourceButton=ReviewUi.Button(panel,"Original footage",22,570,306,44,()=>preview.Toggle());
-            errorText=ReviewUi.Text(panel,"",22,627,305,47,15,new Color(1,.6f,.5f));
+            loader=l;playback=p;cameras=rig;uploader=upload;runtime=l.GetComponent<DesktopRuntime>()??l.gameObject.AddComponent<DesktopRuntime>();
+            foreach(var camera in new[]{cameras.TopDown,cameras.Broadcast,cameras.Follow})camera.rect=new Rect(0,.21f,.8f,.60f);
+            var bar=ReviewUi.Panel(transform,"Application navigation",0,0,1920,72,ReviewUi.Ink);
+            AppBar=bar;bar.anchorMin=new Vector2(0,1);bar.anchorMax=Vector2.one;bar.sizeDelta=new Vector2(0,72);
+            ReviewUi.Text(bar,"HINDSIGHT",26,19,190,36,25,ReviewUi.Mint);
+            headerData=ReviewUi.Button(bar,"Data",240,14,120,44,OpenData);
+            headerUploads=ReviewUi.Button(bar,"Video uploads",372,14,200,44,OpenMyVideos);
+            connection=ReviewUi.Text(bar,"Connecting…",600,25,280,28,15,UiStyle.TextMuted);
+            Right(ReviewUi.Button(bar,"Upload video",0,14,180,44,OpenUpload,true),210);
+            Right(ReviewUi.Button(bar,"Settings & help",0,14,170,44,OpenHelp),24);
+            ContextBar=ReviewUi.Panel(transform,"Current game and clip",18,86,1494,104);
+
+            var panel=ReviewUi.Panel(transform,"Replay tools",0,88,350,798);
+            panel.anchorMin=panel.anchorMax=panel.pivot=Vector2.one;panel.anchoredPosition=new Vector2(-18,-88);
+            ReviewUi.Text(panel,"CAMERA VIEW",22,20,305,28,16,ReviewUi.Mint);
+            cameraButtons=new[]{
+                ReviewUi.Button(panel,"Overhead",22,58,145,42,()=>cameras.SetView(CameraRig.View.TopDown)),
+                ReviewUi.Button(panel,"Sideline",183,58,145,42,()=>cameras.SetView(CameraRig.View.Broadcast)),
+                ReviewUi.Button(panel,"Player POV",22,112,145,42,()=>cameras.SetView(CameraRig.View.FirstPerson)),
+                ReviewUi.Button(panel,"Follow player",183,112,145,42,()=>cameras.SetView(CameraRig.View.ThirdPerson))};
+            var follow=ReviewUi.Rect(panel,"Choose player",22,170,306,38);
+            follow.gameObject.AddComponent<FollowPicker>().Init(playback,cameras,22);
+            cameraHint=ReviewUi.Text(panel,"",22,220,305,46,17,UiStyle.TextMuted);
+            ReviewUi.Text(panel,"SUGGESTED PLAY",22,290,305,28,16,ReviewUi.Mint);
+            reviewText=ReviewUi.Text(panel,"Choose a play to see its suggestion status.",22,330,305,112,19,UiStyle.TextMuted);
+            review=ReviewUi.Button(panel,"Show suggested play",22,454,306,48,ShowCurrentWhatIf,true);
+            sourceButton=ReviewUi.Button(panel,"Watch original video",22,518,306,44,()=>preview.Toggle());
+            ReviewUi.Text(panel,"PLAYERS",22,596,305,28,16,ReviewUi.Mint);
+            teamText=ReviewUi.Text(panel,"Choose a play to see its teams.",22,634,305,58,20);
+            countText=ReviewUi.Text(panel,"—",22,704,305,32,24);
+            ReviewUi.Text(panel,"visible now / tracked in this clip",22,742,305,24,15,UiStyle.TextMuted);
+            errorText=ReviewUi.Text(panel,"",22,772,305,24,13,new Color(1,.6f,.5f));
             BuildHome();BuildSettings();
             var previewRoot=new GameObject("Source preview",typeof(RectTransform));previewRoot.transform.SetParent(transform,false);
             var rect=(RectTransform)previewRoot.transform;rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.sizeDelta=Vector2.zero;
             preview=previewRoot.AddComponent<SourcePreview>();preview.Init(loader,playback);
             loader.IndexChanged+=RefreshList;loader.PlayLoaded+=OnPlay;loader.LoadFailed+=OnError;runtime.Changed+=RefreshRuntime;
-            setupTicket=PlayerPrefs.GetString("Hindsight.SetupTicket","");
-            // Resume after the bundled backend has started.
-            home.gameObject.SetActive(true);RefreshList();
-            RefreshRuntime();
+            setupTicket=PlayerPrefs.GetString("Hindsight.SetupTicket","");home.gameObject.SetActive(true);RefreshList();RefreshRuntime();
         }
         static void Right(Button button,float right)
         {var r=(RectTransform)button.transform;r.anchorMin=r.anchorMax=r.pivot=Vector2.one;r.anchoredPosition=new Vector2(-right,-14);}
 
         void BuildHome()
         {
-            home=ReviewUi.Panel(transform,"Video library",0,0,1920,1080,new Color32(9,17,24,253));
+            home=ReviewUi.Panel(transform,"Review library",0,0,1920,1080,new Color32(9,17,24,253));
             home.anchorMin=Vector2.zero;home.anchorMax=Vector2.one;home.offsetMin=home.offsetMax=Vector2.zero;
-            var box=ReviewUi.Panel(home,"Choose a replay",0,0,1200,820);box.anchorMin=box.anchorMax=box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
-            libraryTitle=ReviewUi.Text(box,"My videos",32,30,950,50,36,ReviewUi.Mint);
-            libraryIntro=ReviewUi.Text(box,"Upload a football clip, then open its replay here.",32,88,1110,58,23,UiStyle.TextMuted);
-            closeLibrary=ReviewUi.Button(box,"Close",1044,30,124,44,CloseHome);
-            myVideos=ReviewUi.Button(box,"My videos",32,166,210,50,OpenMyVideos,true);
-            samples=ReviewUi.Button(box,"Samples",258,166,210,50,OpenSamples);
-            ReviewUi.Button(box,"Upload video",922,166,246,50,OpenUpload,true);
-            sampleKinds=new[]{
-                ReviewUi.Button(box,"Demo videos",32,234,290,46,()=>Switch(PlayLoader.SourceKind.VideoExamples)),
-                ReviewUi.Button(box,"Sample game data",338,234,290,46,()=>Switch(runtime.Status?.backendReady==true?PlayLoader.SourceKind.Backend:PlayLoader.SourceKind.StreamingAssets)),
-                ReviewUi.Button(box,"What-if demos",644,234,290,46,()=>Switch(PlayLoader.SourceKind.ReceiverWhatIf))};
-            var input=ReviewUi.Panel(box,"Search",32,302,1136,48,new Color32(35,51,63,255));
+            var box=ReviewUi.Panel(home,"Library",0,0,1260,820);box.anchorMin=box.anchorMax=box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
+            var navigation=ReviewUi.Panel(box,"Library sections",0,0,264,820,ReviewUi.Ink);
+            ReviewUi.Text(navigation,"HINDSIGHT",26,30,220,40,27,ReviewUi.Mint);
+            ReviewUi.Text(navigation,"YOUR REVIEW LIBRARY",26,82,220,28,14,UiStyle.TextMuted);
+            dataTab=ReviewUi.Button(navigation,"Data",24,150,216,50,OpenData);
+            uploadsTab=ReviewUi.Button(navigation,"Video uploads",24,214,216,50,OpenMyVideos);
+            ReviewUi.Button(navigation,"+ Upload video",24,296,216,48,OpenUpload,true);
+            ReviewUi.Text(navigation,"Choose a game or an uploaded video, then open a play.",26,390,210,110,20,UiStyle.TextMuted);
+            ReviewUi.Button(navigation,"Settings & help",24,732,216,46,OpenHelp);
+            libraryTitle=ReviewUi.Text(box,"Video uploads",302,30,740,48,34,ReviewUi.Mint);
+            libraryIntro=ReviewUi.Text(box,"",302,88,912,50,21,UiStyle.TextMuted);
+            closeLibrary=ReviewUi.Button(box,"Close",1104,30,124,44,CloseHome);
+            var context=ReviewUi.Panel(box,"Collection",302,154,912,82,new Color32(32,49,62,255));
+            libraryContext=ReviewUi.Text(context,"",20,10,870,32,23);
+            libraryContextDetail=ReviewUi.Text(context,"",20,46,870,26,16,UiStyle.TextMuted);
+            var input=ReviewUi.Panel(box,"Search",302,252,590,48,new Color32(35,51,63,255));
             var search=input.gameObject.AddComponent<TMP_InputField>();
-            var text=ReviewUi.Text(input,"",14,4,1100,40,20);var placeholder=ReviewUi.Text(input,"Search replays…",14,4,1100,40,20,UiStyle.TextMuted);
-            search.textViewport=input;search.textComponent=text;search.placeholder=placeholder;
-            search.onValueChanged.AddListener(value=>{filter=value;RefreshList();});
-            var viewport=ReviewUi.Panel(box,"Replays",32,370,1136,360,new Color32(15,26,35,255));viewport.gameObject.AddComponent<RectMask2D>();
+            var text=ReviewUi.Text(input,"",14,4,562,40,20);var placeholder=ReviewUi.Text(input,"Search games, videos or plays…",14,4,562,40,19,UiStyle.TextMuted);
+            search.textViewport=input;search.textComponent=text;search.placeholder=placeholder;search.onValueChanged.AddListener(value=>{filter=value;RefreshList();});
+            allPlays=ReviewUi.Button(box,"All plays",906,252,132,48,()=>{suggestedOnly=false;RefreshList();});
+            suggestedPlays=ReviewUi.Button(box,"Suggested",1050,252,164,48,()=>{suggestedOnly=true;RefreshList();});
+            var viewport=ReviewUi.Panel(box,"Plays and clips",302,320,912,420,new Color32(15,26,35,255));viewport.gameObject.AddComponent<RectMask2D>();
             var scroll=viewport.gameObject.AddComponent<ScrollRect>();scroll.horizontal=false;scroll.movementType=ScrollRect.MovementType.Clamped;
-            content=ReviewUi.Rect(viewport,"Replay list",0,0,1136,360);content.anchorMin=new Vector2(0,1);content.anchorMax=Vector2.one;
-            scroll.viewport=viewport;scroll.content=content;
-            ReviewUi.Text(box,"Your uploads stay in My videos. Demo footage and game datasets stay in Samples.",32,756,1136,38,19,UiStyle.TextMuted);
+            content=ReviewUi.Rect(viewport,"Replay list",0,0,912,420);content.anchorMin=new Vector2(0,1);content.anchorMax=Vector2.one;scroll.viewport=viewport;scroll.content=content;
+            ReviewUi.Text(box,"Select a play. Camera views and Suggested play stay with that selection.",302,764,912,32,17,UiStyle.TextMuted);
         }
         void BuildSettings()
         {
-            settings=ReviewUi.Panel(transform,"Setup and help",0,0,1920,1080,new Color32(9,17,24,250));
+            settings=ReviewUi.Panel(transform,"Settings and help",0,0,1920,1080,new Color32(9,17,24,250));
             settings.anchorMin=Vector2.zero;settings.anchorMax=Vector2.one;settings.offsetMin=settings.offsetMax=Vector2.zero;
-            var box=ReviewUi.Panel(settings,"Help",0,0,850,620);box.anchorMin=box.anchorMax=box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
-            ReviewUi.Text(box,"Setup & help",32,26,650,52,34,ReviewUi.Mint);
-            ReviewUi.Button(box,"Close",686,30,130,44,CloseHelp);
-            ReviewUi.Text(box,"1. Upload a short football clip.\n2. Wait for automatic analysis. You can close the app and return.\n3. Open it in My videos to review the original footage and 3D replay.\n4. Explore a what-if when reliable pass evidence is available.",32,106,780,185,23);
-            setupText=ReviewUi.Text(box,"Checking analysis setup…",32,326,780,96,21,UiStyle.TextMuted);
-            setupButton=ReviewUi.Button(box,"Set up analysis",32,446,780,50,Setup,true);
-            ReviewUi.Text(box,"Space: play/pause · arrows: frame by frame · S: what-if\nL: library · U: upload · H: help · C: camera · Esc: close",32,528,780,62,18,UiStyle.TextMuted);
+            var box=ReviewUi.Panel(settings,"Help",0,0,850,700);box.anchorMin=box.anchorMax=box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
+            ReviewUi.Text(box,"Settings & help",32,26,650,52,34,ReviewUi.Mint);ReviewUi.Button(box,"Close",686,30,130,44,CloseHelp);
+            ReviewUi.Text(box,"Data: choose a game and a play from tracking data.\nVideo uploads: upload a video and choose one of its clips.\n\nUse Camera view to choose Overhead, Sideline, Player POV or Follow player. Suggested play shows a model alternative for the selected play when enough evidence is available.",32,106,780,210,23);
+            setupText=ReviewUi.Text(box,"Checking analysis setup…",32,334,780,76,21,UiStyle.TextMuted);
+            setupButton=ReviewUi.Button(box,"Set up analysis",32,426,780,48,Setup,true);
+            ReviewUi.Button(box,"Try an example video",32,492,780,46,()=>{settings.gameObject.SetActive(false);OpenLibrary(PlayLoader.SourceKind.VideoExamples);});
+            ReviewUi.Text(box,"Space: play/pause · arrows: frame by frame · S: original / suggested\nL: library · U: upload · H: help · C: camera · Esc: close",32,590,780,64,18,UiStyle.TextMuted);
             settings.gameObject.SetActive(false);
         }
         public void OpenHome()=>OpenLibrary(loader.CurrentPlay==null?PlayLoader.SourceKind.Video:loader.CurrentKind);
         public void OpenMyVideos()=>OpenLibrary(PlayLoader.SourceKind.Video);
-        public void OpenSamples()=>OpenLibrary(runtime.Status?.backendReady!=true?PlayLoader.SourceKind.StreamingAssets:
-            loader.CurrentKind==PlayLoader.SourceKind.Video?PlayLoader.SourceKind.VideoExamples:loader.CurrentKind);
+        public void OpenData()=>OpenLibrary(runtime.Status?.backendReady==true?PlayLoader.SourceKind.Backend:PlayLoader.SourceKind.StreamingAssets);
         void OpenLibrary(PlayLoader.SourceKind kind)
         {
             if(loader.IsLoading||busy)return;
             if(playback.Timeline!=null)playback.Scrub(playback.CurrentFrame);
             libraryKind=kind;home.gameObject.SetActive(true);home.SetAsLastSibling();
-            if(loader.CurrentKind!=kind||loader.Index==null)Switch(kind);else RefreshList();
-            RefreshRepairs();
+            if(loader.CurrentKind!=kind||loader.Index==null)Switch(kind);else RefreshList();RefreshRepairs();
         }
         void CloseHome(){if(loader.CurrentPlay!=null)home.gameObject.SetActive(false);}
         public void OpenHelp(){if(playback.Timeline!=null)playback.Scrub(playback.CurrentFrame);settings.gameObject.SetActive(true);settings.SetAsLastSibling();RefreshRuntime();}
@@ -124,7 +135,7 @@ namespace Hindsight.UI
             try
             {
                 if(source!=PlayLoader.SourceKind.StreamingAssets&&runtime.Status?.backendReady!=true)
-                {libraryIntro.text="Local analysis is starting or unavailable. You can open Samples while it reconnects.";return;}
+                {libraryIntro.text="Analysis is reconnecting. Data is available offline; check Settings & help.";return;}
                 await loader.SwitchSourceAsync(source);RefreshList();RefreshRepairs();
             }
             finally{busy=false;}
@@ -133,45 +144,54 @@ namespace Hindsight.UI
         {
             if(content==null)return;
             foreach(Transform child in content)Destroy(child.gameObject);
-            bool own=libraryKind==PlayLoader.SourceKind.Video;
-            libraryTitle.text=own?"My videos":libraryKind==PlayLoader.SourceKind.VideoExamples?"Demo videos":libraryKind==PlayLoader.SourceKind.ReceiverWhatIf?"What-if demos":"Sample game data";
-            libraryIntro.text=own?"Your uploaded clips. Choose one to review, or upload a new video.":libraryKind==PlayLoader.SourceKind.VideoExamples?"Example footage to explore the app. These are not your uploads.":libraryKind==PlayLoader.SourceKind.ReceiverWhatIf?"Precomputed model alternatives from sample game data.":"Tracking from a sample game dataset. This is not an uploaded video.";
+            bool uploads=libraryKind==PlayLoader.SourceKind.Video;
+            bool example=libraryKind==PlayLoader.SourceKind.VideoExamples;
+            bool data=!uploads&&!example;
+            libraryTitle.text=uploads?"Video uploads":example?"Example videos":"Data";
+            libraryIntro.text=uploads?"Your uploaded videos and the clips created from each one.":example?"Try video analysis with example footage. Your uploads stay separate.":"Choose a game and review plays from its tracking data.";
             closeLibrary.interactable=loader.CurrentPlay!=null;
-            foreach(var button in sampleKinds)button.gameObject.SetActive(!own);
-            sampleKinds[0].interactable=sampleKinds[2].interactable=runtime.Status?.backendReady==true;
-            SelectTab(myVideos,own);SelectTab(samples,!own);
-            for(int i=0;i<sampleKinds.Length;i++)SelectTab(sampleKinds[i],i==0?libraryKind==PlayLoader.SourceKind.VideoExamples:i==1?libraryKind==PlayLoader.SourceKind.Backend||libraryKind==PlayLoader.SourceKind.StreamingAssets:libraryKind==PlayLoader.SourceKind.ReceiverWhatIf);
-            int row=0;
-            if(loader.CurrentKind==libraryKind)
-            for(int i=0;i<loader.Plays.Count;i++)
+            SelectTab(uploadsTab,!data);SelectTab(dataTab,data);
+            allPlays.gameObject.SetActive(data);suggestedPlays.gameObject.SetActive(data);SelectTab(allPlays,!suggestedOnly);SelectTab(suggestedPlays,suggestedOnly);
+            bool current=loader.CurrentKind==libraryKind;
+            libraryContext.text=data?(current?loader.CurrentCollection:"Opening game…"):example?"Example footage":"Uploaded videos";
+            var sources=new HashSet<string>();if(current)foreach(var entry in loader.Plays)sources.Add(entry.sourceId??entry.sourceName??entry.id);
+            libraryContextDetail.text=data?(current?$"{loader.Plays.Count} plays · Game {loader.Index?.gameId}":"Loading tracking data…"):example?"Select an example clip below":$"{sources.Count} videos · {(current?loader.Plays.Count:0)} ready clips · {repairs.Length} awaiting tracking";
+            float y=0;string lastSource=null;int shown=0;
+            if(current)for(int i=0;i<loader.Plays.Count;i++)
             {
-                int index=i;var entry=loader.Plays[i];string title=string.IsNullOrEmpty(entry.whatIfLabel)?entry.description??entry.id:entry.whatIfLabel+" · "+entry.description;
-                if(!string.IsNullOrEmpty(filter)&&title.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
-                var button=ReviewUi.Button(content,ReviewUi.Safe(title),10,row*76+6,1114,68,()=>Choose(index));
-                var text=button.GetComponentInChildren<TextMeshProUGUI>();text.alignment=TextAlignmentOptions.MidlineLeft;
-                text.rectTransform.sizeDelta=new Vector2(850,64);
-                ReviewUi.Text(button.transform,own?"YOUR VIDEO":loader.CurrentSourceLabel.ToUpperInvariant(),875,8,220,23,14,ReviewUi.Mint);
-                ReviewUi.Text(button.transform,loader.HasSuggested(entry.id)?"What-if available":"Open replay",875,34,220,24,15,UiStyle.TextMuted);row++;
+                int index=i;var entry=loader.Plays[i];string title=entry.description??entry.id;
+                string searchText=title+" "+entry.sourceName+" "+entry.clipLabel+" "+entry.playId+" "+loader.CurrentCollection;
+                if(!string.IsNullOrEmpty(filter)&&searchText.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
+                if(data&&suggestedOnly&&!loader.HasSuggested(entry.id))continue;
+                if(!data&&(entry.sourceId??entry.sourceName)!=lastSource)
+                {
+                    lastSource=entry.sourceId??entry.sourceName;ReviewUi.Text(content,ReviewUi.Safe(entry.sourceName??"Video"),16,y+10,866,30,20,ReviewUi.Mint);y+=52;
+                }
+                var button=ReviewUi.Button(content,"",10,y+4,884,78,()=>Choose(index));
+                if(entry.id==loader.CurrentRecordedId)button.GetComponent<Image>().color=new Color32(40,71,72,255);
+                string heading=data?$"Play {entry.playId}  ·  Q{entry.quarter} {entry.gameClock}":entry.clipLabel??title;
+                string detail=data?title:example?"Example video · Reconstructed replay":"Uploaded video · Reconstructed replay";
+                ReviewUi.Text(button.transform,ReviewUi.Safe(heading),16,8,628,28,21);
+                ReviewUi.Text(button.transform,ReviewUi.Safe(detail),16,42,628,27,16,UiStyle.TextMuted);
+                ReviewUi.Text(button.transform,loader.HasSuggested(entry.id)?"Suggested ready":"Replay available",664,24,204,32,16,loader.HasSuggested(entry.id)?ReviewUi.Mint:UiStyle.TextMuted);
+                y+=90;shown++;
             }
-            if(own)
-            foreach(var clip in repairs)
+            if(uploads)foreach(var clip in repairs)
             {
-                if(!string.IsNullOrEmpty(filter)&&clip.clip.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
                 string name=clip.clip;string title=string.IsNullOrEmpty(clip.displayTitle)?name:clip.displayTitle;
-                var card=ReviewUi.Panel(content,"Unprocessed video",10,row*76+6,1114,68);
-                ReviewUi.Text(card,ReviewUi.Safe(title),12,6,650,30,20);
-                ReviewUi.Text(card,"YOUR VIDEO · Tracking needed",12,38,650,24,15,UiStyle.TextMuted);
-                ReviewUi.Button(card,"Watch video",716,10,182,48,()=>Application.OpenURL(loader.ApiBaseUrl+"/video/clips/"+UnityWebRequest.EscapeURL(name)+"/source-preview.mp4"));
-                ReviewUi.Button(card,"Analyze",914,10,182,48,()=>{home.gameObject.SetActive(false);uploader.Reanalyze(name);});row++;
+                if(!string.IsNullOrEmpty(filter)&&title.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
+                var card=ReviewUi.Panel(content,"Clip awaiting tracking",10,y+4,884,78);
+                ReviewUi.Text(card,ReviewUi.Safe(title),16,6,468,30,20);ReviewUi.Text(card,"Tracking needed",16,42,468,25,16,UiStyle.TextMuted);
+                ReviewUi.Button(card,"Watch",500,16,164,46,()=>Application.OpenURL(loader.ApiBaseUrl+"/video/clips/"+UnityWebRequest.EscapeURL(name)+"/source-preview.mp4"));
+                ReviewUi.Button(card,"Analyze",678,16,190,46,()=>{if(runtime.Status?.analysisReady!=true){OpenHelp();return;}home.gameObject.SetActive(false);uploader.Reanalyze(name);});y+=90;shown++;
             }
-            content.sizeDelta=new Vector2(0,Mathf.Max(360,row*76+8));
-            if(row==0)ReviewUi.Text(content,loader.IsLoading||loader.Index==null||loader.CurrentKind!=libraryKind?"Loading replays…":!string.IsNullOrEmpty(filter)?"No matching replays. Try another search.":own?(uploader.IsBusy?"Analyzing your video…\nYour replay will appear here when it is ready.":"No uploaded videos yet.\nUpload a clip to start your review."):"Choose a sample category above.",26,28,1060,130,25,UiStyle.TextMuted);
+            content.sizeDelta=new Vector2(0,Mathf.Max(420,y+8));
+            if(shown==0)ReviewUi.Text(content,loader.IsLoading||loader.Index==null||!current?"Opening your library…":!string.IsNullOrEmpty(filter)?"No matching plays or clips.":uploads?(uploader.IsBusy?"Analyzing your video…\nIts clips will appear here automatically.":"No uploaded videos yet.\nChoose + Upload video to get started."):suggestedOnly?"No suggested plays are available for this game.":"No plays are available.",24,32,850,140,24,UiStyle.TextMuted);
         }
         static void SelectTab(Button button,bool selected)
         {
             button.GetComponent<Image>().color=selected?ReviewUi.Mint:new Color32(41,60,74,255);
-            var text=button.GetComponentInChildren<TextMeshProUGUI>();text.color=selected?ReviewUi.Ink:UiStyle.Text;
-            text.fontStyle=selected?FontStyles.Bold:FontStyles.Normal;
+            var text=button.GetComponentInChildren<TextMeshProUGUI>();text.color=selected?ReviewUi.Ink:UiStyle.Text;text.fontStyle=selected?FontStyles.Bold:FontStyles.Normal;
         }
         async void RefreshRepairs()
         {
@@ -206,11 +226,11 @@ namespace Hindsight.UI
         }
         static string Blocker(PlayData play)
         {
-            if(play.analysisReady)return "Pass evidence is available. Compare an explicitly labeled model alternative.";
+            if(play.analysisReady)return "Pass evidence is available. Show the model's suggested play.";
             string all=string.Join(" ",play.analysisBlockers??Array.Empty<string>()).ToLowerInvariant();
             if(all.Contains("ball"))return "No supported throw and arrival were identified. The tracked replay is still available.";
             if(all.Contains("team")||all.Contains("role"))return "Team roles are uncertain. Review the replay or try another passing clip.";
-            return "This replay has no model alternative. A supported throw, arrival and team roles are needed.";
+            return "Suggested play is unavailable for this clip. A supported throw, arrival and team roles are needed.";
         }
         public void ShowCurrentWhatIf()
         {
@@ -222,20 +242,20 @@ namespace Hindsight.UI
             var box=ReviewUi.Panel(whatIfNotice,"Current play review",0,0,700,360);
             box.anchorMin=box.anchorMax=box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
             string title=loader.CurrentIndex>=0?loader.Plays[loader.CurrentIndex].description:loader.CurrentRecordedId;
-            ReviewUi.Text(box,"WHAT-IF UNAVAILABLE FOR THIS PLAY",30,26,640,38,25,ReviewUi.Mint);
+            ReviewUi.Text(box,"SUGGESTED PLAY UNAVAILABLE",30,26,640,38,25,ReviewUi.Mint);
             ReviewUi.Text(box,ReviewUi.Safe(title),30,82,640,55,23);
             string reason=loader.CurrentPlay.analysisReady
                 ? "A model alternative has not been generated for this play. Your replay stays open."
                 : Blocker(loader.CurrentPlay);
             ReviewUi.Text(box,reason,30,155,640,90,22,UiStyle.TextMuted);
-            ReviewUi.Button(box,"Back to this replay",30,278,640,50,CloseWhatIfNotice,true);
+            ReviewUi.Button(box,"Back to original play",30,278,640,50,CloseWhatIfNotice,true);
             whatIfNotice.SetAsLastSibling();
         }
         void CloseWhatIfNotice(){if(whatIfNotice!=null)whatIfNotice.gameObject.SetActive(false);}
         void RefreshRuntime()
         {
             if(connection==null)return;
-            connection.text=runtime.Status?.analysisReady==true?"Analysis ready":runtime.Status?.backendReady==true?"Setup needed":"Analysis offline";
+            connection.text=runtime.Status?.analysisReady==true?"Ready to analyze videos":runtime.Status?.backendReady==true?"Video setup needed":"Analysis offline";
             if(!busy)setupText.text=setupError??runtime.Message;
             setupButton.gameObject.SetActive(runtime.Status?.analysisReady!=true);
             setupButton.GetComponentInChildren<TextMeshProUGUI>().text=runtime.Status?.visionRuntimeReady==false?"Get local model runtime":"Set up analysis";
@@ -283,17 +303,26 @@ namespace Hindsight.UI
             if(UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame==true)
             {if(IsWhatIfNoticeOpen)CloseWhatIfNotice();else if(settings.gameObject.activeSelf)CloseHelp();else CloseHome();}
             if(loader.CurrentPlay==null&&!uploader.IsOpen&&!settings.gameObject.activeSelf&&!home.gameObject.activeSelf)home.gameObject.SetActive(true);
+            SelectTab(headerData,loader.CurrentKind!=PlayLoader.SourceKind.Video&&loader.CurrentKind!=PlayLoader.SourceKind.VideoExamples);
+            SelectTab(headerUploads,loader.CurrentKind==PlayLoader.SourceKind.Video||loader.CurrentKind==PlayLoader.SourceKind.VideoExamples);
+            for(int i=0;i<cameraButtons.Length;i++)SelectTab(cameraButtons[i],(int)cameras.Current==i);
+            cameraHint.text=cameras.Current switch {
+                CameraRig.View.FirstPerson=>"POV · Choose a player above to see through their eyes.",
+                CameraRig.View.ThirdPerson=>"Follow · Choose a player above to follow behind them.",
+                CameraRig.View.Broadcast=>"Sideline · Watch the play in 3D.",
+                _=>"Overhead · See the whole field."};
             var timeline=playback.Timeline;
             if(timeline!=null)
             {
                 countText.text=timeline.VisiblePlayers(playback.CurrentFrame)+" / "+timeline.Players.Length;
-                review.interactable=!loader.IsLoading&&loader.CurrentPlay!=null;
-                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Loading review…":loader.CurrentSuggestedId!=null?"Back to original":loader.HasSuggested(loader.CurrentRecordedId)?"Explore a what-if":"Why unavailable?";
-                reviewText.text=loader.CurrentSuggestedId!=null?"MODEL ESTIMATE\n"+(timeline.Play.recommendation?.caveat??"Alternative ball path over recorded player motion."):timeline.Play.IsFilm?Blocker(timeline.Play):loader.HasSuggested(loader.CurrentRecordedId)?"Compare this play with the model's labeled alternative.":"No alternative is available for this play.";
+                bool available=loader.HasSuggested(loader.CurrentRecordedId);
+                review.interactable=!loader.IsLoading&&(available||loader.CurrentSuggestedId!=null);
+                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Preparing suggested play…":loader.CurrentSuggestedId!=null?"Back to original play":available?"Show suggested play":"Suggested play unavailable";
+                reviewText.text=loader.CurrentSuggestedId!=null?"MODEL ESTIMATE\n"+(timeline.Play.recommendation?.caveat??"Alternative ball path over recorded player motion."):timeline.Play.IsFilm?Blocker(timeline.Play):loader.HasSuggested(loader.CurrentRecordedId)?"A suggested play is ready for this selection.":"Suggested play is unavailable for this play.";
                 var receiver=timeline.Play.receiverWhatIf;
                 if(loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf && receiver?.HasEstimate==true)
                     reviewText.text=$"MODEL ESTIMATE\n{ReviewUi.Safe(receiver.chosen.name)} → {ReviewUi.Safe(receiver.alternative.name)}\nCompletion {receiver.chosen.p_complete:P0} → {receiver.alternative.p_complete:P0}\nExpected points gain {receiver.epa_gap.expected:+0.00;-0.00;0.00}";
-                sourceButton.interactable=!string.IsNullOrEmpty(timeline.Play.sourceVideo?.url);
+                sourceButton.gameObject.SetActive(!string.IsNullOrEmpty(timeline.Play.sourceVideo?.url));
             }
             errorText.text=lastError==null?"":"Could not open this replay. Try it again from the library.";
             if(!busy&&!string.IsNullOrEmpty(setupTicket)&&setupError==null&&runtime.Status?.backendReady==true)PollSetup();

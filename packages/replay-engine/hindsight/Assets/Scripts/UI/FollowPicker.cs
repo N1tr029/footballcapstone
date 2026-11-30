@@ -17,7 +17,7 @@ namespace Hindsight.UI
     /// </summary>
     public class FollowPicker : MonoBehaviour
     {
-        const string BallOption = "Ball carrier (auto)";
+        const string BallOption = "Follow ball carrier automatically";
         const float ItemHeight = 28f;
 
         static readonly Color Panel = new Color32(0x1E, 0x26, 0x30, 0xF0);
@@ -72,7 +72,9 @@ namespace Hindsight.UI
                     .ThenBy(p => p.jerseyNumber);
                 foreach (PlayerInfo p in players)
                 {
-                    labels.Add($"{p.club} {p.NumberLabel} {p.position}  {p.name}");
+                    string team=p.club=="teamA"?"Blue team":p.club=="teamB"?"Yellow team":p.club;
+                    string person=p.jerseyNumber>0?p.NumberLabel+" "+p.name:!string.IsNullOrEmpty(p.trackId)?p.trackId:p.name;
+                    labels.Add($"{team} · {person}".Trim());
                     optionIds.Add(p.nflId);
                 }
             }
@@ -111,8 +113,11 @@ namespace Hindsight.UI
 
             Style(dropdown.captionText, fontSize * 0.8f);
             dropdown.captionText.text = BallOption;
-            ((RectTransform)dropdown.captionText.transform).offsetMax = new Vector2(-12f, 0f);
+            ((RectTransform)dropdown.captionText.transform).offsetMax = new Vector2(-36f, 0f);
             root.transform.Find("Arrow").gameObject.SetActive(false);
+            var arrow=ReviewUi.Text(root.transform,"v",0,0,22,32,17,UiStyle.TextMuted);
+            arrow.alignment=TextAlignmentOptions.Center;arrow.rectTransform.anchorMin=arrow.rectTransform.anchorMax=new Vector2(1,.5f);
+            arrow.rectTransform.pivot=new Vector2(1,.5f);arrow.rectTransform.anchoredPosition=new Vector2(-8,0);
 
             // The open list: taller, dark, larger rows.
             var template = dropdown.template;

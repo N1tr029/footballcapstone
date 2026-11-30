@@ -1,7 +1,7 @@
 /* Same schemaVersion 1 API contract as the Unity viewer. No external services. */
 "use strict";
 const $ = id => document.getElementById(id);
-const state = {play:null, alternative:null, items:[], time:0, playing:false, mode:"film", reviewable:false, request:0, uploading:false, review:null, jobId:null};
+const state = {play:null, alternative:null, items:[], time:0, playing:false, mode:"film", reviewable:false, request:0, uploading:false, review:null, jobId:null, selectedVideo:null, gameId:null};
 const escapePath = encodeURIComponent;
 async function api(url, options) {
   const response = await fetch(url, options);
@@ -21,40 +21,67 @@ function bounds(play) {
 }
 function demoTitle(name){return ({nfl_sf_sea_auto:"49ers vs Seahawks · automatic tracking",nfl_sf_sea:"49ers vs Seahawks · reviewed example",nw_michigan_auto:"Michigan tracking demo",oregon_wsu_auto:"Oregon tracking demo"})[name]||name.replaceAll("_"," ");}
 function unavailableReason(play){const reasons=(play.analysisBlockers||[]).join(" ").toLowerCase();return reasons.includes("team")||reasons.includes("role")?"Team roles are unclear. You can still review the replay.":"We could not confirm a reliable throw and arrival. You can still review the replay.";}
-function sourceLabel(){return ({film:"YOUR VIDEO",demos:"DEMO VIDEO",recorded:"SAMPLE GAME DATA",receiver:"WHAT-IF DEMO"})[state.mode];}
-async function loadLibrary(mode, selectId) {
+function sourceLabel(){return ({film:"VIDEO UPLOADS",demos:"EXAMPLE VIDEO",recorded:"DATA",receiver:"DATA"})[state.mode];}
+function uploadName(c){const id=c.sourceVideoId||c.clip.match(/^upload_([^_]+)_/)?.[1];return c.sourceFilename||(id?`Uploaded video ${id.slice(0,6).toUpperCase()}`:c.title||c.clip);}
+function renderChoices(selectId,previousId){
+  const film=state.mode==="film"||state.mode==="demos";
+  let items=state.items;
+  if(film){
+    const videos=new Map(items.map(p=>[p.sourceKey,p.sourceName]));
+    const requested=items.find(p=>p.id===selectId);
+    const key=requested?.sourceKey||(videos.has(state.selectedVideo)?state.selectedVideo:videos.keys().next().value);
+    state.selectedVideo=key;$("videos").replaceChildren(...[...videos].map(([id,name])=>new Option(name,id)));$("videos").value=key||"";
+    items=items.filter(p=>p.sourceKey===key);$("videos").disabled=!videos.size;
+  }
+  $("plays").replaceChildren(...items.map(p=>new Option(p.clipLabel||p.title,p.id)));
+  $("plays").disabled=!items.length;
+  const chosen=selectId||previousId;$("plays").value=items.some(p=>p.id===chosen)?chosen:items[0]?.id||"";
+}
+function showContext(item,play){
+  const film=state.mode==="film"||state.mode==="demos";
+  $("context-title").textContent=film?item.sourceName:`${play.visitorTeam||play.possessionTeam} at ${play.homeTeam||play.defensiveTeam}`;
+  if(!film)for(const option of $("games").options||[])if(option.value===String(play.gameId))option.text=$("context-title").textContent;
+  $("selection-label").textContent=film?`${item.clipLabel}${play?.frames?.length?` · ${((play.frames.length-1)/(play.frameRate||10)).toFixed(1)} seconds`:""} · ${state.mode==="film"?"From your uploaded video":"Example footage"}`:`Play ${play.playId} · Q${play.quarter} ${play.gameClock||""} · ${play.down} & ${play.yardsToGo}`;
+}
+async function loadLibrary(mode, selectId,gameId) {
   const version = ++state.request;
   const previousId=state.mode===mode?$("plays").value:null;
   state.mode=mode;state.playing=false;state.play=null;state.alternative=null;state.reviewable=false;
   $("source").pause();$("source").removeAttribute("src");$("source").load();
   $("library").value=mode;$("workspace").hidden=true;$("empty").hidden=true;$("reanalyze").hidden=true;
-  $("my-videos").setAttribute("aria-pressed",String(mode==="film"));$("samples").setAttribute("aria-pressed",String(mode!=="film"));
-  $("sample-kind").hidden=mode==="film";if(mode!=="film")$("sample-kind").value=mode;
-  $("library-description").textContent=mode==="film"?"Your uploaded clips. Choose one to review, or upload a new video.":mode==="demos"?"Demo footage to explore the app. These are not your uploads.":mode==="receiver"?"Precomputed what-if examples from sample game data.":"Tracking from a sample game dataset. This is not an uploaded video.";
+  $("my-videos").setAttribute("aria-pressed",String(mode==="film"||mode==="demos"));$("samples").setAttribute("aria-pressed",String(mode==="recorded"||mode==="receiver"));
+  const film=mode==="film"||mode==="demos";
+  $("game-choice").hidden=film;$("video-choice").hidden=!film;$("data-filter-choice").hidden=film;
+  $("library-heading").textContent=mode==="film"?"Video uploads":mode==="demos"?"Example videos":"Data";
+  $("play-choice-label").textContent=film?"Clip":"Play";$("games").disabled=true;
+  $("suggestion-status").textContent="Checking availability";
+  $("library-description").textContent=mode==="film"?"Your uploaded videos and the clips created from each one.":mode==="demos"?"Example footage for trying video analysis. Your uploads stay separate.":"Games and plays reconstructed from tracking datasets.";
   $("review").disabled=true;$("plays").disabled=true;$("plays").replaceChildren(new Option("Loading replays…",""));$("plays").value="";notice("Opening replays…");
   let items;
   if (mode === "film") {
     const clips=await api("/video/clips");
-    items=clips.clips.map(c=>({id:c.clip,title:c.displayTitle||c.title||c.clip,url:`/video/clips/${escapePath(c.clip)}/tracking`,reviewUrl:`/video/clips/${escapePath(c.clip)}/review`,clip:c.clip,blocked:!c.hasTrack,sourceUrl:`/video/clips/${escapePath(c.clip)}/source-preview.mp4`,problems:c.problems}));
+    items=clips.clips.map(c=>({id:c.clip,title:c.displayTitle||c.title||c.clip,sourceName:uploadName(c),sourceKey:c.sourceVideoId||c.sourceFilename||c.clip,clipLabel:c.title?.replace("Uploaded play","Clip")||"Clip",url:`/video/clips/${escapePath(c.clip)}/tracking`,reviewUrl:`/video/clips/${escapePath(c.clip)}/review`,clip:c.clip,blocked:!c.hasTrack,sourceUrl:`/video/clips/${escapePath(c.clip)}/source-preview.mp4`,problems:c.problems}));
   } else if(mode==="demos") {
     const examples=await api("/video/examples");
-    items=examples.examples.sort((a,b)=>(b.name==="nfl_sf_sea_auto")-(a.name==="nfl_sf_sea_auto")).map(c=>({id:`example:${c.name}`,title:demoTitle(c.name),url:c.tracking,reviewUrl:`/video/examples/${escapePath(c.name)}/review`}));
+    items=examples.examples.sort((a,b)=>(b.name==="nfl_sf_sea_auto")-(a.name==="nfl_sf_sea_auto")).map(c=>({id:`example:${c.name}`,title:demoTitle(c.name),sourceName:demoTitle(c.name),sourceKey:c.name,clipLabel:"Example clip",url:c.tracking,reviewUrl:`/video/examples/${escapePath(c.name)}/review`}));
   } else {
     const games = await api("/games");
     if (!games.games.length) throw new Error("No recorded games have been loaded.");
-    const game = games.games[0];
-    const index = await api(`/plays?gameId=${game.gameId}`);
-    let allowed = null;
-    if (mode === "receiver") allowed = new Set((await api("/receiver-whatif?flagged=true")).plays.filter(p=>p.hasSimulated).map(p=>p.playId));
-    items = index.plays.filter(p=>p.gameId===index.gameId && !p.description?.startsWith("SIMULATED") && (!allowed||allowed.has(p.id))).map(p=>({id:p.id,title:`Q${p.quarter} ${p.gameClock} · ${p.description}`,url:`/plays/${escapePath(p.id)}`}));
+    if(version!==state.request)return;
+    const chosenGame=gameId||state.gameId;
+    const game=games.games.find(g=>String(g.gameId)===String(chosenGame))||games.games[0];state.gameId=game.gameId;
+    $("games").replaceChildren(...games.games.map(g=>new Option(g.visitorTeam&&g.homeTeam?`${g.visitorTeam} at ${g.homeTeam}`:`Game ${g.gameId}`,String(g.gameId))));$("games").value=String(game.gameId);$("games").disabled=false;
+    const index=await api(`/plays?gameId=${game.gameId}`);
+    let allowed=null;
+    if(mode==="receiver")allowed=new Set((await api("/receiver-whatif?flagged=true")).plays.filter(p=>p.hasSimulated).map(p=>p.playId));
+    else if($("data-filter").value==="suggested")allowed=new Set((await api("/suggested")).plays.map(p=>p.playId));
+    items=index.plays.filter(p=>p.gameId===index.gameId&&!p.description?.startsWith("SIMULATED")&&(!allowed||allowed.has(p.id))).map(p=>({id:p.id,title:`Play ${p.playId} · Q${p.quarter} ${p.gameClock} · ${p.description}`,url:`/plays/${escapePath(p.id)}`}));
   }
   if (version !== state.request) return;
   state.items = items;
-  $("plays").replaceChildren(...items.map(p=>new Option(p.title,p.id)));
-  $("plays").disabled=!items.length;
-  if(!items.length){$("empty").hidden=false;$("empty-title").textContent=mode==="film"?"Your first review starts here":"No samples available";$("empty-message").textContent=mode==="film"?"Upload a football clip to see its original footage and reconstructed replay.":"Choose another sample collection or upload your own clip.";notice("");return;}
-  const chosen=selectId||previousId;
-  $("plays").value=items.some(p=>p.id===chosen)?chosen:items[0].id;
+  $("video-choice").hidden=!film||!items.length;$("game-choice").hidden=film||!items.length;
+  renderChoices(selectId,previousId);
+  if(!items.length){$("empty").hidden=false;$("empty-title").textContent=mode==="film"?"Your first video review starts here":"No plays in this view";$("empty-message").textContent=mode==="film"?"Upload a football video. Its clips will appear here automatically after analysis.":"Choose All plays, another game, or upload your own video.";notice("");return;}
   await loadPlay();
 }
 async function loadPlay() {
@@ -63,16 +90,16 @@ async function loadPlay() {
   const version = ++state.request;
   state.playing=false;state.play=null;state.alternative=null;state.review=null;state.reviewable=false;state.sourceStarting=false;
   $("workspace").hidden=true;$("source").pause();$("source").removeAttribute("src");$("source").load();
-  $("reanalyze").hidden=!item.clip;
+  $("reanalyze").hidden=!item.clip||!item.blocked;
   document.body.classList.remove("compare"); $("review").disabled = true;
-  $("review").textContent="Explore a what-if"; notice("Loading replay…");
-  $("source-kind").textContent=sourceLabel();$("origin").textContent="ORIGINAL REPLAY";
+  $("review").textContent="Show suggested play"; notice("Loading replay…");
+  $("source-kind").textContent=sourceLabel();$("origin").textContent="ORIGINAL";
   if(item.blocked) {
     $("workspace").hidden=false;
     $("source-panel").open=true;state.play=null; document.body.classList.add("source-only"); $("views").hidden=false; $("source-panel").hidden=false;
     const video=$("source"); video.controls=true; video.src=item.sourceUrl;
     $("source-caption").textContent="Source footage · field reconstruction unavailable";
-    $("title").textContent=item.title; $("description").textContent="Original footage from your upload. Update tracking to create its field replay."; $("count").textContent="Unavailable";
+    showContext(item,null);$("title").textContent="Source video";$("suggestion-status").textContent="Tracking needed"; $("description").textContent="Original footage from your upload. Update tracking to create its field replay."; $("count").textContent="Unavailable";
     $("teams").textContent=""; $("quality").textContent="Tracking needs reanalysis."; $("event").textContent="";
     $("evidence").textContent="Update tracking to rebuild this clip automatically.";
     notice("This clip needs updated tracking. Choose Update tracking to rebuild it automatically."); return;
@@ -88,10 +115,10 @@ async function loadPlay() {
   const range = bounds(play); state.time = Math.max(range.min,-1.5);
   $("seek").min = range.min; $("seek").max = range.max; $("seek").value = state.time;
   const film=state.mode==="film"||state.mode==="demos";
-  $("title").textContent=film?item.title:`${play.visitorTeam||play.possessionTeam} at ${play.homeTeam||play.defensiveTeam} · Q${play.quarter} ${play.gameClock||""}`;
+  showContext(item,play);$("title").textContent="Original play";
   $("origin").classList.toggle("estimate",false);
   $("description").textContent=film?"3D reconstruction from "+(state.mode==="film"?"your uploaded video":"demo footage")+". Positions may include estimates.":play.description||item.title;
-  $("evidence").textContent=film?(play.analysisReady?"Explore a model alternative for this same play.":unavailableReason(play)):"Checking model alternatives for this play…";
+  $("evidence").textContent=film?(play.analysisReady?"A suggested play is ready for this selection.":unavailableReason(play)):"Checking suggested play availability…";
   const groups=new Map();for(const p of play.players)groups.set(p.club||"unknown",(groups.get(p.club||"unknown")||0)+1);
   $("teams").textContent=[...groups].map(([club,count])=>`${club==="teamA"?"Blue team":club==="teamB"?"Yellow team":club==="unknown"?"Unassigned":club}: ${count}`).join(" · ");
   notice(""); draw();
@@ -106,10 +133,10 @@ async function loadPlay() {
       if (version !== state.request) return;
       const available = list.plays.some(p=>p.playId===item.id);
       state.reviewable=available;
-      $("evidence").textContent = available ? "Compare the recorded play with the model's suggested receiver." : "No model alternative is available for this play.";
+      $("evidence").textContent = available ? "Compare the recorded play with the model's suggested receiver." : "Suggested play is unavailable for this play.";
     }
   } catch(error) { if(version===state.request) $("evidence").textContent=error.message; }
-  if(version===state.request){$("review").disabled=false;$("review").textContent=state.reviewable?"Explore a what-if":"Why unavailable?";state.originalEvidence=$("evidence").textContent;}
+  if(version===state.request){$("review").disabled=!state.reviewable;$("review").textContent=state.reviewable?"Show suggested play":"Suggested play unavailable";$("suggestion-status").textContent=state.reviewable?"Ready for this play":"Unavailable for this play";state.originalEvidence=$("evidence").textContent;}
 }
 function showReceiver(review) {
   const chosen=review.chosen, alt=review.alternative, gap=review.epa_gap, wp=review.win_prob_gap;
@@ -130,7 +157,7 @@ function showVideoReview(review) {
 }
 async function compare() {
   const item=state.items.find(p=>p.id===$("plays").value); if(!item)return;
-  if(state.alternative){state.alternative=null;document.body.classList.remove("compare");$("review").textContent="Explore a what-if";$("evidence").textContent=state.originalEvidence;notice("");draw();return;}
+  if(state.alternative){state.alternative=null;document.body.classList.remove("compare");$("review").textContent="Show suggested play";$("evidence").textContent=state.originalEvidence;$("suggestion-status").textContent="Ready for this play";notice("");draw();return;}
   if(!state.reviewable){notice("What-if unavailable for "+item.title+". "+$("evidence").textContent);return;}
   const version=state.request; $("review").disabled=true; notice("Loading model comparison…");
   try {
@@ -142,9 +169,12 @@ async function compare() {
     } else result=await api(`/plays/${escapePath(item.id)}/${state.mode==="receiver"?"receiver-whatif/simulated":"suggested"}`);
     if(version!==state.request)return;
     if(!result?.frames?.length)throw new Error("The model returned no playable forecast.");
+    const originalRange=bounds(state.play),suggestedRange=bounds(result);
+    const commonStart=Math.max(originalRange.min,suggestedRange.min),commonEnd=Math.min(originalRange.max,suggestedRange.max);
+    if(commonStart<=commonEnd)state.time=Math.max(commonStart,Math.min(commonEnd,state.time));
     state.alternative=result; document.body.classList.add("compare");
-    $("alternative-title").textContent=state.mode==="receiver" ? "Alternative ball path" : "Suggested receiver";
-    $("review").textContent="Back to original view";
+    $("alternative-title").textContent="Suggested play";
+    $("review").textContent="Hide suggested play";$("suggestion-status").textContent="Showing model estimate";
     notice(state.mode==="receiver" ? "Model alternative: only the ball is simulated. Players retain their recorded paths; a different throw could change their reactions." : "The right-hand replay is a model estimate. Both views share the same time relative to the snap.");
     draw();
   } finally { if(version===state.request) $("review").disabled=false; }
@@ -272,10 +302,14 @@ async function bootstrap() {
 function run(action){Promise.resolve().then(action).catch(error=>notice(error.message));}
 $("library").onchange=()=>run(()=>loadLibrary($("library").value));
 $("my-videos").onclick=()=>run(()=>loadLibrary("film"));
-$("samples").onclick=()=>run(()=>loadLibrary($("sample-kind").value||"demos"));
+$("samples").onclick=()=>run(()=>loadLibrary("recorded"));
+$("example-videos").onclick=()=>run(()=>loadLibrary("demos"));
+$("games").onchange=()=>run(()=>loadLibrary("recorded",null,$("games").value));
+$("data-filter").onchange=()=>run(()=>loadLibrary("recorded"));
+$("videos").onchange=()=>run(async()=>{state.selectedVideo=$("videos").value;renderChoices();await loadPlay();});
 $("sample-kind").onchange=()=>run(()=>loadLibrary($("sample-kind").value));
 $("empty-upload").onclick=()=>$("file").click();
-$("empty-samples").onclick=()=>run(()=>loadLibrary("demos"));
+$("empty-samples").onclick=()=>run(()=>loadLibrary("recorded"));
 $("plays").onchange=()=>run(loadPlay);
 $("play").onclick=()=>{if(state.play){state.playing=!state.playing;draw();}};
 $("restart").onclick=()=>{if(state.play){state.time=Math.max(bounds(state.play).min,-1.5);draw();}};

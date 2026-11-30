@@ -54,7 +54,11 @@ namespace Hindsight.Data
             foreach (Clip c in clips?.clips ?? Array.Empty<Clip>())
                 if (c.hasTrack)
                 {
-                    entries.Add(Entry(c.clip, !string.IsNullOrEmpty(c.displayTitle) ? c.displayTitle : string.IsNullOrEmpty(c.title) ? c.clip : c.title));
+                    var entry=Entry(c.clip, !string.IsNullOrEmpty(c.displayTitle) ? c.displayTitle : string.IsNullOrEmpty(c.title) ? c.clip : c.title);
+                    entry.sourceName=string.IsNullOrEmpty(c.sourceFilename)?UploadName(string.IsNullOrEmpty(c.sourceVideoId)?c.clip:c.sourceVideoId):c.sourceFilename;
+                    entry.sourceId=string.IsNullOrEmpty(c.sourceVideoId)?c.clip:c.sourceVideoId;
+                    entry.clipLabel=string.IsNullOrEmpty(c.title)?"Clip "+(entries.Count+1):c.title.Replace("Uploaded play", "Clip");
+                    entries.Add(entry);
                     if (c.analysisReady) reviewable.Add(c.clip);
                 }
 
@@ -63,7 +67,7 @@ namespace Hindsight.Data
                 if (!entries.Exists(e => e.id == x.name)) // a clip that was run beats its checked copy
                 {
                     string id = ExamplePrefix + x.name;
-                    entries.Add(Entry(id, DemoTitle(x.name)));
+                    var entry=Entry(id, DemoTitle(x.name));entry.sourceName=DemoTitle(x.name);entry.sourceId=x.name;entry.clipLabel="Example clip";entries.Add(entry);
                     if (x.analysisReady) reviewable.Add(id);
                 }
 
@@ -80,6 +84,12 @@ namespace Hindsight.Data
             "oregon_wsu_auto" => "Oregon tracking demo",
             _ => name.Replace('_', ' '),
         };
+
+        public static string UploadName(string clip)
+        {
+            var match=System.Text.RegularExpressions.Regex.Match(clip??"",@"^(?:upload_)?([a-f0-9]{6})[a-f0-9]*(?:_|$)");
+            return match.Success?"Uploaded video "+match.Groups[1].Value.ToUpperInvariant():"Uploaded video · "+clip;
+        }
 
         PlayIndexEntry Entry(string id, string title)
         {
@@ -216,7 +226,7 @@ namespace Hindsight.Data
         // ---------- Response shapes (field names match the JSON) ----------
 
         [Serializable] class ClipList { public Clip[] clips; }
-        [Serializable] class Clip { public string clip; public string title; public string displayTitle; public bool registered; public bool hasTrack; public bool analysisReady; }
+        [Serializable] class Clip { public string clip; public string title; public string displayTitle; public string sourceFilename; public string sourceVideoId; public bool registered; public bool hasTrack; public bool analysisReady; }
         [Serializable] class ExampleList { public Example[] examples; }
         [Serializable] class Example { public string name; public bool analysisReady; }
         [Serializable] class TextError { public string detail; }

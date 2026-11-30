@@ -33,14 +33,22 @@ namespace Hindsight.Data
         public SourceKind CurrentKind => source;
         public string CurrentSourceLabel => source switch
         {
-            SourceKind.Video => "Your video",
-            SourceKind.VideoExamples => "Demo video",
-            SourceKind.ReceiverWhatIf => "What-if demo",
-            SourceKind.StreamingAssets => "Offline sample data",
-            _ => "Sample game data",
+            SourceKind.Video => "Video uploads",
+            SourceKind.VideoExamples => "Example clip",
+            SourceKind.ReceiverWhatIf => "Data",
+            SourceKind.StreamingAssets => "Data · offline",
+            _ => "Data",
         };
         public string CurrentTitle => CurrentIndex >= 0 && CurrentIndex < Plays.Count
             ? Plays[CurrentIndex].description : CurrentPlay?.realPlayDescription ?? CurrentRecordedId ?? "Choose a video";
+        public PlayIndexEntry CurrentEntry => CurrentIndex>=0&&CurrentIndex<Plays.Count?Plays[CurrentIndex]:null;
+        public PlayData CurrentOriginalPlay => currentRecordedId!=null&&cache.TryGetValue(currentRecordedId,out var original)?original:CurrentPlay;
+        public string CurrentCollection => source==SourceKind.Video||source==SourceKind.VideoExamples
+            ? CurrentEntry?.sourceName??CurrentTitle
+            : !string.IsNullOrEmpty(index?.visitorTeam)&&!string.IsNullOrEmpty(index?.homeTeam)?index.visitorTeam+" at "+index.homeTeam
+            : !string.IsNullOrEmpty(CurrentOriginalPlay?.visitorTeam)&&!string.IsNullOrEmpty(CurrentOriginalPlay?.homeTeam)?CurrentOriginalPlay.visitorTeam+" at "+CurrentOriginalPlay.homeTeam:"Game "+index?.gameId;
+        public string CurrentSelection => source==SourceKind.Video||source==SourceKind.VideoExamples
+            ? CurrentEntry?.clipLabel??CurrentTitle : "Play "+(CurrentEntry?.playId??CurrentPlay?.playId??0);
         public string ApiBaseUrl => apiBaseUrl.TrimEnd('/');
         /// <summary>The source to go back to from Video (Backend unless the scene starts offline).</summary>
         SourceKind gameSource;
@@ -137,7 +145,7 @@ namespace Hindsight.Data
                 }
                 if (generation != sourceVersion || request != requestVersion) return false;
                 int selected = emptyUploads ? -1 : selectedClip == null ? 0 : Array.FindIndex(loaded.plays, entry => entry.id == selectedClip);
-                if (selected < 0 && !emptyUploads) throw new Exception($"Uploaded clip {selectedClip} is absent from My videos.");
+                if (selected < 0 && !emptyUploads) throw new Exception($"Uploaded clip {selectedClip} is absent from Video uploads.");
                 string selectedId = emptyUploads ? null : loaded.plays[selected].id;
                 PlayData initialPlay = emptyUploads ? null : await candidate.LoadPlayAsync(selectedId);
                 if (generation != sourceVersion || request != requestVersion) return false;

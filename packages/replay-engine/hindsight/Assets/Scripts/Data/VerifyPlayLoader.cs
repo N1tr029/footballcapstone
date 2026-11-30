@@ -23,12 +23,12 @@ namespace Hindsight.EditorTools
         public int AlternativeRequests;
         public readonly Dictionary<string, AwaitableCompletionSource<PlayData>> PendingPlays = new();
         public PlayIndex Index => new() { schemaVersion = 1, plays = EmptyIndex ? Array.Empty<PlayIndexEntry>() : new[] {
-            new PlayIndexEntry { id = "same" }, new PlayIndexEntry { id = "second" }, new PlayIndexEntry { id = "third" } } };
+            new PlayIndexEntry { id = "same",sourceName="Practice.mp4",sourceId="video",clipLabel="Clip 1" }, new PlayIndexEntry { id = "second" }, new PlayIndexEntry { id = "third" } } };
         public SuggestedList Suggestions => new() { plays = new[] {
             new SuggestedEntry { playId = ReviewableId, reason = Name },
             new SuggestedEntry { playId = "outside", reason = Name } } };
         public PlayData Play(string id, bool alternative = false) => new() {
-            schemaVersion = 1, description = Name + ":" + id + (alternative ? ":alternative" : ""),
+            schemaVersion = 1, homeTeam=alternative?null:"LA",visitorTeam=alternative?null:"BUF", description = Name + ":" + id + (alternative ? ":alternative" : ""),
             frameRate = 10, players = Array.Empty<PlayerInfo>(), frames = new[] { new FrameData { frameId = 1, players = Array.Empty<PlayerState>() } } };
         public Awaitable<PlayIndex> LoadIndexAsync() => PendingIndex?.Awaitable ?? Done(Index);
         public Awaitable<SuggestedList> LoadSuggestedListAsync() => PendingList?.Awaitable ?? Done(Suggestions);

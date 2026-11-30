@@ -6,17 +6,16 @@ The built previews are `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` and
 `runs/demo/Hindsight-Windows-x64-preview.zip`. Extract the complete archive before opening.
 The Mac application is `runs/demo/Hindsight Desktop.app` (Apple Silicon). Open it
 normally: its bundled backend starts on localhost without a repository terminal.
-The app starts in **My videos**, containing only your uploads. **Samples** opens demo
-videos, sample game data or what-if demos; it never substitutes for an empty upload library.
-The persistent replay badge identifies **Your video**, **Demo video** or **Sample game data**,
-along with **Original replay** or **What-if estimate**. **Setup & help** is a separate screen.
-**Upload video**
-starts automatic play selection, tracking and backward recovery. **Original footage**
-opens a synchronized preview; unsupported source codecs have an Open in browser action.
-**Explore a what-if** reviews the selected clip, including saved examples and live uploads.
-**Back to original** returns to that same recording. An unsupported
-clip stays selected and explains why a review is unavailable. Precomputed recorded-game
-alternatives are a separate **Samples → What-if demos** choice.
+The app has two sections: **Data** for dataset games/plays and **Video uploads** for
+uploaded files and their clips. It starts in Video uploads. The current-selection card
+always shows the game or video and its play/clip; opening a model alternative retains
+that identity. **Settings & help** contains model setup and an explicit example-video action.
+
+The native **Camera view** panel offers **Overhead**, **Sideline**, **Player POV** and
+**Follow player** directly. The player picker appears in the latter two views.
+**Show suggested play** reviews the selected play; **Back to original play** returns to it.
+Unavailable suggestions show the missing evidence beside a disabled action. **Watch original
+video** opens synchronized footage for video clips.
 
 Ball tracking checks the complete clip before publishing positions. Later evidence
 can reject an earlier detection or carrier guess, choose another available candidate,
@@ -26,7 +25,7 @@ when opened through replay JSON or Big Data Bowl exports. The audit is available
 `provenance.ball.consistency` and the tracking metadata's `ballConsistency` field.
 
 The backend contains Python, FFmpeg, detector/recovery weights and the fitted play model.
-The larger Qwen weights are reused when available or downloaded through **Setup & help**.
+The larger Qwen weights are reused when available or downloaded through **Settings & help**.
 Uploads, jobs, caches and model downloads live in the application's per-user data directory.
 Installed desktop requests are limited to localhost and the application's own browser origin.
 
@@ -53,26 +52,22 @@ Double-click **Run Hindsight.command** in the repository root. It starts the API
 Mac app if it has been built. Without a Mac build, it opens the Unity project too.
 The browser review desk works without a Unity account.
 
-The browser uses the same two main choices as the desktop:
+The browser uses the same **Data** and **Video uploads** navigation. Game/Play selectors
+identify dataset recordings; Video/Clip selectors group clips by their uploaded file.
+New uploads retain filenames; older uploads retain a source identifier. Hollow player
+circles mark estimates, filled circles mark observations, and the football is brown.
 
-- **My videos:** your uploads only. New uploads retain their source filename in the library.
-  Older uploads without saved filename metadata keep their existing title.
-  Hollow circles identify estimated
-  positions; filled circles identify observations. The football is brown. A constant roster
-  does not mean all players were observed or that every identity is correct.
-- **Samples:** separate categories for demo videos, sample game data (the exported BUF–LA
-  game), and what-if demos. The latter contains seven recorded plays paired with alternative ball paths. Compare
-  opens synchronized original/model views and displays completion and expected-points
-  estimates. Legacy win-probability estimates are withheld until independently regenerated.
-  The alternate ball path uses recorded player trajectories;
-  it does not simulate how everyone would react to another throw.
+**Show suggested play** opens labeled original/model views for the same play. Completion
+and expected-points estimates are distinct from actual results. Model alternatives do
+not establish a catch outcome or predict everyone's reaction to another throw.
+The browser is explicitly labeled a **2D replay viewer**. Use the native app for 3D and POV.
 
 **Upload video** sends footage to `POST /video/uploads` with `autoAnalyze=true`.
 The page polls `/video/jobs/{id}` and opens the first usable replay when it is ready.
 Jobs and results survive API restarts. The native app remembers an accepted ticket
 when closed; the browser resumes a saved `?job=` URL. Retry/resume and cancellation
 controls are available; running cancellation waits for an analysis checkpoint.
-An upload may produce several plays. Other processed plays are in **My videos**.
+An upload may produce several plays. Other processed plays are in **Video uploads**.
 If the camera or ball evidence is insufficient, the replay explains why model review is
 unavailable. Failed field calibration leaves the original footage available in the
 browser without inventing field coordinates. Valid video replays synchronize their
@@ -102,9 +97,9 @@ It writes `runs/demo/unity-build.log`. Build output and generated native binarie
 ignored by git. Set `UNITY_EDITOR` or `HINDSIGHT_BUILD_PATH` to override their paths.
 
 In the editor, **Hindsight → Prepare Demo** generates the scene. Press Play with the
-API running. The app bar offers **My videos**, **Samples**, **Upload video** and
-**Setup & help**. The control bar contains replay transport, speed and camera views;
-the sidebar contains the same-clip what-if action. **S** toggles
+API running. The app bar offers **Video uploads**, **Samples**, **Upload video** and
+**Settings & help**. The control bar contains replay transport, speed and camera views;
+the sidebar contains direct camera buttons and the same-play Suggested action. **S** toggles
 the selected play's comparison; it never selects the examples library. In video replays,
 `~` after a player label marks an estimated position. The observed count excludes those
 estimates while keeping the roster visible. Desktop upload picking supports macOS and Windows.

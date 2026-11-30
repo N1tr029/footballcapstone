@@ -26,7 +26,7 @@ def main():
             assert request('/desktop/status')['backendReady']
             with urllib.request.urlopen(base+'/demo') as response:
                 page=response.read()
-                assert all(label in page for label in (b'HINDSIGHT',b'My videos',b'Samples'))
+                assert all(label in page for label in (b'HINDSIGHT',b'Video uploads',b'Data'))
             with urllib.request.urlopen(base+'/demo/app.js') as response:assert b'kitColor' in response.read()
             assert request('/video/clips')['clips']==[], 'A fresh upload library must not contain demos'
             assert request('/video/examples')['examples'], 'Demo videos must remain available separately'
@@ -42,7 +42,7 @@ def main():
             create=urllib.request.Request(base+'/video/clips',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
             with urllib.request.urlopen(create) as response:assert response.status==200
             clip=request('/video/clips')['clips'][0]
-            assert clip['clip']=='preview' and clip['sourceFilename']=='sample.mp4'
+            assert clip['clip']=='preview' and clip['sourceFilename']=='sample.mp4' and clip['sourceVideoId']==vid
             assert 'sample.mp4' in clip['displayTitle']
             with urllib.request.urlopen(base+'/video/clips/preview/source-preview.mp4') as response:
                 preview=folder/'preview.mp4';preview.write_bytes(response.read())

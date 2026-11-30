@@ -158,10 +158,7 @@ namespace Hindsight.UI
             BuildScrubber();
 
             AddDivider();
-            AddView("Overhead", 110f, CameraRig.View.TopDown);
-            AddView("3D sideline", 130f, CameraRig.View.Broadcast);
-            AddTextButton("More views", 120f, () => cameras.Next(1), hint: () => "Cycle all camera views (C)");
-            AddTextButton("?", 34f, showShortcuts, hint: () => "Keyboard shortcuts (?)");
+            AddTextButton("Shortcuts", 90f, showShortcuts, hint: () => "Keyboard shortcuts (?)");
         }
 
         void AddView(string label, float width, CameraRig.View view)

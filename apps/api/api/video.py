@@ -515,6 +515,7 @@ def clips() -> dict:
         title = spec.title or name
         display_title = f"{filename} · {title.replace('Uploaded play', 'Play')}" if filename and spec.title else filename or title
         out.append({"clip": name, "title": spec.title, "displayTitle": display_title, "sourceFilename": filename,
+                    "sourceVideoId": source.stem if source.parent.resolve() == UPLOADS.resolve() else "",
                     "registered": spec.register.mode == "pinned",
                     "window": [spec.start, spec.stop],
                     "hasTrack": status["available"], "hasRawTrack": path.is_file(),

@@ -301,8 +301,8 @@ namespace Hindsight.UI
             node.Label.color = e.touchdown ? new Color32(0x1A, 0x1A, 0x1A, 0xFF) : Color.white;
             if (IsFilm(e))
             {
-                node.Label.text = e.description;
-                node.HoverText = $"Film: {e.description}";
+                node.Label.text = ReviewUi.Safe(e.clipLabel??e.description);
+                node.HoverText = $"{e.sourceName} · {e.clipLabel}";
                 Hook(node);
                 return node;
             }

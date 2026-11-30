@@ -1,6 +1,6 @@
 # Desktop review and tracking fixes — November 29
 
-The application now includes separate My videos and Samples libraries, a Setup & help screen,
+The application now includes separate Data and Video uploads sections, a Settings & help screen,
 local model setup, upload progress and recovery, an observed-versus-retained roster inspector, same-clip what-ifs,
 original-footage preview, and a generic CC0 stadium. This remains a video-review application.
 
@@ -23,9 +23,9 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
 
 ## Validation
 
-The November 30 [UI audit and source-clarity changes](ui-audit-2026-11-30.md) add explicit
-upload/demo/sample-data labels, an uploads-first startup and simpler controls. The UI/API
-regression suite passed **89 tests**; final native Mac and browser navigation checks passed.
+The November 30 [UI audit and source-clarity changes](ui-audit-2026-11-30.md) add persistent game/video and play/clip context, parent-video grouping, direct POV/follow controls
+and a dedicated Suggested play action. The UI/API
+regression suite passed **91 tests**; final native Mac and browser navigation checks passed.
 That UI change has not received a new CodeRabbit review; its external submission is awaiting permission.
 
 - Latest tracking/model/API regression suite: **645 passed in 81.40 seconds**.

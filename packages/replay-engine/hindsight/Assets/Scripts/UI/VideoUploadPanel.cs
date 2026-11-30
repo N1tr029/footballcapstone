@@ -242,7 +242,7 @@ namespace Hindsight.UI
                     await loader.OpenUploadedClipAsync(playable.clip);
                     SaveTicket("");
                     SetStatus(playable.analysisReady
-                        ? "Replay ready. Explore a what-if from the replay."
+                        ? "Replay ready. Show suggested play from the replay."
                         : "Replay ready. The clip lacks enough evidence for a model review; the replay lists the reasons.");
                     panel.SetActive(false);
                     return;

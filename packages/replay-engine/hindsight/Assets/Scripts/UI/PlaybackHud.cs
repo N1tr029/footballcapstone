@@ -51,34 +51,16 @@ namespace Hindsight.UI
 
         void OnPlayChanged(PlayTimeline timeline)
         {
-            loadError = null;
-            if (timeline == null) { header.text="Choose a video from My videos, or explore Samples."; ShowSimulated(false); return; }
-            PlayData p = timeline.Play;
-            ShowSimulated(true);
-            simulatedBadge.text = loader.CurrentSourceLabel.ToUpperInvariant()+" · "+(p.simulated||p.suggested?"WHAT-IF ESTIMATE":"ORIGINAL REPLAY");
-            simulatedBadge.color=p.simulated||p.suggested?new Color32(255,205,106,255):ReviewUi.Mint;
-            if (p.suggested)
-            {
-                header.text = SuggestedHeader(timeline);
-                return;
-            }
-            if (p.IsFilm)
-            {
-                header.text = FilmHeader(p);
-                return;
-            }
-            string matchup = p.possessionTeam == p.homeTeam
-                ? $"{p.visitorTeam} @ <b>{p.homeTeam}</b>"
-                : $"<b>{p.visitorTeam}</b> @ {p.homeTeam}";
-            header.text =
-                $"{matchup}   Q{p.quarter} {p.gameClock}   {Ordinal(p.down)} & {p.yardsToGo}   " +
-                $"<size=80%>drive {p.driveNumber}, play {loader.CurrentIndex + 1}/{loader.Plays.Count}</size>\n" +
-                $"<size=80%>{(p.receiverWhatIf?.HasEstimate == true ? p.receiverWhatIf.Summary : p.description)}</size>";
-
-            // A simulated play must never draw like a measured one. The description
-            // says so too, but a description is read once and a badge is on every
-            // frame — which is the standard docs/roles.md sets: "The simulation is
-            // never presented as fact. Every simulated frame is labelled."
+            loadError=null;
+            if(timeline==null){header.text="<b>Video uploads</b>\n<size=70%>Choose a video and a clip to begin.</size>";ShowSimulated(false);return;}
+            var p=timeline.Play;ShowSimulated(true);
+            bool suggested=p.simulated||p.suggested;
+            simulatedBadge.text=suggested?"SUGGESTED PLAY\n<size=70%>MODEL ESTIMATE</size>":"ORIGINAL PLAY";
+            simulatedBadge.color=suggested?new Color32(255,205,106,255):ReviewUi.Mint;
+            var original=loader.CurrentOriginalPlay??p;
+            float duration=Mathf.Max(0,(original.frames?.Length??1)-1)/(float)Mathf.Max(1,original.frameRate);
+            string detail=p.IsFilm?$"{loader.CurrentSelection} · {duration:0.0}s · Reconstructed from video":$"{loader.CurrentSelection} · Q{original.quarter} {original.gameClock} · {Ordinal(original.down)} & {original.yardsToGo}";
+            header.text=$"<size=60%><color=#A9BBC3>{ReviewUi.Safe(loader.CurrentSourceLabel.ToUpperInvariant())} / {ReviewUi.Safe(detail)}</color></size>\n<b>{ReviewUi.Safe(loader.CurrentCollection)}</b>";
         }
 
         void ShowSimulated(bool on)
@@ -87,38 +69,12 @@ namespace Hindsight.UI
             simulatedBadge.transform.parent.gameObject.SetActive(on);
         }
 
-        // A clip from game film: no quarter, clock or down, and the positions are estimates.
-        string FilmHeader(PlayData p)
-        {
-            string label=loader.CurrentKind==PlayLoader.SourceKind.Video?"Reconstructed from your uploaded video":"Reconstructed from demo footage";
-            return $"<b>{ReviewUi.Safe(loader.CurrentTitle)}</b>\n<size=80%>{label} · Positions may include estimates.</size>";
-        }
-
-
-        // The suggested play's source has no teams, quarter, clock or drive, so the header shows
-        // the model's verdict instead: who it would have thrown to, and why.
-        string SuggestedHeader(PlayTimeline t)
-        {
-            PlayData p = t.Play;
-            var rec=p.recommendation;
-            string target=rec!=null&&rec.targetNflId!=0?" · Suggested receiver: "+PlayerName(t,rec.targetNflId):"";
-            return $"<b>{ReviewUi.Safe(loader.CurrentTitle)} · What-if</b>\n<size=80%>Model estimate{ReviewUi.Safe(target)}. Player reactions to a different throw are not predicted.</size>";
-        }
-
-        static string PlayerName(PlayTimeline t, long nflId)
-        {
-            PlayerInfo info = System.Array.Find(t.Players, p => p.nflId == nflId);
-            if (info == null) return $"#{nflId}";
-            return string.IsNullOrEmpty(info.name) ? $"{info.position} {nflId}" : info.name;
-        }
-
-
         void Update()
         {
             if (status == null) return;
             if (loadError != null)
             {
-                status.text = "<color=#FF6B6B>Could not open this replay. Choose it again from My videos or Samples.</color>";
+                status.text = "<color=#FF6B6B>Could not open this replay. Choose it again from Data or Video uploads.</color>";
                 return;
             }
             PlayTimeline t = playback.Timeline;
@@ -152,17 +108,6 @@ namespace Hindsight.UI
             scaler.matchWidthOrHeight = 0.5f;
 
             header = CreateText(canvas.transform, "Header", top: true);
-            // Leave the top-right corner for the follow picker.
-            var headerRect = (RectTransform)header.transform;
-            headerRect.anchoredPosition=new Vector2(0,-86);
-            headerRect.offsetMax = new Vector2(-730, headerRect.offsetMax.y);
-
-            var pickerRect = new GameObject("FollowPicker", typeof(RectTransform)).GetComponent<RectTransform>();
-            pickerRect.SetParent(canvas.transform, false);
-            pickerRect.anchorMin = pickerRect.anchorMax = pickerRect.pivot = Vector2.one;
-            pickerRect.anchoredPosition = new Vector2(-390, -88);
-            pickerRect.sizeDelta = new Vector2(followPickerWidth, 36f);
-            pickerRect.gameObject.AddComponent<FollowPicker>().Init(playback, cameras, fontSize);
             var controlsRect = new GameObject("ControlBar", typeof(RectTransform)).GetComponent<RectTransform>();
             controlsRect.SetParent(canvas.transform, false);
             controlsRect.anchorMin = Vector2.zero;
@@ -206,7 +151,12 @@ namespace Hindsight.UI
             var workspaceGo=new GameObject("Review workspace",typeof(RectTransform));workspaceGo.transform.SetParent(canvas.transform,false);
             var workspaceRect=(RectTransform)workspaceGo.transform;workspaceRect.anchorMin=Vector2.zero;workspaceRect.anchorMax=Vector2.one;workspaceRect.offsetMin=workspaceRect.offsetMax=Vector2.zero;
             workspace=workspaceGo.AddComponent<ReviewWorkspace>();workspace.Init(loader,playback,cameras,uploader);
-            simulatedBadge.transform.parent.SetParent(workspace.AppBar,false);
+            var headerRect=header.rectTransform;headerRect.SetParent(workspace.ContextBar,false);
+            headerRect.anchorMin=headerRect.anchorMax=headerRect.pivot=new Vector2(0,1);
+            headerRect.anchoredPosition=new Vector2(22,-14);headerRect.sizeDelta=new Vector2(1100,80);header.fontSize=28;
+            var badgeRect=(RectTransform)simulatedBadge.transform.parent;badgeRect.SetParent(workspace.ContextBar,false);
+            badgeRect.anchorMin=badgeRect.anchorMax=badgeRect.pivot=Vector2.one;
+            badgeRect.anchoredPosition=new Vector2(-20,-22);badgeRect.sizeDelta=new Vector2(280,58);
 
             // Clicks need an EventSystem; the Input System module picks up its default UI actions.
             if (EventSystem.current == null && FindAnyObjectByType<EventSystem>() == null)

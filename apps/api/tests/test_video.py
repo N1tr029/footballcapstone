@@ -56,7 +56,7 @@ def _finished(client, job_id):
         response = client.get(f"/video/jobs/{job_id}")
         assert response.status_code == 200
         state = response.json()
-        if state["state"] != "running":
+        if state["state"] not in ("queued", "running"):
             return state
         time.sleep(.01)
     pytest.fail("analysis job did not finish")
@@ -404,6 +404,11 @@ def test_identity_update_requires_rerun_before_serving_stale_results(client):
     assert response.status_code == 200 and response.json()["rerunRequired"]
     response = client.get("/video/clips/checked/tracking")
     assert response.status_code == 409 and "rerun" in response.json()["detail"]
+    before = (video.SPEC_DIR / "checked.json").read_bytes()
+    review = {"throwFrame":1769,"catchFrame":1780,"passerId":"p02","receiverId":"p07","centerId":"p18"}
+    response = client.post("/video/clips/checked/pass-review", json=review)
+    assert response.status_code == 409
+    assert (video.SPEC_DIR / "checked.json").read_bytes() == before
 
 
 def test_upload_defaults_to_a_pollable_automatic_job(client,source_video,monkeypatch):
@@ -446,6 +451,37 @@ def test_no_field_shot_is_a_visible_automatic_failure(client,source_video,monkey
     monkeypatch.setattr(shots,"segment",lambda path:[])
     job=_finished(client,client.post(f"/video/{uploaded['videoId']}/analyze").json()["jobId"])
     assert job["state"]=="failed" and "no playable field shot" in job["error"]
+
+
+def test_unreliable_registration_is_source_only_and_cannot_be_exported_as_yards(client, source_video):
+    _clip(client, source_video)
+    path = video.RUNS / "play" / "track.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"meta": {"registration": {"trustworthy": False}}, "frames": []}))
+    row = client.get("/video/clips").json()["clips"][0]
+    assert row["hasRawTrack"] and not row["hasTrack"] and row["problems"]
+    assert client.get(row["sourceUrl"]).content == source_video.read_bytes()
+    for route in ("tracking", "tracking.csv", "review"):
+        response = client.post(f"/video/clips/play/{route}") if route == "review" else client.get(f"/video/clips/play/{route}")
+        assert response.status_code == 422
+        assert "calibration" in json.dumps(response.json()).lower()
+
+
+def test_failed_job_can_be_retried_through_the_api_without_losing_its_ticket(client, source_video, monkeypatch):
+    calls = []
+    def analyze(vid):
+        calls.append(vid)
+        if len(calls) == 1:
+            raise RuntimeError("temporary inference failure")
+        return {"videoId": vid, "plays": []}
+    monkeypatch.setattr(video, "_analyze_video", analyze)
+    ticket = client.post("/video/uploads", files={"file": ("play.mp4", source_video.read_bytes())}).json()
+    jid = ticket["analysisJobId"]
+    assert _finished(client, jid)["state"] == "failed"
+    retry = client.post(f"/video/jobs/{jid}/retry")
+    assert retry.status_code == 200 and retry.json()["id"] == jid
+    assert _finished(client, jid)["state"] == "done"
+    assert jid in [job["id"] for job in client.get("/video/jobs").json()["jobs"]]
 
 
 def test_automatic_example_is_replay_ready_with_explicit_unknown_jerseys(client):

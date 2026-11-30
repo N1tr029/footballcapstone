@@ -16,6 +16,10 @@ namespace Hindsight.UI
         GameObject panel;
         TextMeshProUGUI message;
         Button choose;
+        Button resume;
+        Button cancel;
+        string pendingTicket;
+        string TicketKey => "Hindsight.UploadJob." + loader.ApiBaseUrl;
         public bool IsBusy { get; private set; }
         public string Status { get; private set; }
         bool destroyed;
@@ -30,6 +34,9 @@ namespace Hindsight.UI
             loader = playLoader;
             Build();
             panel.SetActive(false);
+            pendingTicket = PlayerPrefs.GetString(TicketKey, "");
+            resume.gameObject.SetActive(!string.IsNullOrEmpty(pendingTicket));
+            if (!string.IsNullOrEmpty(pendingTicket)) ResumePending(false);
         }
 
         public void Toggle()
@@ -63,25 +70,17 @@ namespace Hindsight.UI
             if (IsBusy) return;
             IsBusy = true;
             choose.interactable = false;
+            cancel.gameObject.SetActive(false);
             try
             {
-                SetStatus("Reading selected video…");
-                byte[] bytes;
-                using (var read = UnityWebRequest.Get(new Uri(path).AbsoluteUri))
-                {
-                    await read.SendWebRequest();
-                    Check(read);
-                    bytes = read.downloadHandler.data;
-                }
-                var form = new List<IMultipartFormSection>
-                {
-                    new MultipartFormFileSection("file", bytes, System.IO.Path.GetFileName(path), "application/octet-stream"),
-                    new MultipartFormDataSection("autoAnalyze", "true"),
-                };
-                SetStatus("Uploading video…");
+                SetStatus("Preparing upload…");
                 string ticket;
-                using (var request = UnityWebRequest.Post(loader.ApiBaseUrl + "/video/uploads", form))
+                using (var body = await MultipartVideoUpload.CreateAsync(path, Application.temporaryCachePath, destroyCancellationToken))
+                using (var request = new UnityWebRequest(loader.ApiBaseUrl + "/video/uploads", "POST"))
                 {
+                    request.uploadHandler = new UploadHandlerFile(body.Path);
+                    request.downloadHandler = new DownloadHandlerBuffer();
+                    request.SetRequestHeader("Content-Type", body.ContentType);
                     var operation = request.SendWebRequest();
                     while (!operation.isDone && !destroyed)
                     {
@@ -91,8 +90,9 @@ namespace Hindsight.UI
                     Check(request);
                     ticket = JsonUtility.FromJson<UploadResponse>(request.downloadHandler.text)?.analysisJobId;
                 }
-                bytes = null;
                 if (string.IsNullOrEmpty(ticket)) throw new Exception("The API returned no automatic-analysis job.");
+                SaveTicket(ticket);
+                cancel.gameObject.SetActive(true);
                 SetStatus("Finding plays and starting automatic tracking… You can hide this window while it runs.");
                 await Poll(ticket);
             }
@@ -101,34 +101,96 @@ namespace Hindsight.UI
             finally
             {
                 IsBusy = false;
-                if (!destroyed) choose.interactable = true;
+                if (!destroyed) { choose.interactable = true; cancel.gameObject.SetActive(false);
+                    resume.gameObject.SetActive(!string.IsNullOrEmpty(pendingTicket)); }
             }
+        }
+
+        void SaveTicket(string ticket)
+        {
+            pendingTicket = ticket;
+            if (string.IsNullOrEmpty(ticket)) PlayerPrefs.DeleteKey(TicketKey);
+            else PlayerPrefs.SetString(TicketKey, ticket);
+            PlayerPrefs.Save();
+        }
+
+        async void ResumePending(bool retry)
+        {
+            if (IsBusy || string.IsNullOrEmpty(pendingTicket)) return;
+            IsBusy = true; choose.interactable = false;
+            cancel.gameObject.SetActive(true); resume.gameObject.SetActive(false);
+            try
+            {
+                // Let the normal startup initialization begin before resuming a
+                // saved upload; loader ownership protects their ordering.
+                await Awaitable.NextFrameAsync(destroyCancellationToken);
+                if (retry)
+                {
+                    using var request = UnityWebRequest.PostWwwForm(loader.ApiBaseUrl + "/video/jobs/" + pendingTicket + "/retry", "");
+                    await request.SendWebRequest(); Check(request);
+                    SaveTicket(JsonUtility.FromJson<Job>(request.downloadHandler.text).id);
+                }
+                await Poll(pendingTicket);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { if (!destroyed) SetStatus("Could not finish: " + error.Message); }
+            finally
+            {
+                IsBusy = false;
+                if (!destroyed) { choose.interactable = true; cancel.gameObject.SetActive(false);
+                    resume.gameObject.SetActive(!string.IsNullOrEmpty(pendingTicket)); }
+            }
+        }
+
+        async void CancelAnalysis()
+        {
+            if (!IsBusy || string.IsNullOrEmpty(pendingTicket)) return;
+            try
+            {
+                using var request = UnityWebRequest.PostWwwForm(loader.ApiBaseUrl + "/video/jobs/" + pendingTicket + "/cancel", "");
+                await request.SendWebRequest(); Check(request);
+                SetStatus("Stopping at the next analysis checkpoint…");
+            }
+            catch (Exception error) { if (!destroyed) SetStatus("Could not cancel: " + error.Message); }
         }
 
         async Awaitable Poll(string ticket)
         {
+            int reconnects = 0;
             while (!destroyed)
             {
                 Job job;
+                bool reconnect = false;
                 using (var request = UnityWebRequest.Get(loader.ApiBaseUrl + "/video/jobs/" + UnityWebRequest.EscapeURL(ticket)))
                 {
                     await request.SendWebRequest();
-                    Check(request);
-                    job = JsonUtility.FromJson<Job>(request.downloadHandler.text);
+                    reconnect = request.result == UnityWebRequest.Result.ConnectionError;
+                    if (!reconnect) Check(request);
+                    job = reconnect ? null : JsonUtility.FromJson<Job>(request.downloadHandler.text);
                 }
+                if (reconnect)
+                {
+                    if (++reconnects > 15) throw new Exception("The backend is unavailable. Your ticket is saved; use Resume analysis when it returns.");
+                    SetStatus("Reconnecting to analysis… Your job is saved.");
+                    await Awaitable.WaitForSecondsAsync(2f, destroyCancellationToken); continue;
+                }
+                reconnects = 0;
                 if (job == null) throw new Exception("The API returned an empty job.");
                 if (job.state == "failed") throw new Exception(job.error ?? "Automatic analysis failed.");
+                if (job.state == "cancelled") { SaveTicket(""); throw new Exception("Analysis cancelled."); }
                 if (job.state == "done")
                 {
                     ResultPlay playable = Array.Find(job.result?.plays ?? Array.Empty<ResultPlay>(), p => p.hasTrack);
                     if (playable == null)
                     {
+                        SaveTicket("");
                         var reasons = new List<string>();
                         foreach (var play in job.result?.plays ?? Array.Empty<ResultPlay>())
                             reasons.AddRange(play.problems ?? Array.Empty<string>());
                         throw new Exception(reasons.Count > 0 ? string.Join("; ", reasons) : "No field shot could be tracked from this video.");
                     }
                     await loader.OpenUploadedClipAsync(playable.clip);
+                    SaveTicket("");
                     SetStatus(playable.analysisReady
                         ? "Replay ready. Choose Suggested to run the model review."
                         : "Replay ready. The clip lacks enough evidence for a model review; the replay lists the reasons.");
@@ -162,13 +224,17 @@ namespace Hindsight.UI
             var box = new GameObject("Panel", typeof(RectTransform)).GetComponent<RectTransform>();
             box.SetParent(rect, false);
             box.anchorMin = box.anchorMax = new Vector2(.5f, .5f);
-            box.sizeDelta = new Vector2(640f, 320f);
+            box.sizeDelta = new Vector2(640f, 365f);
             box.gameObject.AddComponent<Image>().color = UiStyle.ModalPanel;
             Label(box, "Upload football video", 26, new Vector2(24, -20), new Vector2(592, 44));
             message = Label(box, "Choose a short field-view clip. Tracking and backward recovery run automatically.\n\n" +
                 "Close views and obstructed footage may lack usable field coordinates or pass evidence.",
                 21, new Vector2(24, -76), new Vector2(592, 150));
             choose = Button(box, "Choose video…", new Vector2(24, -258), PickVideo);
+            resume = Button(box, "Resume analysis", new Vector2(230, -258), () => ResumePending(true));
+            resume.gameObject.SetActive(false);
+            cancel = Button(box, "Cancel analysis", new Vector2(230, -310), CancelAnalysis);
+            cancel.gameObject.SetActive(false);
             Button(box, "Hide", new Vector2(436, -258), Toggle);
         }
 
@@ -195,7 +261,7 @@ namespace Hindsight.UI
         }
 
         [Serializable] class UploadResponse { public string analysisJobId; }
-        [Serializable] class Job { public string state; public string error; public Progress progress; public Result result; }
+        [Serializable] class Job { public string id; public string state; public string error; public Progress progress; public Result result; }
         [Serializable] class Progress { public string stage; public string message; }
         [Serializable] class Result { public ResultPlay[] plays; }
         [Serializable] class ResultPlay { public string clip; public bool hasTrack; public bool analysisReady; public string[] problems; }

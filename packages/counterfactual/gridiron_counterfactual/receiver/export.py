@@ -78,6 +78,27 @@ def _json_safe(record: dict) -> dict:
     return json.loads(json.dumps(record, default=lambda v: v.item() if hasattr(v, "item") else str(v)))
 
 
+def validated_record(record):
+    """Legacy WP exports lack evidence that their converter excluded this game."""
+    result = dict(record)
+    validation = result.get("validation") or {}
+    if not isinstance(validation, dict):
+        validation = {}
+    excluded = validation.get("excludedGames")
+    available = (validation.get("winProbabilityOutOfGame") is True and isinstance(excluded, list)
+                 and result.get("game_id") in excluded and bool(result.get("win_prob_gap")))
+    result["winProbabilityAvailable"] = available
+    if not available:
+        result["win_prob_gap"] = None
+        assumption = "Win-probability estimate withheld until regenerated with an independent held-out-game converter."
+        assumptions = list(result.get("assumptions") or [])
+        if assumption not in assumptions:
+            assumptions.append(assumption)
+        result["assumptions"] = assumptions
+    return result
+
+
+
 def records(scored: pd.DataFrame, decisions: pd.DataFrame) -> list[dict]:
     """Every throw in ``decisions`` as a what-if record, keyed like the API's play ids."""
     out = []
@@ -87,7 +108,7 @@ def records(scored: pd.DataFrame, decisions: pd.DataFrame) -> list[dict]:
         rec = whatif.describe(row, by_play[(row["gameId"], row["playId"])])
         rec.update(game_id=int(row["gameId"]), play_id_number=int(row["playId"]),
                    id=f"{int(row['gameId'])}_{int(row['playId'])}")
-        out.append(_json_safe(rec))
+        out.append(validated_record(_json_safe(rec)))
     return out
 
 
@@ -113,6 +134,25 @@ def simulated_play(record: dict) -> dict | None:
     start = next(i for i, f in enumerate(alt.frames) if abs(f.t - alt.meta["simulated_from_t"]) < 1e-6)
     doc.update(simulatedFrom=play_id, simulationStartFrameId=start + 1, receiverWhatIf=record)
     return doc
+
+
+def refresh_simulation(document: dict) -> dict:
+    """Re-export a saved trajectory through the current kinematics exporter.
+
+    No receiver is re-selected and no position or timestamp is refitted. This is
+    useful when only the generated schema/kinematics/provenance changed.
+    """
+    if not document.get("simulated") or not document.get("simulationStartFrameId"):
+        raise ValueError("expected a labelled receiver simulation")
+    track = hindsight.read_play(document)
+    for i, frame in enumerate(track.frames, 1):
+        if i >= document["simulationStartFrameId"] and frame.ball is not None:
+            frame.ball.source = "model"
+    frames = hindsight.to_play_json(track)["frames"]
+    result = {**document, "frames": frames}
+    if document.get("receiverWhatIf"):
+        result["receiverWhatIf"] = validated_record(document["receiverWhatIf"])
+    return result
 
 
 def write(scored: pd.DataFrame, decisions: pd.DataFrame, game_ids: list[int] | None,

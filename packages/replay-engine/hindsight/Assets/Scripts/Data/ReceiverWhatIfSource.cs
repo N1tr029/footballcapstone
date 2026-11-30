@@ -86,12 +86,13 @@ namespace Hindsight.Data
         public ReceiverOption alternative;
         public ValueRange epa_gap;
         public ValueRange win_prob_gap;
+        public bool winProbabilityAvailable;
         public string[] assumptions;
         public bool HasEstimate => !string.IsNullOrEmpty(chosen?.player_id) && !string.IsNullOrEmpty(alternative?.player_id);
         public string Summary => alternative == null ? "No alternative receiver estimate."
             : $"MODEL ESTIMATE: {chosen.name} → {alternative.name}; completion {chosen.p_complete:P0} → {alternative.p_complete:P0}. " +
               $"Expected points gain {epa_gap.expected:+0.00;-0.00;0.00} (range {epa_gap.low:0.00} to {epa_gap.high:0.00}); " +
-              $"win probability gain {100 * (win_prob_gap?.expected ?? 0):+0.0;-0.0;0.0} percentage points. " +
+              (winProbabilityAvailable ? $"win probability gain {100 * win_prob_gap.expected:+0.0;-0.0;0.0} percentage points. " : "Win-probability estimate unavailable. ") +
               "The play call and QB progression are unknown.";
     }
 

@@ -9,6 +9,7 @@ Run from apps/api:   uvicorn api.main:app --reload
 Interactive docs:    http://localhost:8000/docs
 """
 import json
+from contextlib import asynccontextmanager
 import sys
 from typing import Optional
 
@@ -19,7 +20,7 @@ from fastapi.responses import FileResponse
 
 from .schema import SCHEMA_VERSION, GameList, GameSummary, PlayDetail, PlayIndex
 from .store import REPO_ROOT, PlayStore
-from .video import router as video_router
+from .video import router as video_router, video_jobs
 from .demo import router as demo_router
 
 # The repo's packages aren't installed during development (see pytest.ini), so make
@@ -33,7 +34,18 @@ except ImportError:
 sys.path.insert(0, str(REPO_ROOT / "packages" / "tracking"))
 from gridiron_counterfactual.receiver.api import router as receiver_router
 
-app = FastAPI(title="Football Capstone API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(app):
+    video_jobs(create=False)
+    try:
+        yield
+    finally:
+        queue = video_jobs(create=False)
+        if queue is not None:
+            queue.close()
+
+
+app = FastAPI(title="Football Capstone API", version="0.1.0", lifespan=lifespan)
 # WebGL builds run in a browser on another origin, so they need CORS.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
                    allow_headers=["*"], expose_headers=["X-Frame", "X-Width", "X-Height"])

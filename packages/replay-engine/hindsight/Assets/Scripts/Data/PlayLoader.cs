@@ -29,7 +29,7 @@ namespace Hindsight.Data
         /// <summary>The play list was replaced (startup or SwitchSource).</summary>
         public event Action IndexChanged;
 
-        public SourceKind Kind => source;
+        public SourceKind Kind => pendingSource ?? source;
         public string ApiBaseUrl => apiBaseUrl.TrimEnd('/');
         /// <summary>The source to go back to from Video (Backend unless the scene starts offline).</summary>
         SourceKind gameSource;
@@ -51,8 +51,15 @@ namespace Hindsight.Data
         readonly Dictionary<string, PlayData> cache = new();
         readonly List<SuggestedEntry> suggested = new();
         int requestVersion;
+        int sourceVersion;
+        SourceKind? pendingSource;
+        string currentRecordedId;
+        int requestedIndex = -1;
+        string requestedSuggestedId;
 
-        public IPlaySource Source => playSource ??= source switch
+        public IPlaySource Source => playSource ??= CreateSource(source);
+
+        protected virtual IPlaySource CreateSource(SourceKind kind) => kind switch
         {
             SourceKind.Backend => new ApiPlaySource(apiBaseUrl, gameId),
             SourceKind.Video => new VideoPlaySource(apiBaseUrl),
@@ -60,79 +67,93 @@ namespace Hindsight.Data
             _ => WebPlaySource.StreamingAssets(),
         };
 
-        void Awake() => gameSource = source == SourceKind.Video ? SourceKind.Backend : source;
+        void Awake() => gameSource = source == SourceKind.Video || source == SourceKind.ReceiverWhatIf
+            ? SourceKind.Backend : source;
 
-        /// <summary>Between the game's plays and the film clips (F).</summary>
-        public void ToggleFilm() => _ = SwitchSourceAsync(source == SourceKind.Video ? gameSource : SourceKind.Video);
+        void OnDestroy() { sourceVersion++; requestVersion++; pendingSource = null; }
 
-        public void ToggleReceiverWhatIf() => _ = SwitchSourceAsync(source == SourceKind.ReceiverWhatIf ? gameSource : SourceKind.ReceiverWhatIf);
+        public void ToggleFilm() => _ = SwitchSourceAsync(Kind == SourceKind.Video ? gameSource : SourceKind.Video);
+        public void ToggleReceiverWhatIf() => _ = SwitchSourceAsync(Kind == SourceKind.ReceiverWhatIf ? gameSource : SourceKind.ReceiverWhatIf);
 
-        /// <summary>Replace the play list with another source's and load its first play.
-        /// The old index stays if the new one fails to load.</summary>
         public async Awaitable SwitchSourceAsync(SourceKind kind)
         {
-            if (kind == source && index != null) return;
-            SourceKind previous = source;
-            IPlaySource previousSource = playSource;
-            source = kind;
-            playSource = null;
-            if (!await InitializeAsync())
+            if (kind == source && index != null)
             {
-                source = previous;
-                playSource = previousSource;
+                // Selecting the active library cancels a pending switch without
+                // replacing the already-displayed play or its navigation state.
+                sourceVersion++; requestVersion++;
+                pendingSource = null; IsLoading = false;
+                requestedIndex = CurrentIndex; requestedSuggestedId = CurrentSuggestedId;
+                return;
             }
+            await InitializeSourceAsync(kind);
         }
 
-        /// <summary>Refresh the film index after an upload, then open its first usable play.</summary>
         public async Awaitable OpenUploadedClipAsync(string clip)
         {
-            source = SourceKind.Video;
-            playSource = null;
-            if (!await InitializeAsync()) throw new Exception("Could not refresh the video library.");
-            int at = IndexOf(clip);
-            if (at < 0) throw new Exception($"Tracked clip {clip} is absent from the film index.");
-            await LoadAtAsync(at);
-            if (CurrentPlay?.clipName != clip) throw new Exception("The uploaded replay could not be loaded.");
+            if (!await InitializeSourceAsync(SourceKind.Video, clip))
+                throw new Exception("The uploaded replay could not be loaded.");
         }
 
-        /// <summary>Fetch the play list, then load the first play. False if the list didn't load.</summary>
-        public async Awaitable<bool> InitializeAsync()
+        public Awaitable<bool> InitializeAsync() => InitializeSourceAsync(source);
+
+        async Awaitable<bool> InitializeSourceAsync(SourceKind kind, string selectedClip = null)
         {
-            PlayIndex loaded;
-            int version = ++requestVersion;
+            int generation = ++sourceVersion;
+            int request = ++requestVersion;
+            IPlaySource candidate = CreateSource(kind);
+            pendingSource = kind;
             IsLoading = true;
             try
             {
-                loaded = await Source.LoadIndexAsync();
+                PlayIndex loaded = await candidate.LoadIndexAsync();
+                if (generation != sourceVersion || request != requestVersion) return false;
+                if (loaded == null || loaded.schemaVersion != SchemaVersion)
+                    throw new Exception($"Play index has schemaVersion {loaded?.schemaVersion}, this client reads {SchemaVersion}.");
+                DropOtherGames(loaded);
+                if ((loaded.plays?.Length ?? 0) == 0) throw new Exception("Play index is empty.");
+
+                // Keep all new data local until the complete initialization owns
+                // the operation. Old sources cannot append into the shared list.
+                SuggestedList alternatives = null;
+                try { alternatives = await candidate.LoadSuggestedListAsync(); }
+                catch (Exception e)
+                {
+                    if (generation == sourceVersion && request == requestVersion)
+                        Debug.LogWarning($"[PlayLoader] No suggested plays: {e.Message}");
+                }
+                if (generation != sourceVersion || request != requestVersion) return false;
+                int selected = selectedClip == null ? 0 : Array.FindIndex(loaded.plays, entry => entry.id == selectedClip);
+                if (selected < 0) throw new Exception($"Tracked clip {selectedClip} is absent from the film index.");
+                string selectedId = loaded.plays[selected].id;
+                PlayData initialPlay = await candidate.LoadPlayAsync(selectedId);
+                if (generation != sourceVersion || request != requestVersion) return false;
+                if (initialPlay == null || initialPlay.schemaVersion != SchemaVersion || initialPlay.frames == null || initialPlay.frames.Length == 0)
+                    throw new Exception($"Play {selectedId} has no compatible tracking frames.");
+
+                source = kind; playSource = candidate; index = loaded;
+                cache.Clear(); suggested.Clear();
+                cache[selectedId] = initialPlay;
+                if (alternatives?.plays != null) suggested.AddRange(alternatives.plays);
+                CurrentIndex = selected; CurrentSuggestedId = null; CurrentPlay = initialPlay;
+                currentRecordedId = selectedId;
+                requestedIndex = selected; requestedSuggestedId = null;
+                pendingSource = null; IsLoading = false;
+                IndexChanged?.Invoke();
+                // An event subscriber or user may have selected something else.
+                if (generation != sourceVersion || request != requestVersion) return true;
+                PlayLoaded?.Invoke(initialPlay);
+                return true;
             }
             catch (Exception e)
             {
-                if (version == requestVersion) IsLoading = false;
-                Fail($"Could not load play index: {e.Message}");
+                if (generation == sourceVersion && request == requestVersion)
+                {
+                    pendingSource = null; IsLoading = false;
+                    Fail($"Could not load play index: {e.Message}");
+                }
                 return false;
             }
-            if (version != requestVersion) return false; // superseded
-            IsLoading = false;
-
-            if (loaded == null || loaded.schemaVersion != SchemaVersion)
-            {
-                Fail($"Play index has schemaVersion {loaded?.schemaVersion}, this client reads {SchemaVersion}.");
-                return false;
-            }
-            DropOtherGames(loaded);
-            if ((loaded.plays?.Length ?? 0) == 0)
-            {
-                Fail("Play index is empty.");
-                return false;
-            }
-            index = loaded;
-            cache.Clear();
-            CurrentIndex = -1;
-            CurrentSuggestedId = null;
-            await LoadSuggestedListAsync();
-            IndexChanged?.Invoke();
-            await LoadAtAsync(0);
-            return true;
         }
 
         /// <summary>The API's default play folder lists video clips (game 999000001) inside this
@@ -146,29 +167,14 @@ namespace Hindsight.Data
             index.plays = kept;
         }
 
-        /// <summary>Optional: without suggested plays the app still replays recordings.</summary>
-        async Awaitable LoadSuggestedListAsync()
-        {
-            suggested.Clear();
-            try
-            {
-                SuggestedList list = await Source.LoadSuggestedListAsync();
-                if (list?.plays != null) suggested.AddRange(list.plays);
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"[PlayLoader] No suggested plays: {e.Message}");
-            }
-        }
-
         public bool HasSuggested(string playId) => suggested.Exists(s => s.playId == playId);
 
         public string NoSuggestedMessage => source == SourceKind.Video
             ? "No film clip can be reviewed: the examples have no review endpoint. Run a clip on the backend first."
             : "The API has no suggested plays (see SUGGESTED_PATH in its README).";
 
-        public void Next() => _ = LoadAtAsync(Wrap(CurrentIndex + 1));
-        public void Previous() => _ = LoadAtAsync(Wrap(CurrentIndex - 1));
+        public void Next() => _ = LoadAtAsync(requestedIndex < 0 ? 0 : Wrap(requestedIndex + 1));
+        public void Previous() => _ = LoadAtAsync(requestedIndex < 0 ? Plays.Count - 1 : Wrap(requestedIndex - 1));
 
         /// <summary>Switch between the current recorded play and the model's suggested version.
         /// From a suggested play this always returns to the recorded play at CurrentIndex.</summary>
@@ -176,10 +182,11 @@ namespace Hindsight.Data
         {
             if (CurrentSuggestedId != null)
             {
-                _ = LoadAtAsync(CurrentIndex);
+                string recordedId = CurrentSuggestedId;
+                _ = LoadAsync(recordedId, $"play {recordedId}", () => Source.LoadPlayAsync(recordedId), IndexOf(recordedId), null);
                 return;
             }
-            string id = CurrentIndex >= 0 && CurrentIndex < Plays.Count ? Plays[CurrentIndex].id : null;
+            string id = currentRecordedId;
             if (id != null && HasSuggested(id))
                 _ = LoadSuggestedAsync(id);
             else
@@ -196,7 +203,7 @@ namespace Hindsight.Data
                 Fail(NoSuggestedMessage);
                 return;
             }
-            int at = CurrentSuggestedIndex;
+            int at = requestedSuggestedId == null ? -1 : suggested.FindIndex(s => s.playId == requestedSuggestedId);
             int next = at < 0
                 ? (direction > 0 ? 0 : suggested.Count - 1)
                 : ((at + direction) % suggested.Count + suggested.Count) % suggested.Count;
@@ -208,57 +215,57 @@ namespace Hindsight.Data
             if (Plays.Count == 0) return;
             i = Wrap(i);
             string id = Plays[i].id;
-            CurrentIndex = i;
-            CurrentSuggestedId = null;
-            await LoadAsync(id, $"play {id}", () => Source.LoadPlayAsync(id));
+            await LoadAsync(id, $"play {id}", () => Source.LoadPlayAsync(id), i, null);
         }
 
         public async Awaitable LoadSuggestedAsync(string playId)
         {
-            // Follow along in the play list so the navigator and Real point at the same play.
             int i = IndexOf(playId);
-            if (i >= 0) CurrentIndex = i;
-            CurrentSuggestedId = playId;
             string label = source == SourceKind.Video ? $"the model's review of {playId}" : $"suggested play {playId}";
-            await LoadAsync($"suggested:{playId}", label, () => Source.LoadSuggestedAsync(playId));
+            await LoadAsync($"suggested:{playId}", label, () => Source.LoadSuggestedAsync(playId), i, playId);
         }
 
-        async Awaitable LoadAsync(string cacheKey, string label, Func<Awaitable<PlayData>> fetch)
+        async Awaitable LoadAsync(string cacheKey, string label, Func<Awaitable<PlayData>> fetch,
+            int selectedIndex, string suggestedId)
         {
+            if (pendingSource != null)
+            {
+                // Selecting in the current library cancels its pending replacement.
+                sourceVersion++; pendingSource = null;
+            }
+            int generation = sourceVersion;
             int version = ++requestVersion;
-
-            if (!cache.TryGetValue(cacheKey, out var play))
+            IPlaySource owner = Source;
+            requestedIndex = selectedIndex; requestedSuggestedId = suggestedId;
+            IsLoading = true;
+            try
             {
-                IsLoading = true;
-                try
-                {
-                    play = await fetch();
-                }
-                catch (Exception e)
-                {
-                    if (version == requestVersion) IsLoading = false;
-                    Fail($"Could not load {label}: {e.Message}");
-                    return;
-                }
+                if (!cache.TryGetValue(cacheKey, out var play)) play = await fetch();
+                if (version != requestVersion || generation != sourceVersion || owner != playSource) return;
+                if (play == null || play.schemaVersion != SchemaVersion)
+                    throw new Exception($"{label} has schemaVersion {play?.schemaVersion}, this client reads {SchemaVersion}.");
+                if (play.frames == null || play.frames.Length == 0) throw new Exception($"{label} has no frames.");
+
+                // Ownership is checked before cache insertion and before any UI
+                // selection changes. A failed suggestion leaves its recording selected.
                 cache[cacheKey] = play;
+                CurrentIndex = selectedIndex;
+                CurrentSuggestedId = suggestedId;
+                currentRecordedId = suggestedId ?? cacheKey;
+                requestedIndex = selectedIndex; requestedSuggestedId = suggestedId;
+                CurrentPlay = play;
+                IsLoading = false;
+                PlayLoaded?.Invoke(play);
             }
-
-            // A newer request started while this one was in flight; drop this result.
-            if (version != requestVersion) return;
-            IsLoading = false;
-
-            if (play == null || play.schemaVersion != SchemaVersion)
+            catch (Exception e)
             {
-                Fail($"{label} has schemaVersion {play?.schemaVersion}, this client reads {SchemaVersion}.");
-                return;
+                if (version == requestVersion && generation == sourceVersion)
+                {
+                    IsLoading = false;
+                    requestedIndex = CurrentIndex; requestedSuggestedId = CurrentSuggestedId;
+                    Fail($"Could not load {label}: {e.Message}");
+                }
             }
-            if (play.frames == null || play.frames.Length == 0)
-            {
-                Fail($"{label} has no frames.");
-                return;
-            }
-            CurrentPlay = play;
-            PlayLoaded?.Invoke(play);
         }
 
         int IndexOf(string playId)

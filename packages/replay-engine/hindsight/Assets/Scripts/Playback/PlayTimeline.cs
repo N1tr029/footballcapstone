@@ -266,7 +266,7 @@ namespace Hindsight.Playback
         public int BallHolderAt(float frame, float blendFrames, out float weight)
         {
             weight = 0f;
-            if (frame < SnapIndex || FrameCount == 0) return -1;
+            if (frame < SnapIndex || FrameCount == 0 || IsBallDead(frame)) return -1;
             int f = Mathf.Clamp(Mathf.FloorToInt(frame), 0, FrameCount - 1);
             int since = carrierSince[f];
             float blend = Mathf.Max(blendFrames, 0.01f);

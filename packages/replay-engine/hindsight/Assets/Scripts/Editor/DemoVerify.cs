@@ -38,7 +38,62 @@ namespace Hindsight.EditorTools
             Require(alternative.simulated && alternative.simulationStartFrameId > 0, "Alternative throw lost its simulation label.");
             Require(alternative.receiverWhatIf?.alternative?.name == "Stefon Diggs", "Receiver review was not deserialized.");
             Require(alternative.receiverWhatIf.Summary.Contains("MODEL ESTIMATE"), "Receiver values lack their estimate label.");
+            var ownership = LoaderVerify.Run().GetAwaiter();
+            Require(ownership.IsCompleted, "Controlled loader verification unexpectedly needs an external response.");
+            ownership.GetResult();
+            VerifyMultipart();
+            VerifyEstimatedLabel();
+            recorded.passResult = "I";
+            foreach (var frame in recorded.frames)
+                if (frame.ball != null) frame.ball.carrierNflId = recorded.players[0].nflId;
+            var incomplete = new PlayTimeline(recorded);
+            Require(incomplete.DeadBallIndex >= 0, "Incomplete-pass fixture has no arrival.");
+            Require(incomplete.BallHolderAt(incomplete.DeadBallIndex + 1, 2, out float weight) == -1 && weight == 0,
+                "An incomplete pass's dead ball attached to a player.");
             Debug.Log("[Hindsight] Unity data/timeline verification passed: legacy tracking, 3 video clips and receiver alternative.");
+        }
+
+        static void VerifyMultipart()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "hindsight-upload-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string source = Path.Combine(directory, "video.mp4");
+                using (var stream = File.Create(source)) stream.SetLength(32 * 1024 * 1024);
+                long before = GC.GetTotalMemory(true);
+                using (var body = MultipartVideoUpload.CreateAsync(source, directory, default).GetAwaiter().GetResult())
+                {
+                    Require(GC.GetTotalMemory(true) - before < 4 * 1024 * 1024, "Multipart upload retained the video in managed memory.");
+                    long length = new FileInfo(body.Path).Length;
+                    Require(length > new FileInfo(source).Length && length < new FileInfo(source).Length + 1024,
+                        "Multipart body length differs from video plus headers.");
+                    using var stream = File.OpenRead(body.Path);
+                    var header = new byte[300]; stream.Read(header, 0, header.Length);
+                    string text = System.Text.Encoding.UTF8.GetString(header);
+                    Require(text.Contains("name=\"file\"") && text.Contains("name=\"autoAnalyze\"") && text.Contains("true"),
+                        "File-backed multipart lost its API fields.");
+                }
+                Require(Directory.GetFiles(directory, "*.multipart").Length == 0, "Multipart body was not cleaned up.");
+            }
+            finally { Directory.Delete(directory, true); }
+        }
+
+        static void VerifyEstimatedLabel()
+        {
+            var go = new GameObject("Reused player label verification");
+            try
+            {
+                var view = go.AddComponent<PlayerView>();
+                var label = go.AddComponent<TMPro.TextMeshPro>();
+                typeof(PlayerView).GetField("numberLabel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(view, label);
+                var info = new PlayerInfo { nflId = 1, name = "p00" };
+                var kit = TeamColors.For(null, true);
+                view.Setup(info, kit); view.SetEstimated(true);
+                view.Setup(info, kit); view.SetEstimated(true);
+                Require(label.text.EndsWith(" ~"), "Reused estimated player lost its provenance label.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
         }
 
         static void Require(bool condition, string message)

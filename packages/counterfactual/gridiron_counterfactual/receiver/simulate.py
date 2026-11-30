@@ -128,6 +128,7 @@ def alternative(track: PlayTrack, passer: str, receiver: str, what_if: dict | No
             x=origin[0] + (target.x - origin[0]) * u,
             y=origin[1] + (target.y - origin[1]) * u,
             z=round(RELEASE_HEIGHT + vz * dt - 0.5 * GRAVITY * dt * dt, 3),
+            source="model",
         )
         # The real play's later events (its own arrival, catch, tackle) did not happen here.
         f.events = [e for e in f.events if i == start and e in THROW_EVENTS]

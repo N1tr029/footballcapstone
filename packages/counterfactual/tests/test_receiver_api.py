@@ -23,6 +23,7 @@ def _record(play_id, flagged, gap):
             "player": {"player_id": "1", "name": "QB"}, "flagged": flagged, "chosen": chosen,
             "alternative": alt, "epa_gap": {"expected": gap, "low": gap / 2, "high": gap * 1.5},
             "win_prob_gap": {"expected": gap * 0.03, "low": gap * 0.01, "high": gap * 0.05},
+            "validation": {"winProbabilityOutOfGame": True, "excludedGames": [2022090800]},
             "confidence": 1.0, "options": [chosen] + ([alt] if alt else []),
             "what_happened": {"pass_result": "I", "epa": -0.9}, "assumptions": ["an assumption"]}
 
@@ -46,6 +47,27 @@ def test_health_and_a_bad_line_does_not_empty_the_rest(client):
     assert client.get("/health").json() == {"status": "ok", "records": 3, "simulatedPlays": 1}
 
 
+def test_non_object_lines_do_not_prevent_valid_records_from_loading(tmp_path):
+    path = tmp_path / "records.jsonl"
+    path.write_text('null\n[]\n' + json.dumps(_record(56, True, 1.2)) + '\n')
+    assert list(api.ReceiverStore(path, tmp_path).records) == ["2022090800_56"]
+
+
+def test_legacy_win_probability_is_withheld_without_cross_fit_provenance():
+    record = _record(56, True, 1.2)
+    record.pop("validation")
+    safe = api.validated_record(record)
+    assert safe["win_prob_gap"] is None and not safe["winProbabilityAvailable"]
+    assert safe["epa_gap"] == record["epa_gap"]
+    assert api.validated_record(safe)["assumptions"] == safe["assumptions"]
+
+
+def test_validation_must_exclude_this_game_instead_of_merely_claiming_it():
+    record = _record(56, True, 1.2)
+    record["validation"]["excludedGames"] = [111]
+    assert api.validated_record(record)["win_prob_gap"] is None
+
+
 def test_list_puts_the_largest_flagged_gap_first(client):
     plays = client.get("/receiver-whatif").json()["plays"]
     assert [p["playId"] for p in plays] == ["2022090800_88", "2022090800_56", "2022090800_77"]
@@ -61,6 +83,25 @@ def test_one_record_and_its_simulated_play(client):
     assert body["alternative"]["name"] == "Option" and body["hasSimulated"] is True and body["assumptions"]
     sim = client.get("/plays/2022090800_56/receiver-whatif/simulated").json()
     assert sim["simulated"] is True and sim["simulatedFrom"] == 56
+
+
+def test_replaced_simulation_keeps_its_own_verdict_instead_of_the_stale_store_record(client):
+    path = api.store.plays["2022090800_56"]
+    doc = json.loads(path.read_text())
+    fresh = _record(56, True, 2.5)
+    fresh["alternative"] = _receiver("New option", 12, .8, 2.)
+    fresh.pop("validation")
+    doc["receiverWhatIf"] = fresh
+    path.write_text(json.dumps(doc))
+    sim = client.get("/plays/2022090800_56/receiver-whatif/simulated").json()
+    assert sim["receiverWhatIf"]["alternative"]["player_id"] == "12"
+    assert not sim["receiverWhatIf"]["winProbabilityAvailable"]
+    assert api.store.records["2022090800_56"]["alternative"]["player_id"] == "11"
+
+
+def test_legacy_simulation_without_embedded_verdict_does_not_borrow_a_separate_choice(client):
+    sim = client.get("/plays/2022090800_56/receiver-whatif/simulated").json()
+    assert "receiverWhatIf" not in sim
 
 
 def test_missing_ones_say_how_to_get_them(client):

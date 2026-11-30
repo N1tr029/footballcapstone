@@ -25,6 +25,7 @@ pipeline that is meant to work on any upload ever gets there.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field as dc_field
@@ -41,7 +42,7 @@ from .clips import RUN_DIR, ClipSpec
 from .contract import Ball, PlayTrack
 from .detect import Detection
 from .pipeline import PipelineConfig, run as run_pipeline
-from .video import VideoSource
+from .video import VideoSource, VideoFrames
 
 TEAM_COLORS = {"teamA": (242, 169, 59), "teamB": (79, 208, 242), "other": (150, 150, 150)}
 
@@ -120,15 +121,18 @@ class RenderResult:
 # --------------------------------------------------------------------- stages
 
 
-def _decode(spec: ClipSpec, log) -> tuple[dict[int, np.ndarray], float, int]:
+def _decode(spec: ClipSpec, log) -> tuple[VideoFrames, float, int]:
+    budget = int(os.environ.get("FOOTBALL_FRAME_CACHE_MB", "256")) * 1024 * 1024
     src = VideoSource(spec.video)
-    fps = spec.fps or src.info.fps
-    start, stop = spec.window(src.info.n_frames)
-    frames: dict[int, np.ndarray] = {}
-    for i, img in src.frames(start, stop, spec.step):
-        frames[i] = img
-    src.close()
-    log(f"    decoded {len(frames)} frames [{start}:{stop}:{spec.step}] at {fps:.2f} fps")
+    try:
+        fps = spec.fps or src.info.fps
+        start, stop = spec.window(src.info.n_frames)
+        frames = VideoFrames(src, start, stop, spec.step, max_bytes=budget)
+        frames.discover_available()
+    except BaseException:
+        src.close()
+        raise
+    log(f"    reading {len(frames)} frames [{start}:{stop}:{spec.step}] at {fps:.2f} fps with a bounded decoded-frame cache")
     return frames, fps, src.info.n_frames
 
 
@@ -155,8 +159,8 @@ def _detect(spec: ClipSpec, frames: dict[int, np.ndarray], out_dir: Path, force:
     )
     boxes: dict[int, list[Detection]] = {}
     t0 = time.time()
-    for n, (i, img) in enumerate(sorted(frames.items())):
-        boxes[i] = det.detect(i, img)
+    for n, i in enumerate(sorted(frames)):
+        boxes[i] = det.detect(i, frames[i])
         if n and n % 25 == 0:
             log(f"      {n}/{len(frames)} frames, {sum(len(v) for v in boxes.values())} boxes, "
                 f"{(time.time() - t0) / n:.2f}s/frame")
@@ -885,6 +889,14 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
         return res
 
     frames, fps, n_src = _decode(spec, log)
+    try:
+        return _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log)
+    finally:
+        if hasattr(frames, "close"):
+            frames.close()
+
+
+def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
     res.n_frames = len(frames)
     if not frames:
         res.problems.append("no frames decoded — check the window")

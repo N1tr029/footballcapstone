@@ -67,6 +67,13 @@ def test_the_ball_flies_at_a_throwable_speed_and_as_a_parabola():
     # Constant ground speed, never faster than the throw could carry it.
     steps = [math.hypot(b.ball.x - a.ball.x, b.ball.y - a.ball.y) for a, b in zip(flight, flight[1:])]
     assert max(steps) == pytest.approx(min(steps)) and max(steps) / 0.1 <= alt.meta["ball_speed"] + 1e-6
+    from gridiron_tracking.hindsight import to_play_json
+    doc = to_play_json(alt)
+    for i, a in enumerate(alt.frames):
+        if a.t >= 1.0 and i+1 < len(alt.frames):
+            b = alt.frames[i+1]
+            assert doc["frames"][i]["ball"]["s"] == pytest.approx(math.hypot(b.ball.x-a.ball.x,b.ball.y-a.ball.y)/(b.t-a.t), abs=.01)
+            assert a.ball.source == "model"
 
 
 def test_it_is_labelled_and_still_a_valid_play():

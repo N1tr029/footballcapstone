@@ -88,3 +88,30 @@ def test_scoring_never_sees_the_game_it_scores():
             rows.append(row)
     scored = whatif.cross_score(pd.DataFrame(rows), folds=5, refits=2)
     assert scored.loc[scored["gameId"] == 0, "exp_epa"].abs().max() < 1.0
+
+
+def test_wp_converter_excludes_every_game_in_the_matching_receiver_fold(monkeypatch):
+    rows = []
+    for game in range(4):
+        for targeted in (True, False):
+            row = _receiver(game, 10 if targeted else 11, targeted, [0., .1] if targeted else [1., 1.1])
+            row.update(gameId=game, evaluation_fold=game % 2)
+            row.update({key: 1. for key in whatif.winprob.STATE})
+            rows.append(row)
+    scored = pd.DataFrame(rows)
+    fitted_games = []
+    def train(table):
+        fitted_games.append(set(table["gameId"]))
+        return object()
+    monkeypatch.setattr(whatif.winprob, "train", train)
+    monkeypatch.setattr(whatif.winprob, "added", lambda model, epa, state: np.asarray(epa)*.02)
+    result = whatif.cross_decide(scored, pd.DataFrame({"gameId": range(4)}))
+    assert fitted_games == [{1, 3}, {0, 2}]
+    for row in result.itertuples():
+        assert row.gameId in row.wp_excluded_games and row.wp_cross_fitted
+        assert row.wp_gap == pytest.approx(.02)
+
+
+def test_old_scored_cache_cannot_reuse_an_all_games_wp_converter():
+    with pytest.raises(ValueError, match="held-out folds"):
+        whatif.cross_decide(pd.DataFrame([_receiver(1, 10, True, [0.])]))

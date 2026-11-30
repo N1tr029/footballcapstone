@@ -29,7 +29,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 
-from .export import PLAYS, RECORDS
+from .export import PLAYS, RECORDS, validated_record
 
 log = logging.getLogger("receiver.api")
 PLAY_FILE = re.compile(r"^(\d+)_(\d+)\.json$")
@@ -53,12 +53,16 @@ class ReceiverStore:
                     continue
                 try:
                     r = json.loads(line)
-                    records[r["id"]] = r
-                except (ValueError, KeyError) as e:        # one bad line must not empty the rest
+                    if not isinstance(r, dict) or not isinstance(r.get("id"), str):
+                        raise ValueError("expected a record object with a string id")
+                    records[r["id"]] = validated_record(r)
+                except (ValueError, KeyError, TypeError) as e:        # one bad line must not empty the rest
                     log.warning("skipping line %d of %s: %s", n, self.records_path, e)
         plays = {p.stem: p for p in sorted(self.plays_dir.glob("*.json")) if PLAY_FILE.match(p.name)} \
             if self.plays_dir.is_dir() else {}
         self.records, self.plays = records, plays
+
+
 
 
 store = ReceiverStore()
@@ -115,7 +119,20 @@ def get_receiver_simulated(play_id: str):
         raise HTTPException(404, f"No simulated throw for '{play_id}'. Only flagged throws have one, and only "
                                  f"when the real play lasted long enough for the ball to arrive: "
                                  f"GET /receiver-whatif?flagged=true")
-    return FileResponse(path, media_type="application/json")
+    doc = json.loads(path.read_text())
+    # The file and its embedded verdict belong to one export. The in-memory
+    # record index may predate a replacement trajectory until explicit reload.
+    record = doc.get("receiverWhatIf")
+    if isinstance(record, dict):
+        if (record.get("id") != play_id or record.get("game_id") != doc.get("gameId")
+                or record.get("play_id_number") != doc.get("playId")):
+            raise HTTPException(409, "The embedded receiver review does not match this simulated play; regenerate it.")
+        doc["receiverWhatIf"] = validated_record(record)
+    else:
+        # A legacy trajectory without an attached verdict cannot prove that a
+        # separately loaded record describes its receiver choice.
+        doc.pop("receiverWhatIf", None)
+    return doc
 
 
 @router.post("/receiver-whatif/reload", summary="Re-read the exported records and plays")

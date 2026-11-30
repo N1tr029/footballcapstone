@@ -1,14 +1,15 @@
 /* Same schemaVersion 1 API contract as the Unity viewer. No external services. */
 "use strict";
 const $ = id => document.getElementById(id);
-const state = {play:null, alternative:null, items:[], time:0, playing:false, mode:"recorded", request:0, uploading:false, review:null};
+const state = {play:null, alternative:null, items:[], time:0, playing:false, mode:"recorded", request:0, uploading:false, review:null, jobId:null};
 const escapePath = encodeURIComponent;
 async function api(url, options) {
   const response = await fetch(url, options);
   const body = await response.json();
   if (!response.ok) {
     const detail = body.detail;
-    throw new Error(typeof detail === "string" ? detail : detail?.analysisBlockers?.join("; ") || JSON.stringify(detail || body));
+    const error = new Error(typeof detail === "string" ? detail : detail?.analysisBlockers?.join("; ") || JSON.stringify(detail || body));
+    error.status=response.status; throw error;
   }
   return body;
 }
@@ -24,7 +25,7 @@ async function loadLibrary(mode, selectId) {
   let items;
   if (mode === "film") {
     const [clips,examples] = await Promise.all([api("/video/clips"),api("/video/examples")]);
-    items = clips.clips.filter(c=>c.hasTrack).map(c=>({id:c.clip,title:c.title||c.clip,url:`/video/clips/${escapePath(c.clip)}/tracking`,clip:c.clip}));
+    items = clips.clips.map(c=>({id:c.clip,title:(c.title||c.clip)+(c.hasTrack?"":" · source only"),url:`/video/clips/${escapePath(c.clip)}/tracking`,clip:c.clip,blocked:!c.hasTrack,sourceUrl:c.sourceUrl,problems:c.problems}));
     items.push(...examples.examples.map(c=>({id:`example:${c.name}`,title:`${c.name} · example`,url:c.tracking})));
   } else {
     const games = await api("/games");
@@ -46,13 +47,26 @@ async function loadPlay() {
   const item = state.items.find(p=>p.id===$("plays").value);
   if (!item) return;
   const version = ++state.request;
-  state.playing = false; state.alternative = null; state.review = null;
+  state.playing = false; state.alternative = null; state.review = null; state.sourceStarting=false;
   document.body.classList.remove("compare"); $("review").disabled = true;
   $("review").textContent = "Compare model alternative"; notice("Loading replay…");
+  if(item.blocked) {
+    state.play=null; document.body.classList.add("source-only"); $("views").hidden=true; $("source-panel").hidden=false;
+    const video=$("source"); video.controls=true; video.src=item.sourceUrl;
+    $("source-caption").textContent="Source footage · field reconstruction unavailable";
+    $("title").textContent=item.title; $("count").textContent="Unavailable";
+    $("quality").textContent="No trustworthy field coordinates."; $("event").textContent="";
+    $("evidence").textContent=(item.problems||["Run analysis to create a replay."]).join("; ");
+    notice("This clip is available as source footage. Field replay needs reliable calibration."); return;
+  }
   const play = await api(item.url);
   if (version !== state.request) return;
   if (play.schemaVersion !== 1 || !play.frames?.length) throw new Error("This play has no compatible tracking frames.");
-  state.play = play;
+  state.play = play; document.body.classList.remove("source-only"); $("views").hidden=false;
+  const source=$("source"); source.pause(); source.controls=false;
+  $("source-panel").hidden=!play.sourceVideo;
+  if(play.sourceVideo) {source.src=play.sourceVideo.url;$("source-caption").textContent="Source footage · synchronized with the replay controls";}
+  else source.removeAttribute("src");
   const range = bounds(play); state.time = Math.max(range.min,-1.5);
   $("seek").min = range.min; $("seek").max = range.max; $("seek").value = state.time;
   $("title").textContent = play.possessionTeam && play.defensiveTeam ? `${play.possessionTeam} vs ${play.defensiveTeam}` : item.title;
@@ -82,6 +96,18 @@ function showReceiver(review) {
   $("evidence").textContent = alt ? `MODEL ESTIMATE\n${chosen.name} → ${alt.name}\nCompletion: ${(chosen.p_complete*100).toFixed(0)}% → ${(alt.p_complete*100).toFixed(0)}%\nExpected points gain: +${gap.expected.toFixed(2)} (range ${gap.low.toFixed(2)} to ${gap.high.toFixed(2)})${wp ? `\nWin probability gain: ${(wp.expected*100).toFixed(1)} percentage points` : ""}\n\nThe play call and quarterback's progression are unknown. This is an estimated alternative, not proof of a mistake.` : "No alternative receiver was available.";
   $("evidence").style.whiteSpace="pre-line";
 }
+function showVideoReview(review) {
+  const recommendation=review.recommendation||{},evidence=recommendation.evidence||{};
+  const option=state.play?.players.find(p=>p.nflId===evidence.best_alternative_receiver_id);
+  const label=option?.jerseyNumber>0&&option.jerseyNumberKnown!==false?`#${option.jerseyNumber}`:option?.trackId||option?.name;
+  const call=typeof recommendation.call==="string"?recommendation.call:"Pass decision review";
+  const lines=[label?`Possible alternative: ${label}`:call,
+    recommendation.confidence?`${recommendation.confidence} confidence`:null,
+    ...(review.trackingQuality?.notes||[]),
+    ...(review.notes||[]).filter(note=>note.startsWith("Pass endpoints were inferred"))];
+  $("evidence").textContent=lines.filter(Boolean).join("\n\n");
+  $("evidence").style.whiteSpace="pre-line";
+}
 async function compare() {
   const item=state.items.find(p=>p.id===$("plays").value); if(!item)return;
   const version=state.request; $("review").disabled=true; notice("Loading model comparison…");
@@ -90,7 +116,7 @@ async function compare() {
     if(state.mode==="film") {
       const review=await api(`/video/clips/${escapePath(item.clip)}/review`,{method:"POST"});
       result=review.forecast;
-      if(version===state.request) $("evidence").textContent=[review.recommendation?.call,review.recommendation?.confidence?`${review.recommendation.confidence} confidence`:null,...(review.notes||[])].filter(Boolean).join("\n");
+      if(version===state.request) showVideoReview(review);
     } else result=await api(`/plays/${escapePath(item.id)}/${state.mode==="receiver"?"receiver-whatif/simulated":"suggested"}`);
     if(version!==state.request)return;
     if(!result?.frames?.length)throw new Error("The model returned no playable forecast.");
@@ -134,9 +160,21 @@ function field(canvas,play,time) {
   if(frame.outside){c.fillStyle="#10221ed9";c.fillRect(0,0,w,30);c.fillStyle="#f7e2b7";c.textAlign="center";c.font="12px system-ui";c.fillText("Outside this replay's time window · endpoint held",w/2,20);}
   return frame;
 }
+function syncSource() {
+  const video=$("source"),mapping=state.play?.sourceVideo;
+  if(!mapping)return;
+  const desired=Math.max(0,mapping.snapSeconds+state.time);
+  if(video.readyState>=1&&Math.abs(video.currentTime-desired)>.15)video.currentTime=desired;
+  video.playbackRate=Number($("speed").value);
+  if(state.playing&&video.paused&&!state.sourceStarting) {
+    state.sourceStarting=true; const version=state.request;
+    video.play().catch(()=>{if(version===state.request){state.playing=false;notice("Press Play to start source video playback.");}}).finally(()=>{if(version===state.request)state.sourceStarting=false;});
+  } else if(!state.playing&&!video.paused)video.pause();
+}
 function draw() {
   $("play").textContent=state.playing?"Pause":"Play";
   if(!state.play)return;
+  syncSource();
   const frame=field($("original"),state.play,state.time);
   if(state.alternative)field($("alternative"),state.alternative,state.time);
   $("seek").value=state.time;$("clock").textContent=`${state.time.toFixed(1)} s from snap`;
@@ -157,18 +195,39 @@ async function upload(file) {
   } finally {state.uploading=false;$("upload").disabled=false;$("file").value="";}
 }
 async function followJob(jobId) {
-    for(;;){const job=await api(`/video/jobs/${escapePath(jobId)}`);
-      if(job.state==="failed")throw new Error(job.error||"Automatic analysis failed.");
-      if(job.state==="done"){
-        const plays=job.result?.plays||[],usable=plays.find(p=>p.hasTrack);
-        if(!usable)throw new Error(plays.flatMap(p=>p.problems||[]).join("; ")||"No playable field shot could be tracked in this video.");
-        $("library").value="film";await loadLibrary("film",usable.clip);
-        notice(usable.analysisReady?"Upload complete. Replay and model review are ready.":"Upload complete. Replay ready; decision review needs more field or ball evidence.");
+  state.jobId=jobId; $("retry-job").hidden=true; $("cancel-job").hidden=false; $("cancel-job").disabled=false;
+  let retries=0;
+  try {
+    for(;;) {
+      let job;
+      try {job=await api(`/video/jobs/${escapePath(jobId)}`);retries=0;}
+      catch(error) {
+        if(error.status||retries++>=15)throw error;
+        notice("Reconnecting to analysis… Your job is saved.");
+        await new Promise(resolve=>setTimeout(resolve,2000));continue;
+      }
+      if(job.state==="failed"||job.state==="cancelled")throw new Error(job.error||"Analysis cancelled.");
+      if(job.state==="done") {
+        const plays=job.result?.plays||[],usable=plays.find(p=>p.hasTrack),first=usable||plays[0];
+        if(!first)throw new Error("No playable field shot could be tracked in this video.");
+        $("library").value="film";await loadLibrary("film",first.clip);
+        notice(usable?(usable.analysisReady?"Upload complete. Replay and model review are ready.":"Upload complete. Replay ready; decision review needs more field or ball evidence."):"Source footage is available; field calibration did not produce a usable replay.");
         history.replaceState(null,"","/demo");break;
       }
-      notice(job.progress?.message||"Automatic analysis queued or running… Keep this Mac awake while it processes.");
+      notice(job.cancelRequested?"Stopping at the next analysis checkpoint…":job.progress?.message||"Automatic analysis queued or running…");
       await new Promise(resolve=>setTimeout(resolve,2000));
     }
+  } catch(error) {$("retry-job").hidden=false;throw error;}
+  finally {$("cancel-job").hidden=true;}
+}
+async function retryJob() {
+  if(state.uploading||!state.jobId)return;
+  state.uploading=true;$("upload").disabled=true;
+  try {
+    const ticket=await api(`/video/jobs/${escapePath(state.jobId)}/retry`,{method:"POST"});
+    history.replaceState(null,"",`/demo?job=${escapePath(ticket.id)}`);
+    await followJob(ticket.id);
+  } finally {state.uploading=false;$("upload").disabled=false;}
 }
 async function bootstrap() {
   const jobId=new URLSearchParams(location.search).get("job");
@@ -185,9 +244,12 @@ $("play").onclick=()=>{if(state.play){state.playing=!state.playing;draw();}};
 $("restart").onclick=()=>{if(state.play){state.time=Math.max(bounds(state.play).min,-1.5);draw();}};
 $("seek").oninput=()=>{state.playing=false;state.time=Number($("seek").value);draw();};
 $("review").onclick=()=>run(compare);
+$("retry-job").onclick=()=>run(retryJob);
+$("cancel-job").onclick=()=>run(async()=>{if(state.jobId){await api(`/video/jobs/${escapePath(state.jobId)}/cancel`,{method:"POST"});$("cancel-job").disabled=true;notice("Stopping at the next analysis checkpoint…");}});
+$("source").onloadedmetadata=syncSource;
 $("upload").onclick=()=>$("file").click();
 $("file").onchange=()=>run(()=>upload($("file").files[0]));
 window.addEventListener("resize",draw);
 let last=performance.now();
-function animate(now){if(state.playing&&state.play){state.time+=Math.min(.1,(now-last)/1000)*Number($("speed").value);if(state.time>=bounds(state.play).max){state.time=bounds(state.play).max;state.playing=false;}draw();}last=now;requestAnimationFrame(animate);}
+function animate(now){if(state.playing&&state.play){state.time=state.play.sourceVideo&&$("source").readyState>=2&&!$("source").paused&&!$("source").seeking?$("source").currentTime-state.play.sourceVideo.snapSeconds:state.time+Math.min(.1,(now-last)/1000)*Number($("speed").value);if(state.time>=bounds(state.play).max){state.time=bounds(state.play).max;state.playing=false;}draw();}last=now;requestAnimationFrame(animate);}
 requestAnimationFrame(animate);run(bootstrap);

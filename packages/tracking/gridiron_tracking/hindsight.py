@@ -36,6 +36,7 @@ and ``snapFrameId`` says which one is the snap, so contract time is
 from __future__ import annotations
 
 import json
+import math
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -292,7 +293,10 @@ def to_play_json(
             ],
         }
         if f.ball is not None:
-            frame["ball"] = {"x": round(f.ball.x, 2), "y": round(f.ball.y, 2), "s": 0.0}
+            frame["ball"] = {"x": round(f.ball.x, 2), "y": round(f.ball.y, 2)}
+            neighbour = track.frames[i+1] if i+1 < len(track.frames) else track.frames[i-1] if i else None
+            if neighbour is not None and neighbour.ball is not None and neighbour.t != f.t:
+                frame["ball"]["s"] = round(math.hypot(neighbour.ball.x-f.ball.x, neighbour.ball.y-f.ball.y) / abs(neighbour.t-f.t), 2)
             if f.ball.source is not None:
                 # Same reasoning as oSource above, and the same field the API uses
                 # for a ball it got from the play model, so a client has one place

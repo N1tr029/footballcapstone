@@ -14,15 +14,21 @@ The browser has three libraries:
   positions; filled circles identify observations. The football is brown. A constant roster
   does not mean all players were observed or that every identity is correct.
 - **Receiver what-if:** seven recorded plays paired with alternative ball paths. Compare
-  opens synchronized original/model views and displays completion, expected-points and
-  win-probability estimates. The alternate ball path uses recorded player trajectories;
+  opens synchronized original/model views and displays completion and expected-points
+  estimates. Legacy win-probability estimates are withheld until independently regenerated.
+  The alternate ball path uses recorded player trajectories;
   it does not simulate how everyone would react to another throw.
 
 **Upload video** sends footage to `POST /video/uploads` with `autoAnalyze=true`.
 The page polls `/video/jobs/{id}` and opens the first usable replay when it is ready.
+Jobs and results survive API restarts. The native app remembers an accepted ticket
+when closed; the browser resumes a saved `?job=` URL. Retry/resume and cancellation
+controls are available; running cancellation waits for an analysis checkpoint.
 An upload may produce several plays. Other processed plays are in the Video clips list.
 If the camera or ball evidence is insufficient, the replay explains why model review is
-unavailable. Failed field calibration produces a failed analysis rather than invented yards.
+unavailable. Failed field calibration leaves the original footage available in the
+browser without inventing field coordinates. Valid video replays synchronize their
+source footage with the replay controls.
 
 Use short, elevated field-view clips first. Analysis uses the local Qwen model and GPU;
 leave the Mac awake and plugged in. The worker currently selects at most ten field
@@ -86,7 +92,8 @@ to localhost; this is a local demo launcher, not a production deployment.
 
 ## Verification
 
-- Combined Python/API suite on November 29: **593 passed**.
+- The [functionality fixes](functionality-fixes-2026-11-29.md) record the latest
+  regression, restart, native upload and recovery checks.
 - Browser checked: recorded playback, receiver selection, synchronized comparison and
   video replay provenance labels.
 - Native picker compiled for Apple Silicon and Intel. The Mac standalone build passes

@@ -1,0 +1,109 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Hindsight.Data;
+using UnityEngine;
+
+namespace Hindsight.EditorTools
+{
+    // Controlled real Unity Awaitables: deliberately complete network-shaped
+    // operations out of order instead of testing source text or token counters.
+    public static class LoaderVerify
+    {
+        public static async Awaitable Run()
+        {
+            var go = new GameObject("Loader ownership verification");
+            try
+            {
+                var loader = go.AddComponent<VerifyPlayLoader>();
+                var backend = new ControlledPlaySource { Name = "backend" };
+                var video = new ControlledPlaySource { Name = "video" };
+                var receiver = new ControlledPlaySource { Name = "receiver" };
+                loader.Sources[PlayLoader.SourceKind.Backend] = backend;
+                loader.Sources[PlayLoader.SourceKind.Video] = video;
+                loader.Sources[PlayLoader.SourceKind.ReceiverWhatIf] = receiver;
+                Require(await loader.InitializeAsync(), "Initial source failed.");
+
+                backend.PendingPlays["second"] = new AwaitableCompletionSource<PlayData>();
+                backend.PendingPlays["third"] = new AwaitableCompletionSource<PlayData>();
+                loader.Next(); loader.Next();
+                backend.PendingPlays["third"].SetResult(backend.Play("third"));
+                backend.PendingPlays["second"].SetResult(backend.Play("second"));
+                Require(loader.CurrentIndex == 2 && loader.CurrentPlay.description == "backend:third",
+                    "Rapid navigation failed to advance from the pending selection.");
+                backend.PendingPlays.Clear();
+
+                video.PendingIndex = new AwaitableCompletionSource<PlayIndex>();
+                var oldSwitch = loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.ReceiverWhatIf);
+                video.PendingIndex.SetResult(video.Index);
+                await oldSwitch;
+                Require(loader.Kind == PlayLoader.SourceKind.ReceiverWhatIf && loader.CurrentPlay.description == "receiver:same",
+                    "An old source switch replaced the current source.");
+                video.PendingIndex = null;
+
+                video.PendingList = new AwaitableCompletionSource<SuggestedList>();
+                var oldInitialization = loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.Backend);
+                await loader.LoadAtAsync(1);
+                video.PendingList.SetResult(video.Suggestions);
+                await oldInitialization;
+                Require(loader.CurrentPlay.description == "backend:second" && loader.Suggested[0].reason == "backend",
+                    "Stale suggestion initialization replaced a newer selection/list.");
+                video.PendingList = null;
+
+                backend.PendingAlternative = new AwaitableCompletionSource<PlayData>();
+                var oldAlternative = loader.LoadSuggestedAsync("same");
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.ReceiverWhatIf);
+                await loader.LoadSuggestedAsync("same");
+                backend.PendingAlternative.SetResult(backend.Play("same", true));
+                await oldAlternative;
+                await loader.LoadSuggestedAsync("same");
+                Require(loader.CurrentPlay.description == "receiver:same:alternative", "A stale result poisoned another source's cache.");
+                backend.PendingAlternative = null;
+
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.Backend);
+                backend.PendingAlternative = new AwaitableCompletionSource<PlayData>();
+                PlayData recording = loader.CurrentPlay;
+                var failedAlternative = loader.LoadSuggestedAsync("same");
+                backend.PendingAlternative.SetException(new Exception("expected verification failure"));
+                await failedAlternative;
+                Require(loader.CurrentPlay == recording && loader.CurrentSuggestedId == null,
+                    "A failed alternative changed the displayed selection.");
+                backend.PendingAlternative = null;
+                await loader.LoadSuggestedAsync("same");
+                Require(loader.CurrentSuggestedId == "same", "Failed alternative could not be retried.");
+
+                await loader.LoadSuggestedAsync("outside");
+                loader.ToggleSuggested();
+                Require(loader.CurrentPlay.description == "backend:outside" && loader.CurrentSuggestedId == null,
+                    "An alternative outside the current index returned to an unrelated recording.");
+                loader.ToggleSuggested();
+                Require(loader.CurrentPlay.description == "backend:outside:alternative",
+                    "An out-of-index recording could not return to its own alternative.");
+
+                Action chooseSecond = () => { _ = loader.LoadAtAsync(1); };
+                loader.IndexChanged += chooseSecond;
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
+                loader.IndexChanged -= chooseSecond;
+                Require(loader.CurrentIndex == 1 && loader.CurrentPlay.description == "video:second",
+                    "Initialization overwrote a selection made after index publication.");
+
+                // Simulate serialized startup in What-if mode, then its toggle back.
+                typeof(PlayLoader).GetField("source", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(loader, PlayLoader.SourceKind.ReceiverWhatIf);
+                typeof(PlayLoader).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(loader, null);
+                await loader.InitializeAsync();
+                loader.ToggleReceiverWhatIf();
+                Require(loader.Kind == PlayLoader.SourceKind.Backend, "What-if startup could not return to the game library.");
+                Debug.Log("[Hindsight] Async loader verification passed: stale switches, initialization, cache, selection and retry.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        static void Require(bool condition, string message)
+        {
+            if (!condition) throw new Exception(message);
+        }
+    }
+}

@@ -20,7 +20,8 @@ def configure_mps_memory(torch):
     torch.mps.empty_cache()
 
 
-def cache_signature(frames,anchor,boxes,*,fps,weights,cache_dir,reverse=False,stop=None,rate=10):
+def cache_signature(frames,anchor,boxes,*,fps,weights,cache_dir,reverse=False,stop=None,rate=10,
+                    precision=32,object_batch_size=1):
     import cv2
     weights=Path(weights);step=max(1,round(fps/rate))
     order=sorted((f for f in frames if (f<=anchor if reverse else f>=anchor) and
@@ -32,6 +33,8 @@ def cache_signature(frames,anchor,boxes,*,fps,weights,cache_dir,reverse=False,st
     payload={"version":4,"sources":sources,"boxes":boxes,"weights":weights.name,
         "weightsSha256":hashlib.sha256(weights.read_bytes()).hexdigest(),
         "size":[width,height],"reverse":reverse}
+    if precision != 32 or object_batch_size != 1:
+        payload.update(precision=precision, objectBatchSize=object_batch_size)
     digest=hashlib.sha256(json.dumps(payload,sort_keys=True).encode())
     for f in sources:
         digest.update(cv2.resize(frames[f],(96,54)).tobytes())
@@ -88,7 +91,8 @@ def predictor_class():
 
 
 def track_boxes(frames, anchor, boxes, *, fps, weights, cache_dir, reverse=False,
-                stop=None, rate=10, log=lambda *a:None, progress=None):
+                stop=None, rate=10, log=lambda *a:None, progress=None,
+                precision=None, object_batch_size=None):
     """Automatically prompted identities. Output IDs stay fixed across blank masks.
 
     Decoder output is read before Ultralytics filters empty masks, which otherwise
@@ -99,13 +103,20 @@ def track_boxes(frames, anchor, boxes, *, fps, weights, cache_dir, reverse=False
     import numpy as np
     import torch
 
+    device="cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    precision = int(precision if precision is not None else os.environ.get("FOOTBALL_SAM_PRECISION", "32"))
+    object_batch_size = int(object_batch_size if object_batch_size is not None else
+        os.environ.get("FOOTBALL_SAM_OBJECT_BATCH", "1" if device=="mps" else "4"))
+    if precision not in (16,32) or not 1 <= object_batch_size <= 8:
+        raise ValueError("SAM precision must be 16/32 and object batch size must be 1..8")
     weights=Path(weights);cache_dir=Path(cache_dir);cache_dir.mkdir(parents=True,exist_ok=True)
     weights.parent.mkdir(parents=True,exist_ok=True)
     if not weights.is_file():
         from ultralytics.utils.downloads import attempt_download_asset
         attempt_download_asset(str(weights))
     target,payload,sources=cache_signature(frames,anchor,boxes,fps=fps,weights=weights,
-        cache_dir=cache_dir,reverse=reverse,stop=stop,rate=rate)
+        cache_dir=cache_dir,reverse=reverse,stop=stop,rate=rate,
+        precision=precision,object_batch_size=object_batch_size)
     if not sources:
         return {}
     ids=list(boxes);height,width=frames[anchor].shape[:2]
@@ -125,13 +136,12 @@ def track_boxes(frames, anchor, boxes, *, fps, weights, cache_dir, reverse=False
         writer.release()
     prompts=[[b[0]*small_width/width,b[1]*small_height/height,
               b[2]*small_width/width,b[3]*small_height/height] for b in boxes.values()]
-    device="cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     if device == "mps":
         configure_mps_memory(torch)
     Predictor=predictor_class()
     predictor=Predictor(overrides={"conf":.01,"task":"segment","mode":"predict","imgsz":1024,
-        "model":str(weights),"save":False,"verbose":False,"device":device})
-    predictor.object_batch_size=1 if device=="mps" else 4
+        "model":str(weights),"save":False,"verbose":False,"device":device,"quantize":precision})
+    predictor.object_batch_size=object_batch_size
     output={}
     try:
         for i,result in enumerate(predictor(source=str(video),bboxes=prompts,stream=True)):

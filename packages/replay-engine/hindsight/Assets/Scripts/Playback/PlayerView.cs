@@ -59,6 +59,7 @@ namespace Hindsight.Playback
         public void Setup(PlayerInfo info, TeamColors.Kit kit)
         {
             Info = info;
+            positionEstimated = false;
             name = $"{info.club} {info.NumberLabel} {info.name}";
             Tint(jerseyRenderers, kit.Jersey);
             Tint(trimRenderers, kit.Number);

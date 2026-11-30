@@ -15,8 +15,8 @@ import subprocess
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from .store import REPO_ROOT
 from .schema import BDBTrackingRow, PlayDetail
+from .jobs import JobQueue
 
 router = APIRouter(prefix="/video", tags=["video"])
 
@@ -34,13 +35,38 @@ SPEC_DIR = REPO_ROOT / "data" / "clips" / "specs"
 RUNS = REPO_ROOT / "data" / "runs"
 EXAMPLES = REPO_ROOT / "docs" / "examples"
 
-# Rendering retains a decoded clip and a local vision model in memory. Serialize
-# analysis jobs on the development machine; HTTP polling stays responsive.
-_pool = ThreadPoolExecutor(max_workers=1)
-_jobs: dict[str, dict[str, Any]] = {}
-_lock = threading.Lock()
+# One durable queue and one inference worker for the local installation.
+_queue = None
+_queue_lock = threading.Lock()
 _upload_lock = threading.Lock()
 _current_job = threading.local()
+
+
+def video_jobs(create=True):
+    global _queue
+    path = RUNS / "video-jobs.sqlite3"
+    with _queue_lock:
+        if _queue is None or _queue.path != path or _queue.stopped.is_set():
+            if not create and not path.exists():
+                return None
+            if _queue is not None:
+                _queue.close()
+            _queue = JobQueue(path, _execute_job)
+        return _queue
+
+
+def _execute_job(kind, payload, progress):
+    _current_job.progress = progress
+    try:
+        if kind == "analyze":
+            return _analyze_video(payload["videoId"])
+        if kind == "scan":
+            return _scan_video(payload["videoId"])
+        if kind == "run":
+            return _render_clip(payload["clip"])
+        raise ValueError(f"unknown video job kind: {kind}")
+    finally:
+        _current_job.progress = None
 
 
 def _tracking():
@@ -55,45 +81,15 @@ def _tracking():
     return gridiron_tracking
 
 
-def _job(kind: str, fn, *, video_id: str | None = None) -> str:
-    """Start work on a thread and hand back a ticket.
-
-    Scanning a quarter takes ten seconds and rendering a clip takes minutes, which
-    is past where a request should be held open.
-    """
-    jid = uuid.uuid4().hex[:12]
-    with _lock:
-        if kind == "analyze" and video_id:
-            for existing in _jobs.values():
-                if existing.get("videoId") == video_id and existing["state"] == "running":
-                    return existing["id"]
-        _jobs[jid] = {"id": jid, "kind": kind, "state": "running",
-                      "started": time.time(), "result": None, "error": None}
-        if video_id:
-            _jobs[jid]["videoId"] = video_id
-
-    def run():
-        _current_job.id = jid
-        try:
-            out = fn()
-            with _lock:
-                _jobs[jid].update(state="done", result=out, finished=time.time())
-        except Exception as e:  # noqa: BLE001 - the ticket carries the failure
-            with _lock:
-                _jobs[jid].update(state="failed", error=f"{type(e).__name__}: {e}",
-                                  finished=time.time())
-        finally:
-            _current_job.id = None
-
-    _pool.submit(run)
-    return jid
+def _job(kind: str, *, video_id: str | None = None, clip: str | None = None) -> str:
+    payload = {"videoId": video_id} if video_id else {"clip": clip}
+    return video_jobs().enqueue(kind, payload, video_id=video_id)
 
 
-def _progress(stage,message):
-    jid=getattr(_current_job,"id",None)
-    if jid:
-        with _lock:
-            _jobs[jid]["progress"]={"stage":stage,"message":message}
+def _progress(stage, message):
+    callback = getattr(_current_job, "progress", None)
+    if callback:
+        callback(stage, message)
 
 
 # ------------------------------------------------------------------- models
@@ -321,7 +317,7 @@ def upload(file: UploadFile = File(...), autoAnalyze: bool = Form(True)) -> dict
                       "width": width, "height": height,
                       "seconds": _finite(count / fps) if fps > 0 else None}}
     if autoAnalyze:
-        result["analysisJobId"]=_job("analyze",lambda:_analyze_video(vid), video_id=vid)
+        result["analysisJobId"]=_job("analyze", video_id=vid)
     return result
 
 
@@ -349,7 +345,7 @@ def source(video_id: str):
 @router.post("/{video_id}/analyze",summary="Automatically select plays, calibrate, track identities, ball and events")
 def analyze(video_id: str):
     _video_path(video_id)
-    return {"videoId":video_id,"jobId":_job("analyze",lambda:_analyze_video(video_id), video_id=video_id)}
+    return {"videoId":video_id,"jobId":_job("analyze", video_id=video_id)}
 
 
 def _analyze_video(video_id):
@@ -383,7 +379,7 @@ def _analyze_video(video_id):
         try:
             plays.append(_render_clip(name))
         except Exception as e:
-            plays.append({"clip":name,"hasTrack":False,"analysisReady":False,
+            plays.append({"clip":name,"hasTrack":False,"analysisReady":False, "sourceUrl": f"/video/clips/{name}/source",
                 "problems":[f"{type(e).__name__}: {e}"]})
     _progress("done","Automatic analysis completed")
     return {"videoId":video_id,"plays":plays,
@@ -394,34 +390,49 @@ def _analyze_video(video_id):
 
 @router.post("/{video_id}/scan", summary="Find the parts of the footage that look like plays")
 def scan(video_id: str) -> dict:
-    path = _video_path(video_id)
-
-    def work():
-        _tracking()
-        from gridiron_tracking import shots as shotsmod
-
-        found = shotsmod.segment(str(path))
-        out = []
-        for s in found:
-            out.append(Candidate(
-                startFrame=s.start_frame, endFrame=s.end_frame,
-                startSeconds=round(s.start_t, 2), endSeconds=round((s.end_frame + 1) / s.fps, 2),
-                seconds=round(s.seconds, 2), playlike=round(s.playlike(), 3),
-                turf=round(s.turf, 3), motion=round(s.motion, 4),
-            ).model_dump())
-        out.sort(key=lambda c: -c["playlike"])
-        return {"videoId": video_id, "shots": len(found), "candidates": out}
-
-    return {"jobId": _job("scan", work)}
+    _video_path(video_id)
+    return {"jobId": _job("scan", video_id=video_id)}
 
 
-@router.get("/jobs/{job_id}", summary="How a scan or a run is getting on")
+def _scan_video(video_id):
+    _tracking()
+    from gridiron_tracking import shots as shotsmod
+    found = shotsmod.segment(str(_video_path(video_id)))
+    out = [Candidate(startFrame=s.start_frame, endFrame=s.end_frame,
+        startSeconds=round(s.start_t, 2), endSeconds=round((s.end_frame + 1) / s.fps, 2),
+        seconds=round(s.seconds, 2), playlike=round(s.playlike(), 3),
+        turf=round(s.turf, 3), motion=round(s.motion, 4)).model_dump() for s in found]
+    out.sort(key=lambda candidate: -candidate["playlike"])
+    return {"videoId": video_id, "shots": len(found), "candidates": out}
+
+
+@router.get("/jobs", summary="Recent durable video-analysis jobs")
+def jobs(limit: int = 50) -> dict:
+    return {"jobs": video_jobs().list(max(1, min(limit, 100)))}
+
+
+@router.get("/jobs/{job_id}", summary="Analysis progress and saved result")
 def job(job_id: str) -> dict:
-    with _lock:
-        j = dict(_jobs[job_id]) if job_id in _jobs else None
-    if j is None:
+    result = video_jobs().get(job_id)
+    if result is None:
         raise HTTPException(404, f"no job {job_id}")
-    return j
+    return result
+
+
+@router.post("/jobs/{job_id}/retry", summary="Retry a failed/cancelled analysis using valid caches")
+def retry_job(job_id: str) -> dict:
+    try:
+        return video_jobs().retry(job_id)
+    except KeyError:
+        raise HTTPException(404, f"no job {job_id}") from None
+
+
+@router.post("/jobs/{job_id}/cancel", summary="Cancel queued work or stop analysis at its next checkpoint")
+def cancel_job(job_id: str) -> dict:
+    try:
+        return video_jobs().cancel(job_id)
+    except KeyError:
+        raise HTTPException(404, f"no job {job_id}") from None
 
 
 # -------------------------------------------------------------------- clips
@@ -466,11 +477,33 @@ def clips() -> dict:
     out = []
     for name in available(SPEC_DIR):
         spec = ClipSpec.load(name, SPEC_DIR)
+        path = RUNS / name / "track.json"
+        status = _track_status(str(path), path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else {"available": False, "problems": []}
         out.append({"clip": name, "title": spec.title,
                     "registered": spec.register.mode == "pinned",
                     "window": [spec.start, spec.stop],
-                    "hasTrack": (RUNS / name / "track.json").exists()})
+                    "hasTrack": status["available"], "hasRawTrack": path.is_file(),
+                    "problems": status["problems"], "sourceUrl": f"/video/clips/{name}/source"})
     return {"clips": out}
+
+
+@lru_cache(maxsize=128)
+def _track_status(path, modified, size):
+    try:
+        data = json.loads(Path(path).read_text())
+        meta = data.get("meta", {}) if isinstance(data, dict) else None
+        if not isinstance(meta, dict) or not isinstance(meta.get("registration", {}), dict):
+            raise ValueError("invalid tracking metadata")
+    except (OSError, ValueError, TypeError):
+        return {"available": False, "problems": ["Tracking output is unreadable; retry analysis."]}
+    invalid = meta.get("registration", {}).get("trustworthy") is False
+    return {"available": not invalid,
+            "problems": ["Field calibration is unreliable; yard-coordinate replay is unavailable."] if invalid else []}
+
+
+@router.get("/clips/{name}/source", summary="Source footage for a clip, including failed field calibration")
+def clip_source(name: str):
+    return FileResponse(_source_path(_load_clip(name)))
 
 
 @router.get("/clips/{name}/frame", summary="A frame, to click field points on")
@@ -603,7 +636,7 @@ def pin(name: str, req: PinRequest) -> dict:
 def run(name: str) -> dict:
     _tracking()
     _load_clip(name)
-    return {"jobId": _job("run", lambda: _render_clip(name)), "clip": name}
+    return {"jobId": _job("run", clip=name), "clip": name}
 
 
 def _render_clip(name):
@@ -657,7 +690,7 @@ def _render_clip(name):
                 else:
                     problems.append("ffmpeg is unavailable; install it for browser-playable previews")
     readiness = _public_play(name) if res.track is not None and res.track.frames else {}
-    return {"clip": name, "problems": problems,
+    return {"clip": name, "problems": problems, "sourceUrl": f"/video/clips/{name}/source",
             "analysisReady":readiness.get("analysisReady",False),
             "analysisBlockers":readiness.get("analysisBlockers",["no tracking frames"]),
             "trackingQuality":readiness.get("trackingQuality"),
@@ -689,17 +722,29 @@ def raw_track(name: str):
     return json.loads(path.read_text())
 
 
-def _prepared(name):
-    raw = raw_track(name)
-    _tracking()
-    from gridiron_tracking.contract import PlayTrack
-    from gridiron_tracking.video_play import prepared
-    spec = _load_clip(name) if (SPEC_DIR / f"{name}.json").is_file() else None
+def _require_field_coordinates(raw, name):
+    if raw.get("meta", {}).get("registration", {}).get("trustworthy") is False:
+        raise HTTPException(422, {"analysisReady": False,
+            "analysisBlockers": ["Field calibration is unreliable; yard-coordinate replay is unavailable."],
+            "sourceUrl": f"/video/clips/{name}/source"})
+
+
+def _require_current_identities(raw, spec):
     if spec and spec.track.full_roster_frame is not None:
         identity = raw.get("meta",{}).get("identity",{})
         if (identity.get("anchorSourceFrame") != spec.track.full_roster_frame or
                 identity.get("operatorAnchors",[]) != spec.track.identity_anchors):
             raise HTTPException(409,"identity configuration changed; rerun the clip before consuming its play")
+
+
+def _prepared(name):
+    raw = raw_track(name)
+    _require_field_coordinates(raw, name)
+    _tracking()
+    from gridiron_tracking.contract import PlayTrack
+    from gridiron_tracking.video_play import prepared
+    spec = _load_clip(name) if (SPEC_DIR / f"{name}.json").is_file() else None
+    _require_current_identities(raw, spec)
     try:
         return prepared(PlayTrack.from_json(raw), spec.bdb if spec else {}, spec.reviewed_pass if spec else {})
     except (ValueError, KeyError) as e:
@@ -709,7 +754,13 @@ def _prepared(name):
 def _public_play(name):
     out, report = _prepared(name)
     from gridiron_tracking.video_play import document
-    return document(out,report)
+    doc = document(out,report)
+    clip = out.meta.get("clip", {})
+    fps = out.meta.get("fps_in")
+    if fps and clip.get("snap_source_frame") is not None:
+        doc["sourceVideo"] = {"url": f"/video/clips/{name}/source",
+            "snapSeconds": clip["snap_source_frame"] / fps}
+    return doc
 
 
 @router.get("/clips/{name}/track", response_model=PlayDetail, summary="Hindsight play JSON, same contract as /plays/{id}")
@@ -724,13 +775,16 @@ def pass_review(name: str, req: PassReviewRequest):
     _tracking()
     from gridiron_tracking.contract import PlayTrack
     from gridiron_tracking.video_play import play_json
+    raw = raw_track(name)
+    _require_field_coordinates(raw, name)
+    _require_current_identities(raw, spec)
     try:
-        doc = play_json(PlayTrack.from_json(raw_track(name)),spec.bdb,req.model_dump(exclude_none=True))
+        play_json(PlayTrack.from_json(raw),spec.bdb,req.model_dump(exclude_none=True))
     except (ValueError,KeyError) as e:
         raise HTTPException(422,str(e)) from e
     spec.reviewed_pass = req.model_dump(exclude_none=True)
     spec.save(SPEC_DIR)
-    return JSONResponse(doc)
+    return JSONResponse(_public_play(name))
 
 
 @router.post("/clips/{name}/identities", summary="Anchor a checked full formation and optional identity corrections")
@@ -781,6 +835,7 @@ def review(name: str):
 
 def _tracking_rows(name):
     raw = raw_track(name)
+    _require_field_coordinates(raw, name)
     _tracking()
     from gridiron_tracking import bdb
     from gridiron_tracking.contract import PlayTrack

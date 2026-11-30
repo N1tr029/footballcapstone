@@ -1,0 +1,46 @@
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using Hindsight.Data;
+using UnityEngine;
+using System;
+
+namespace Hindsight.EditorTools
+{
+    public class VerifyPlayLoader : PlayLoader
+    {
+        public readonly Dictionary<SourceKind, ControlledPlaySource> Sources = new();
+        protected override IPlaySource CreateSource(SourceKind kind) => Sources[kind];
+    }
+
+    public class ControlledPlaySource : IPlaySource
+    {
+        public string Name;
+        public AwaitableCompletionSource<PlayIndex> PendingIndex;
+        public AwaitableCompletionSource<SuggestedList> PendingList;
+        public AwaitableCompletionSource<PlayData> PendingAlternative;
+        public int AlternativeRequests;
+        public readonly Dictionary<string, AwaitableCompletionSource<PlayData>> PendingPlays = new();
+        public PlayIndex Index => new() { schemaVersion = 1, plays = new[] {
+            new PlayIndexEntry { id = "same" }, new PlayIndexEntry { id = "second" }, new PlayIndexEntry { id = "third" } } };
+        public SuggestedList Suggestions => new() { plays = new[] {
+            new SuggestedEntry { playId = "same", reason = Name },
+            new SuggestedEntry { playId = "outside", reason = Name } } };
+        public PlayData Play(string id, bool alternative = false) => new() {
+            schemaVersion = 1, description = Name + ":" + id + (alternative ? ":alternative" : ""),
+            frameRate = 10, players = Array.Empty<PlayerInfo>(), frames = new[] { new FrameData { frameId = 1, players = Array.Empty<PlayerState>() } } };
+        public Awaitable<PlayIndex> LoadIndexAsync() => PendingIndex?.Awaitable ?? Done(Index);
+        public Awaitable<SuggestedList> LoadSuggestedListAsync() => PendingList?.Awaitable ?? Done(Suggestions);
+        public Awaitable<PlayData> LoadPlayAsync(string id) => PendingPlays.TryGetValue(id, out var pending) ? pending.Awaitable : Done(Play(id));
+        public Awaitable<PlayData> LoadSuggestedAsync(string id)
+        {
+            AlternativeRequests++;
+            return PendingAlternative?.Awaitable ?? Done(Play(id, true));
+        }
+        static Awaitable<T> Done<T>(T value)
+        {
+            var completion = new AwaitableCompletionSource<T>(); completion.SetResult(value); return completion.Awaitable;
+        }
+    }
+
+}
+#endif

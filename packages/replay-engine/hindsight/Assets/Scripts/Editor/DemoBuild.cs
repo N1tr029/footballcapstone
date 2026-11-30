@@ -14,8 +14,11 @@ namespace Hindsight.EditorTools
         const string Scene = "Assets/Scenes/Hindsight.unity";
 
         [MenuItem("Hindsight/Prepare Demo")]
-        public static void Prepare()
+        public static void Prepare() => TryPrepare();
+
+        static bool TryPrepare()
         {
+            if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return false;
             if (Resources.Load<TMP_Settings>("TMP Settings") == null)
             {
                 var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.unity.ugui");
@@ -40,11 +43,12 @@ namespace Hindsight.EditorTools
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             AssetDatabase.SaveAssets();
             Debug.Log("[Hindsight] Demo scene prepared.");
+            return true;
         }
 
         public static void BuildMac()
         {
-            Prepare();
+            if (!TryPrepare()) return;
             DemoVerify.Run();
             string pluginPath = "Assets/Plugins/macOS/HindsightFilePicker.bundle";
             var importer = AssetImporter.GetAtPath(pluginPath) as PluginImporter;

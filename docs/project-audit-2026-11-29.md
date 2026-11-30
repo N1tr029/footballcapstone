@@ -11,6 +11,15 @@ API, browser review desk, native upload workflow and local launcher.
 Passing tests and a successful Unity build do not establish tracking accuracy on
 arbitrary footage or a working installation on a clean Mac/Windows machine.
 
+**Functionality follow-up:** the [upload/recovery fixes](functionality-fixes-2026-11-29.md)
+address all seven major issues from this original review. Jobs now persist across
+restarts, native upload and decoded-frame memory are bounded, source switching
+is guarded, and recovery/model-output checks are stricter. The follow-up passed
+615 Python/API tests, a real Mac build, actual backend-crash recovery, native
+app-close/reopen upload recovery and a live passing-clip model review. The initial
+measurements below remain historical; the linked report has the current evidence
+and remaining release gates.
+
 ## Verified evidence
 
 | Area | Evidence | Assessment |
@@ -192,40 +201,42 @@ The initial full-diff review was rejected with `payload_too_large`. The review
 was split into API, tracking, receiver and Unity script scopes against
 `carrier-ball`, excluding large generated/imported art from those source scopes.
 All four scopes completed successfully. **CodeRabbit raised 20 issues: 7 major
-and 13 minor. Three are fixed and tested; 17 remain planned (5 major, 12 minor).**
+and 13 minor. After the functionality follow-up, 14 are fixed, one is partially
+remediated and five remain planned. All seven original major issues are addressed.**
 These source scopes exclude imported/generated art, native picker code and root
 build/launch scripts; those are not claimed as externally code-reviewed. Actual
 build, picker and launch checks are separate evidence above. Functional
 observations above are independent of CodeRabbit. The fixes were validated by
-tests; no second external review of those fixes is claimed.
+tests. A separate follow-up source review raised six further issues, all addressed;
+its coverage and validation limits are recorded in the linked follow-up report.
 
 Per scope: API raised 2 major issues; tracking raised 1 minor; receiver raised
 8 minor; Unity scripts raised 5 major and 4 minor. The first three fixes passed
 59 targeted tests and the final combined suite passed 593 tests. Locations below
-refer to the reviewed snapshot before those fixes. Remaining receiver and Unity
-issues are planned; saved estimates are not treated as validated model accuracy.
+refer to the original reviewed snapshot. Status below includes the follow-up;
+saved estimates are not treated as validated model accuracy.
 
 | Severity | Location | Impact | Concrete fix / validation |
 | --- | --- | --- | --- |
-| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/UI/VideoUploadPanel.cs:74` | Whole-video buffering plus multipart serialization can exhaust RAM before a large upload is transmitted. | Use streamed/file-backed multipart data, retain both upload fields and verify memory stays bounded as file size grows. P0 upload gate. |
-| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:79` | A superseded source switch can roll back the active source after a newer switch succeeds. | Give switches ownership tokens; roll back only the still-owning failed operation. Test reordered Video/ReceiverWhatIf responses. |
-| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:132` | Stale suggestion initialization can mutate the new source's list and replace a play selected later. | Fetch into local results, then verify ownership before mutating suggestions, raising events or loading the first play. Test delayed old initialization after a new user selection. |
-| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:243` | A stale Backend request can insert its alternative into the ReceiverWhatIf cache under the same play ID. | Check ownership before cache insertion and/or scope keys by source generation; test matching IDs with reordered responses. |
-| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/Editor/DemoBuild.cs:30` | Interactive Prepare Demo closes scenes before asking about unsaved edits. | Ask Unity to save/cancel modified scenes before replacement and honor cancellation; retain noninteractive batch behavior. No unsaved-scene loss was observed during this audit. |
+| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/UI/VideoUploadPanel.cs:74` | Whole-video buffering plus multipart serialization can exhaust RAM before a large upload is transmitted. | Fixed in the functionality follow-up: use streamed/file-backed multipart data, retain both upload fields and verify memory stays bounded as file size grows. P0 upload gate. |
+| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:79` | A superseded source switch can roll back the active source after a newer switch succeeds. | Fixed in the functionality follow-up: give switches ownership tokens; roll back only the still-owning failed operation. Test reordered Video/ReceiverWhatIf responses. |
+| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:132` | Stale suggestion initialization can mutate the new source's list and replace a play selected later. | Fixed in the functionality follow-up: fetch into local results, then verify ownership before mutating suggestions, raising events or loading the first play. Test delayed old initialization after a new user selection. |
+| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:243` | A stale Backend request can insert its alternative into the ReceiverWhatIf cache under the same play ID. | Fixed in the functionality follow-up: check ownership before cache insertion and/or scope keys by source generation; test matching IDs with reordered responses. |
+| ⚠️ Major | `packages/replay-engine/hindsight/Assets/Scripts/Editor/DemoBuild.cs:30` | Interactive Prepare Demo closes scenes before asking about unsaved edits. | Fixed in the functionality follow-up: ask Unity to save/cancel modified scenes before replacement and honor cancellation; retain noninteractive batch behavior. No unsaved-scene loss was observed during this audit. |
 | ⚠️ Major | `apps/api/api/video.py:274` | Upload files enter the deduplication candidate namespace before writing/validation finishes. Concurrent requests can select an incomplete candidate. | Fixed: uploads are staged outside the namespace, then atomically published/deduplicated under the upload lock. A concurrent-request test verifies unpublished data is invisible and both requests resolve to one valid source; invalid uploads clean up their staged file. |
 | ⚠️ Major | `apps/api/api/web/app.js:186` | Recorded-library startup failure prevents reading a saved `?job=` URL and resuming an otherwise valid analysis job. | Fixed: a job URL is resumed independently of recorded-library initialization. Startup tests cover job resume, job failure/button recovery and normal recorded startup. |
-| ℹ️ Minor | `packages/counterfactual/gridiron_counterfactual/receiver/whatif.py:200` | The WP converter can train on outcomes from the supposedly held-out game. Completion/EPA cross-scoring alone does not exclude that leakage. | Fit/cache the WP converter with matching game exclusions; test that each evaluation game's outcomes never reach its converter. Regenerate affected WP estimates. Treat as a P1 model-validity gate. |
-| ℹ️ Minor | `packages/counterfactual/reports/receiver_whatif_plays/2022090800_1208.json:1` | Moving simulated football positions report `s:0`, contradicting their displacement and time interval. | Compute speed in the simulation source and regenerate affected outputs; check speed against displacement without altering existing positions/timing. |
+| ℹ️ Minor | `packages/counterfactual/gridiron_counterfactual/receiver/whatif.py:200` | The WP converter can train on outcomes from the supposedly held-out game. Completion/EPA cross-scoring alone does not exclude that leakage. | Partially remediated: matching held-out-game conversion is implemented and tested; unvalidated legacy WP values are withheld in API and clients. Independent scoring/refit regeneration remains pending. |
+| ℹ️ Minor | `packages/counterfactual/reports/receiver_whatif_plays/2022090800_1208.json:1` | Moving simulated football positions report `s:0`, contradicting their displacement and time interval. | Fixed in the functionality follow-up: compute speed in the simulation source and regenerate affected outputs; check speed against displacement without altering existing positions/timing. |
 | ℹ️ Minor | `packages/counterfactual/gridiron_counterfactual/receiver/export.py:129` | Export deletes served alternatives before replacement generation succeeds; a missing cache can remove usable data. | Stage all new records/plays, publish only after successful generation, then remove obsolete outputs. Inject a generation failure and verify prior served files remain readable. |
-| ℹ️ Minor | `packages/counterfactual/gridiron_counterfactual/receiver/api.py:57` | Valid JSON lines containing `null` or arrays can abort loading all receiver records. | Validate record objects/IDs before indexing and skip malformed entries; test malformed lines surrounding valid records. |
+| ℹ️ Minor | `packages/counterfactual/gridiron_counterfactual/receiver/api.py:57` | Valid JSON lines containing `null` or arrays can abort loading all receiver records. | Fixed in the functionality follow-up: validate record objects/IDs before indexing and skip malformed entries; test malformed lines surrounding valid records. |
 | ℹ️ Minor | `packages/counterfactual/gridiron_counterfactual/receiver/tackles.py:141` | Tackle reports use only credited plays as the denominator, inflating costly-miss shares. | Track all successfully processed plays separately and use that denominator; test two processed plays with credit on only one. |
 | ℹ️ Minor | `packages/counterfactual/gridiron_counterfactual/receiver/tackles.py:132` | A scan with no contacts returns DataFrames without columns, breaking reports/CLI grouping. | Define empty-result schemas for misses and credits; test no-contact scans and zero-count reports. |
 | ℹ️ Minor | `packages/counterfactual/gridiron_counterfactual/receiver/targets.py:175` | A throw-frame offset beyond available footage can index an empty table and abort processing. | Check requested-frame availability before accessing direction/features; test valid and out-of-range offsets. |
 | ℹ️ Minor | `packages/counterfactual/gridiron_counterfactual/receiver/value.py:182` | Sparse calibration bins or constant predictions can serialize nonstandard `NaN` JSON values. | Skip empty bins, convert undefined measurements to null and serialize with `allow_nan=False`; test small and constant-result evaluations. |
-| ℹ️ Minor | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:63` | Starting directly in ReceiverWhatIf mode leaves its toggle without a game source to return to. | Choose Backend as the return source for Video/ReceiverWhatIf startup; preserve StreamingAssets offline startup. Test all serialized source modes. |
-| ℹ️ Minor | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:221` | A failed suggestion fetch marks a suggestion selected while the recording is still displayed, so toggling cannot retry directly. | Commit suggested selection only with a successfully loaded play; test failure and retry without changing the displayed selection. |
-| ℹ️ Minor | `packages/replay-engine/hindsight/Assets/Scripts/Playback/PlayerView.cs:67` | Reused actors can lose the `~` estimated-position suffix because their cached estimation flag remains true after label reset. | Reset label and cached state together; test switching between clips that reuse an already-estimated actor. |
-| ℹ️ Minor | `packages/replay-engine/hindsight/Assets/Scripts/Playback/PlayTimeline.cs:269` | Explicit carrier IDs can pull an incomplete pass's dead ball back toward a player's hands after arrival. | Return no holder/zero weight for dead-ball frames; test incomplete arrivals with carrier IDs and preserve completed-pass possession. |
+| ℹ️ Minor | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:63` | Starting directly in ReceiverWhatIf mode leaves its toggle without a game source to return to. | Fixed in the functionality follow-up: choose Backend as the return source for Video/ReceiverWhatIf startup; preserve StreamingAssets offline startup. Test all serialized source modes. |
+| ℹ️ Minor | `packages/replay-engine/hindsight/Assets/Scripts/Data/PlayLoader.cs:221` | A failed suggestion fetch marks a suggestion selected while the recording is still displayed, so toggling cannot retry directly. | Fixed in the functionality follow-up: commit suggested selection only with a successfully loaded play; test failure and retry without changing the displayed selection. |
+| ℹ️ Minor | `packages/replay-engine/hindsight/Assets/Scripts/Playback/PlayerView.cs:67` | Reused actors can lose the `~` estimated-position suffix because their cached estimation flag remains true after label reset. | Fixed in the functionality follow-up: reset label and cached state together; test switching between clips that reuse an already-estimated actor. |
+| ℹ️ Minor | `packages/replay-engine/hindsight/Assets/Scripts/Playback/PlayTimeline.cs:269` | Explicit carrier IDs can pull an incomplete pass's dead ball back toward a player's hands after arrival. | Fixed in the functionality follow-up: return no holder/zero weight for dead-ball frames; test incomplete arrivals with carrier IDs and preserve completed-pass possession. |
 | ℹ️ Minor | `packages/tracking/gridiron_tracking/hindsight.py:370` | A truncated existing index raises a JSON parse error and prevents all subsequent regeneration. | Fixed: regenerate from tracks when the old index is invalid, preserve metadata when valid, and atomically replace the index. Both metadata preservation and damaged-index recovery are tested. |
 
 ## Fixes already made during integration checks

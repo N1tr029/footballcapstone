@@ -41,6 +41,41 @@ def test_wrong_earlier_person_refuses_repair_and_leaves_everything_unchanged():
     assert not result["accepted"] and accepted==before
 
 
+def test_matching_seam_is_rejected_when_another_identity_fits_equally_well():
+    accepted,_,_ = fixture()
+    accepted[6]["b"] = accepted[6]["a"][:]
+    before = deepcopy(accepted)
+    reverse = {6:{"a":box(.6)}, 9:{"a":box(.9)}}
+    result = repair_one(accepted,reverse,"a",6,30)
+    assert not result["accepted"] and "uniquely" in result["reason"]
+    assert accepted == before
+
+
+def test_a_correct_seam_cannot_authorize_a_jump_to_an_unoccupied_different_body():
+    import numpy as np
+    from types import SimpleNamespace
+    accepted,_,_ = fixture(); before = deepcopy(accepted)
+    reverse = {6:{"a":box(.6)}, 9:{"a":box(30)}, 12:{"a":box(1.2)}}
+    registration = SimpleNamespace(to_field=lambda frame,points:np.asarray(points))
+    result = repair_one(accepted,reverse,"a",6,30,registration=registration,fps=30)
+    assert not result["accepted"] and "jump" in result["reason"]
+    assert accepted == before
+
+
+def test_partial_torso_masks_leave_estimated_gaps_without_discarding_valid_recovery():
+    import numpy as np
+    from types import SimpleNamespace
+    accepted,_,_ = fixture()
+    before_other = {f:p["b"][:] for f,p in accepted.items()}
+    reverse = {6:{"a":box(.6)}, 9:{"a":[.9,0,5.9,4]}, 12:{"a":box(1.2)}, 15:{"a":box(1.5)}}
+    registration = SimpleNamespace(to_field=lambda frame,points:np.asarray(points))
+    result = repair_one(accepted,reverse,"a",6,15,registration=registration,fps=30)
+    assert result["accepted"] and result["partialBodyFrames"] == [9]
+    assert "a" not in accepted[9]
+    assert accepted[12]["a"] == box(1.2) and accepted[15]["a"] == box(1.5)
+    assert {f:p["b"] for f,p in accepted.items()} == before_other
+
+
 def test_one_later_flash_or_no_later_body_does_not_authorize_backward_recovery():
     accepted,masks,bodies=fixture()
     for f in range(9,43,3):accepted[f].pop("a",None)

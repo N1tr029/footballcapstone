@@ -187,13 +187,18 @@ The committed [automatic play JSON](examples/nfl_sf_sea_auto.play.json) and
 - Eight backward checks: seven matched their earlier seams, one abstained.
   This sample required no swap/gap edits from those checks; it does not establish
   identity accuracy for other footage.
+- Thirteen individual recovery checks accepted eleven reverse traces, restoring
+  36 missing source samples and correcting ten drifted ones. The defender behind
+  the QB (`p16`) reconnects; four torso-only samples stay estimated because their
+  feet are not visible. The latest replay has 1,381 observed and 753 estimated
+  player samples.
 - No jersey numbers passed temporal consensus on this broadcast. They remain
   unknown instead of being assigned guesses.
 - The real play model runs on 13 recently observed players at release and returns
   a low-confidence video recommendation. Missing defenders still affect it.
 
 These are results on one clip, not a broad accuracy benchmark. Detector agreement
-is about 97.5% after exclusive body matching and individual recovery (previously 81.5%); that measures
+is about 97.1% after exclusive body matching and individual recovery (previously 81.5%); that measures
 geometry overlap, not identity correctness. A fixed roster
 does not establish 22 continuously accurate trajectories.
 
@@ -212,9 +217,10 @@ The [raw track](examples/nw_michigan_auto.track.json) and
 [play JSON](examples/nw_michigan_auto.play.json) are genuine automatic outputs.
 
 `/video/examples/oregon_wsu_auto/tracking` provides another automatic result:
-19 stable IDs on 62 replay frames, six accepted individual reverse checks,
-20 missing source samples recovered and one drifted sample corrected. It also
+19 stable IDs on 62 replay frames, five of six individual reverse checks accepted,
+16 missing source samples recovered and one drifted sample corrected. It also
 withholds pass review because no ball flight is established. See the
+[latest functionality checks](functionality-fixes-2026-11-29.md) and the earlier
 [multi-clip validation report](video-upload-validation.md) for test conditions,
 observed versus estimated sample counts and remaining limits.
 
@@ -255,7 +261,11 @@ low-confidence demonstration, not validated football advice.
 | Upload | `POST /video/uploads`, multipart `file` | `videoId`, `analysisJobId`, source URL and media metadata; `autoAnalyze=false` opts out |
 | Analyze automatically | `POST /video/{videoId}/analyze` | Job ticket; no annotations required |
 | Find plays | `POST /video/{videoId}/scan` | Job ticket with candidate windows |
-| Poll | `GET /video/jobs/{jobId}` | `running`, `done`, `failed`; result/error |
+| Poll | `GET /video/jobs/{jobId}` | `queued`, `running`, `done`, `failed`, `cancelled`; persisted progress/result/error |
+| Recent jobs | `GET /video/jobs?limit=50` | Saved tickets and results, newest first |
+| Retry | `POST /video/jobs/{jobId}/retry` | Reuse a failed/cancelled ticket and valid caches; an active duplicate returns its existing ticket |
+| Cancel | `POST /video/jobs/{jobId}/cancel` | Cancel queued work immediately; running work stops at an analysis checkpoint |
+| Source footage | `GET /video/clips/{name}/source` | Original video, including clips without trustworthy field calibration |
 | Create clip | `POST /video/clips` | Named clip spec |
 | Inspect image | `GET /video/clips/{name}/frame?f={sourceFrame}` | JPEG with original pixel dimensions in headers |
 | Auto-calibrate | `POST /video/clips/{name}/register` | Registration result; may need clicked points |
@@ -400,6 +410,7 @@ not synchronized ground-truth tracking.
 - `provenance.identity.reacquisitionChecks` records each single-player backward
   pass: player ID, earlier/later source frames, supporting later sightings, seam
   agreement, recovered/corrected frames and any rejection reason. The
+  `partialBodyFrames` list identifies torso-only masks withheld as foot observations.
   `trackingQuality.reacquisitionChecks` count is separate from paired crossing
   checks. This recovers observations from video rather than merely filling a
   display path between two points.

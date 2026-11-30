@@ -112,7 +112,9 @@ def cross_score(table: pd.DataFrame, folds: int = FOLDS, refits: int = REFITS, l
     parts = []
     splitter = GroupKFold(n_splits=folds)
     for k, (tr, te) in enumerate(splitter.split(table, groups=table["gameId"])):
-        parts.append(score(fit(table.iloc[tr], refits=refits, seed=k), table.iloc[te]))
+        part = score(fit(table.iloc[tr], refits=refits, seed=k), table.iloc[te])
+        part["evaluation_fold"] = k
+        parts.append(part)
         if log:
             log(f"fold {k + 1}/{folds}: scored {table.iloc[te].groupby(bdb2025.KEY).ngroups} throws")
     return pd.concat(parts).sort_index()
@@ -197,8 +199,31 @@ def check(decisions: pd.DataFrame) -> dict:
 def run(table: pd.DataFrame, log=None) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     """The whole thing: cross-score every throw, decide, and check against what happened."""
     scored = cross_score(table, log=log)
-    decisions = decide(scored, wp_model=winprob.load_or_train())
+    decisions = cross_decide(scored)
     return scored, decisions, check(decisions)
+
+
+def cross_decide(scored: pd.DataFrame, situations: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The WP converter must exclude the same games as the receiver fits.
+
+    Never use the global all-games converter for out-of-game evaluation. Older
+    scored caches lack fold membership and must be regenerated before this step.
+    """
+    if "evaluation_fold" not in scored:
+        raise ValueError("Scored data lacks held-out folds; regenerate it before evaluating win probability")
+    situations = winprob.situations() if situations is None else situations
+    parts = []
+    for _, held_out in scored.groupby("evaluation_fold", sort=True):
+        excluded = sorted(int(g) for g in held_out["gameId"].unique())
+        training = situations[~situations["gameId"].isin(excluded)]
+        if training.empty:
+            raise ValueError("No independent games remain for the win-probability converter")
+        model = winprob.train(training)
+        decisions = decide(held_out, wp_model=model)
+        decisions["wp_cross_fitted"] = "wp_gap" in decisions
+        decisions["wp_excluded_games"] = [excluded] * len(decisions)
+        parts.append(decisions)
+    return pd.concat(parts, ignore_index=True).sort_values(bdb2025.KEY).reset_index(drop=True)
 
 
 def describe(decision: pd.Series, scored_play: pd.DataFrame) -> dict:
@@ -223,9 +248,12 @@ def describe(decision: pd.Series, scored_play: pd.DataFrame) -> dict:
         "alternative": receiver(decision["alternative"]) if has_alt else None,
         "epa_gap": {"expected": round(float(decision["gap"]), 2), "low": round(float(decision["gap_low"]), 2),
                     "high": round(float(decision["gap_high"]), 2)},
+        "winProbabilityAvailable": bool(decision.get("wp_cross_fitted", False)),
+        "validation": {"winProbabilityOutOfGame": bool(decision.get("wp_cross_fitted", False)),
+                       "excludedGames": decision.get("wp_excluded_games", [])},
         "win_prob_gap": ({"expected": round(float(decision["wp_gap"]), 4), "low": round(float(decision["wp_gap_low"]), 4),
                           "high": round(float(decision["wp_gap_high"]), 4)}
-                         if "wp_gap" in decision.index and pd.notna(decision["wp_gap"]) else None),
+                         if decision.get("wp_cross_fitted", False) and "wp_gap" in decision.index and pd.notna(decision["wp_gap"]) else None),
         "confidence": round(float(decision["agreement"]), 2),
         "options": [receiver(i) for i in scored_play.sort_values("exp_epa", ascending=False)["nflId"]],
         "what_happened": {"pass_result": decision["pass_result"],

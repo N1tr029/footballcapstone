@@ -265,6 +265,7 @@ low-confidence demonstration, not validated football advice.
 | Recent jobs | `GET /video/jobs?limit=50` | Saved tickets and results, newest first |
 | Retry | `POST /video/jobs/{jobId}/retry` | Reuse a failed/cancelled ticket and valid caches; an active duplicate returns its existing ticket |
 | Cancel | `POST /video/jobs/{jobId}/cancel` | Cancel queued work immediately; running work stops at an analysis checkpoint |
+| List clips | `GET /video/clips` | Clip entries include `sourceVideoId`, `sourceFilename` and `displayTitle`; group uploads by `sourceVideoId`, not filename |
 | Source footage | `GET /video/clips/{name}/source` | Original video, including clips without trustworthy field calibration |
 | Create clip | `POST /video/clips` | Named clip spec |
 | Inspect image | `GET /video/clips/{name}/frame?f={sourceFrame}` | JPEG with original pixel dimensions in headers |

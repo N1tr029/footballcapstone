@@ -59,7 +59,7 @@ That UI change has not received a new CodeRabbit review; its external submission
   Source updates wait for the actual decoded frame rather than seek completion alone.
 - Windows backend CI passed detector inference, API/model, upload, H.264 preview,
   separate libraries, filename persistence and retrospective ball correction checks at
-  commit `95ca826` (run `46491131910`). A real Windows GUI launch remains
+  commit `cc022c7` (run `46504560568`). A real Windows GUI launch remains
   a separate acceptance check.
   Publisher signing/notarization and clean-computer first-run downloads remain unverified.
 
@@ -107,10 +107,10 @@ gaps are rebuilt from both ends and labeled interpolated; unresolved intervals s
 unknown. Saved-upload replay JSON and BDB rows/CSV apply the same revision while keeping
 raw tracking available. See [ball consistency validation](ball-consistency-2026-11-30.md).
 
-The native **What-if** action now reviews the selected recording instead of switching
+The native **Show suggested play** action now reviews the selected recording instead of switching
 to the unrelated BUF–LA example library. **Back to original**, the inspector action and **S** keep
 the same clip identity. Unsupported uploads remain selected and show an explanation;
-the separate example library is explicitly labeled **Samples → What-if demos**. Unity loader
+example footage is available through **Settings & help → Try an example video**. Unity loader
 regressions cover a non-default uploaded clip, return to its actual recording, and an
 unavailable review that makes no alternative request and preserves the source/selection.
 Mac native acceptance confirmed the Oregon upload's explanation without changing clips,
@@ -119,10 +119,9 @@ Both platform release builds passed the expanded loader verification on November
 Evidence: `runs/demo/native-upload-what-if-context.jpg` and
 `runs/demo/native-supported-what-if-context.jpg`. Windows GUI acceptance remains outstanding.
 
-Each timeline card in the receiver what-if library is a separate original play eligible
-for a receiver comparison. Cards now show the original-to-alternative receiver names and
-explicitly label the original result. The replay badge identifies Actual play versus
-Simulated; model completion and expected-points values are separated from actual yards.
+The Data library filters to original plays eligible for a receiver comparison.
+Suggested play remains attached to that original play. The replay badge identifies
+Original play versus Suggested play; model estimates remain separate from actual results.
 
 Native video previews download an atomic, cached H.264 copy of the analyzed source window
 to a temporary local file before decoding.
@@ -136,8 +135,8 @@ this limitation in provenance and review notes.
 
 ## Preview artifacts
 
-- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,080,349 bytes).
-- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,393,707 bytes).
+- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,083,507 bytes).
+- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,399,132 bytes).
 - Both archives passed CRC checks and contain the platform-specific local service.
   The Windows archive combines the local Unity player with the successful Windows CI backend.
 - SHA-256 values are recorded in `runs/demo/desktop-preview-artifacts.json`.

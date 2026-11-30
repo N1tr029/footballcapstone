@@ -23,12 +23,16 @@ namespace Hindsight.Data
             PlayIndex index = await recorded.LoadIndexAsync();
             var list = await Get<Listing>("/receiver-whatif?flagged=true");
             var available = new HashSet<string>();
+            var labels = new Dictionary<string,string>();
             foreach (var entry in list.plays ?? Array.Empty<Entry>())
-                if (entry.hasSimulated) available.Add(entry.playId);
+                if (entry.hasSimulated){available.Add(entry.playId);labels[entry.playId]=$"{entry.chosen} → {entry.alternative}";}
             index.plays = Array.FindAll(index.plays, p => available.Contains(p.id));
             var paired = new List<SuggestedEntry>();
             foreach (var entry in index.plays)
+            {
+                entry.whatIfLabel=labels[entry.id];
                 paired.Add(new SuggestedEntry { playId = entry.id, reason = "Receiver what-if (model estimate)" });
+            }
             suggestions = paired.ToArray();
             if (suggestions.Length == 0) throw new Exception("No exported receiver what-if replays exist for this game.");
             return index;
@@ -77,7 +81,7 @@ namespace Hindsight.Data
 
         static string Escape(string value) => UnityWebRequest.EscapeURL(value);
         [Serializable] class Listing { public Entry[] plays; }
-        [Serializable] class Entry { public string playId; public bool hasSimulated; }
+        [Serializable] class Entry { public string playId,chosen,alternative; public bool hasSimulated; }
     }
 
     [Serializable] public class ReceiverReview

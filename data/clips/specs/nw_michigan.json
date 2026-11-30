@@ -9,7 +9,7 @@
   "out_fps": 12,
   "distance_yards": 6,
   "title": "Northwestern at Michigan (FOX) - elevated sideline",
-  "notes": "The reference clip. Registration read off frame 150 by the vision model, halves derived from the number sequence, then snapped onto the painted yard lines: alignment 1.12 -> 3.53. Pinned so the render loop is deterministic and fast.",
+  "notes": "Automatic reanalysis: detected calibration, a fixed SAM2 roster and future-assisted single-player recovery. No operator identities, pinned homography or reviewed pass events.",
   "bdb": {},
   "reviewed_pass": {},
   "detect": {

@@ -29,6 +29,14 @@ def test_saved_automatic_example_runs_actual_shared_review(client):
     assert forecast['simulated'] and forecast['simulationStartFrameId']>0
     assert len(forecast['players'])==22
     assert response.json()['recommendation']['confidence']=='low'
+    scenario=forecast['provenance']['alternativeBall']
+    assert not scenario['flightTimingModeled'] and scenario['outcome']=='unknown'
+    simulated=forecast['frames'][forecast['simulationStartFrameId']-1:]
+    assert all(frame['ball']['dataOrigin']=='model_alternative_path' and not frame['ball'].get('carrierNflId') for frame in simulated)
+    target=next(p['nflId'] for p in forecast['players'] if p['trackId']==scenario['targetPlayerId'])
+    endpoint=next(p for p in simulated[-1]['players'] if p['nflId']==target)
+    assert abs(simulated[-1]['ball']['x']-endpoint['x'])<.5 and abs(simulated[-1]['ball']['y']-endpoint['y'])<.5  # display smoothing may shift the marker slightly
+    assert not any('pass_outcome_caught' in f['events'] for f in simulated)
     assert 'sourceVideo' not in forecast, 'Saved examples must not advertise a missing local source'
     run=client.post('/video/examples/oregon_wsu_auto/review')
     assert run.status_code==422 and run.json()['detail']['analysisBlockers']

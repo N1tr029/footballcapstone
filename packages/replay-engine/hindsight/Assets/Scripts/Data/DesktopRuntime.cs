@@ -31,7 +31,7 @@ namespace Hindsight.Data
             if(await RefreshAsync())return true;
             if(!Uri.TryCreate(api,UriKind.Absolute,out var uri)||!uri.IsLoopback)return false;
             string root=Application.platform==RuntimePlatform.OSXPlayer
-                ? Path.GetFullPath(Path.Combine(Application.dataPath,"../Resources/Backend"))
+                ? Path.Combine(Application.dataPath,"Resources/Backend")
                 : Path.Combine(Application.dataPath,"Backend");
             string executable=Path.Combine(root,Application.platform==RuntimePlatform.WindowsPlayer?"HindsightBackend.exe":"HindsightBackend");
             if(!File.Exists(executable)){Message="Explore samples while the analysis service is offline.";Changed?.Invoke();return false;}

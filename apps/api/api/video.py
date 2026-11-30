@@ -953,7 +953,7 @@ def _review_play(out, report):
     if path not in sys.path:
         sys.path.insert(0,path)
     from gridiron_counterfactual.review import review_play
-    from gridiron_counterfactual.forecast import continue_play
+    from gridiron_counterfactual.forecast import with_alternative_ball, ILLUSTRATIVE_BALL_NOTE
     from gridiron_tracking.hindsight import to_play_json
     try:
         result = review_play(out)
@@ -961,14 +961,19 @@ def _review_play(out, report):
         raise HTTPException(503,str(e)) from e
     except ValueError as e:
         raise HTTPException(422,str(e)) from e
-    combined = to_play_json(continue_play(out,result.forecast))
+    scenario=with_alternative_ball(out,result.forecast,result.recommendation)
+    combined = to_play_json(scenario)
+    if scenario.meta.get("alternative_ball"):
+        combined.setdefault("provenance",{})["alternativeBall"]=scenario.meta["alternative_ball"]
+        result.notes.append(ILLUSTRATIVE_BALL_NOTE)
     start = result.forecast.frames[0].t
     combined["simulationStartFrameId"] = min(i+1 for i,f in enumerate(out.frames) if f.t >= start)
     from gridiron_tracking.replay_stability import stabilize_document
     combined=stabilize_document(combined)
     mapping=_source_mapping(out,out.meta.get('clip',{}).get('name'))
     if mapping:combined['sourceVideo']=mapping
-    return {**result.to_json(),"trackingQuality":out.meta["tracking_quality"],
+    return {**result.to_json(),"trackingQuality":{**out.meta["tracking_quality"],
+            "notes":[*out.meta["tracking_quality"].get("notes",[]),*([ILLUSTRATIVE_BALL_NOTE] if scenario.meta.get("alternative_ball") else [])]},
             "forecast":combined}
 
 

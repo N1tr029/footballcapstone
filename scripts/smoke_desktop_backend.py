@@ -24,10 +24,28 @@ def main():
             assert request('/desktop/status')['backendReady']
             with urllib.request.urlopen(base+'/demo') as response:assert b'HINDSIGHT' in response.read()
             with urllib.request.urlopen(base+'/demo/app.js') as response:assert b'kitColor' in response.read()
+            sample=folder/'sample.mp4'
+            subprocess.run([str(ffmpeg),'-hide_banner','-loglevel','error','-y','-f','lavfi','-i',
+                'color=c=green:s=320x180:r=30','-t','0.4','-c:v','mpeg4',str(sample)],check=True)
+            boundary='hindsight-smoke'
+            body=(f'--{boundary}\r\nContent-Disposition: form-data; name="autoAnalyze"\r\n\r\nfalse\r\n'
+                  f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="sample.mp4"\r\nContent-Type: video/mp4\r\n\r\n').encode()+sample.read_bytes()+f'\r\n--{boundary}--\r\n'.encode()
+            upload=urllib.request.Request(base+'/video/uploads',data=body,headers={'Content-Type':'multipart/form-data; boundary='+boundary})
+            with urllib.request.urlopen(upload) as response:vid=json.load(response)['videoId']
+            payload={'videoId':vid,'name':'preview','startFrame':0,'stopFrame':12}
+            create=urllib.request.Request(base+'/video/clips',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
+            with urllib.request.urlopen(create) as response:assert response.status==200
+            with urllib.request.urlopen(base+'/video/clips/preview/source-preview.mp4') as response:
+                preview=folder/'preview.mp4';preview.write_bytes(response.read())
+            import cv2
+            cap=cv2.VideoCapture(str(preview));codec=int(cap.get(cv2.CAP_PROP_FOURCC));ok,_=cap.read();cap.release()
+            assert ok and ''.join(chr((codec>>(8*i))&255) for i in range(4)) in ('avc1','h264')
             play=request('/video/examples/nw_michigan_auto/tracking')
-            assert len(play['players'])==21
+            assert len(play['players'])==22
             review=request('/video/examples/nfl_sf_sea_auto/review',post=True)
             assert review['forecast']['simulated'] and review['forecast']['simulationStartFrameId']>0
+            future=review['forecast']['frames'][review['forecast']['simulationStartFrameId']-1:]
+            assert all(frame['ball']['dataOrigin']=='model_alternative_path' for frame in future)
             print(json.dumps({'health':health,'examplePlayers':len(play['players']),'forecastFrames':len(review['forecast']['frames'])}))
         finally:
             process.terminate()

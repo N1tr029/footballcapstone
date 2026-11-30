@@ -280,7 +280,7 @@ namespace Hindsight.UI
 
         Node CreatePlay(RectTransform parent, PlayIndexEntry e, int index)
         {
-            var node = new Node { Kind = Kind.Play, First = index, Last = index, BaseColor = PlayColor(e) };
+            var node = new Node { Kind = Kind.Play, First = index, Last = index, BaseColor = loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf?new Color32(35,58,75,255):PlayColor(e) };
             node.Rect = CreateRect($"Play {e.playId}", parent);
             node.Background = node.Rect.gameObject.AddComponent<Image>();
             node.Background.color = node.BaseColor;
@@ -306,9 +306,12 @@ namespace Hindsight.UI
                 Hook(node);
                 return node;
             }
-            node.Label.text = $"<size=80%>{e.down}&{e.yardsToGo}</size>\n{ResultText(e)}";
+            bool whatIf=loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf;
+            node.Label.text = whatIf
+                ? $"<size=75%>WHAT-IF CASE · {Ordinal(e.down)} & {e.yardsToGo}</size>\n{ReviewUi.Safe(e.whatIfLabel??"Receiver alternative")}\n<size=80%>Actual result: {ActualResultText(e)}</size>"
+                : $"<size=80%>{e.down}&{e.yardsToGo}</size>\n{ResultText(e)}";
 
-            node.HoverText = $"{QuarterName(e.quarter)} {e.gameClock}  {e.possessionTeam} {Ordinal(e.down)} & {e.yardsToGo}  " +
+            node.HoverText = (whatIf?"What-if case: "+ReviewUi.Safe(e.whatIfLabel)+" · Actual result: "+ActualResultText(e)+"\n":"") + $"{QuarterName(e.quarter)} {e.gameClock}  {e.possessionTeam} {Ordinal(e.down)} & {e.yardsToGo}  " +
                              $"<color=#{Hex(MutedText)}>{e.description}</color>";
             Hook(node);
             return node;
@@ -384,6 +387,12 @@ namespace Hindsight.UI
                 case "scramble": return new Color32(0x2E, 0x9C, 0x9C, 0xFF);
                 default: return new Color32(0x4A, 0x52, 0x5C, 0xFF); // kneel, spike
             }
+        }
+
+        static string ActualResultText(PlayIndexEntry e)
+        {
+            string result=ResultText(e);
+            return result=="Inc"?"incomplete pass":result=="INT"?"interception":result=="TD"?"touchdown":result+" yd";
         }
 
         static string ResultText(PlayIndexEntry e)

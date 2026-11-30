@@ -250,5 +250,6 @@ namespace Hindsight.Data
         public int yardsGained;
         public bool touchdown;
         public string description;
+        public string whatIfLabel;
     }
 }

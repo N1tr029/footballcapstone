@@ -22,6 +22,7 @@ Do not change that string without reading the other side.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 import numpy as np
@@ -29,7 +30,7 @@ import pandas as pd
 
 from gridiron_tracking import kinematics, orientation
 from gridiron_tracking.contract import (
-    RATE, PlayTrack, PlayerFrame, RosterEntry, TrackingFrame, wrap_deg,
+    RATE, Ball, PlayTrack, PlayerFrame, RosterEntry, TrackingFrame, wrap_deg,
 )
 
 from gridiron_tracking.sources.ngs import player_key as _key
@@ -193,6 +194,42 @@ def continue_play(source: PlayTrack, forecast: PlayTrack) -> PlayTrack:
                                  if k not in source.roster}}
     frames = [f for f in source.frames if f.t < cut] + list(forecast.frames)
     return PlayTrack(meta=meta, roster=roster, frames=frames)
+
+
+ILLUSTRATIVE_BALL_NOTE = (
+    "The alternative ball path is an illustrative interpolation to the suggested receiver. "
+    "Flight timing and a catch outcome are not predicted."
+)
+
+
+def with_alternative_ball(source: PlayTrack, predicted: PlayTrack, recommendation) -> PlayTrack:
+    """Add a labeled display hypothesis; never change observed tracking or model scores."""
+    combined=deepcopy(continue_play(source,predicted))
+    if recommendation is None:return combined
+    from gridiron_tracking.hindsight import nfl_ids
+    evidence=recommendation.evidence
+    target_id=evidence.get("best_alternative_receiver_id") or evidence.get("targeted_receiver_id")
+    target=next((pid for pid,nfl_id in nfl_ids(combined).items() if nfl_id==target_id),None)
+    release=next((f for f in source.frames if "pass_forward" in f.events and f.ball is not None),None)
+    arrival=combined.frames[-1]
+    endpoint=arrival.players.get(target)
+    if release is None or endpoint is None or arrival.t<=release.t:return combined
+    for frame in combined.frames:
+        if frame.t<=release.t:continue
+        fraction=(frame.t-release.t)/(arrival.t-release.t)
+        frame.ball=Ball(x=release.ball.x+(endpoint.x-release.ball.x)*fraction,
+                        y=release.ball.y+(endpoint.y-release.ball.y)*fraction,source="model_alternative_path")
+    arrival.events.append("pass_arrived")
+    # A factual catch/carrier on the original throw does not establish a catch
+    # for this alternative. Keep possession only through the observed release.
+    combined.meta["passResult"]="unknown"
+    ball=deepcopy(combined.meta.get("ball",{}))
+    release_count=sum(f.t<=release.t for f in combined.frames)
+    ball["carriers"]={key:pid for key,pid in ball.get("carriers",{}).items() if int(key)<=release_count}
+    combined.meta["ball"]=ball
+    combined.meta["alternative_ball"]={"targetPlayerId":target,"origin":"illustrative_interpolation",
+                                      "flightTimingModeled":False,"outcome":"unknown"}
+    return combined
 
 
 def predict(

@@ -7,7 +7,7 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
 ## Functional changes
 
 - Kit identity determines team colors even when offense and defense are unknown. The
-  Michigan automatic example retains 21 identities: 11 Team A, 9 Team B and 1 unassigned.
+  refreshed Michigan automatic example retains 22 identities, 11 on each team.
   The application does not create unseen athletes just to display 11 versus 11.
 - Legacy tracks exceeding 22 identities or 11 on one team are refused as field replays.
   Library repair actions rebuild them automatically using SAM2 and no manual hints.
@@ -23,16 +23,20 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
 
 ## Validation
 
-- Full regression suite: **631 passed in 75.62 seconds**.
+- Full regression suite: **634 passed in 57.33 seconds**.
 - Unity release-mode Mac and Windows builds succeeded with data/timeline/loader checks.
 - Frozen Mac backend smoke check passed without a repository interpreter: 122 served plays,
-  21-player Michigan example, static browser assets, and a real 69-frame Suggested forecast.
-- Native checks: library search, Michigan's distinct kits/21 retained players, replay
+  22-player Michigan example, static browser assets, and a real 69-frame Suggested forecast.
+- Native checks: library search, Michigan's distinct kits/retained players, replay
   controls, and switching Suggested back to Original. Browser checks: model comparison
   and the legacy Michigan roster refusal with an enabled repair action.
-- A real automatic repair of the older Michigan clip and the fresh packaged-native upload
-  acceptance test are being completed; their final results belong below before release.
-- Windows backend CI and a real Windows GUI launch remain separate acceptance checks.
+- The older Michigan track was rebuilt automatically: 46 fragmented IDs became 22 fixed IDs
+  (11 per team), with no new IDs after the anchor. Single-player backward recovery accepted
+  6 of 9 checks, filled 60 missing samples and corrected 4 misplaced samples; crossing checks
+  corrected 2 more. Unsupported pass evidence remains blocked.
+- Packaged-native acceptance is being completed. The Mac startup check caught and fixed a bundle-relative backend path error before the fresh upload test.
+- Windows backend CI passed its packaged API/model check. A real Windows GUI launch remains
+  a separate acceptance check.
   Publisher signing/notarization and clean-computer first-run downloads remain unverified.
 
 ## CodeRabbit review
@@ -69,3 +73,19 @@ Unity paths above and below are under `packages/replay-engine/hindsight/`.
 Registration paths are under `packages/tracking/gridiron_tracking/`.
 Tests cover spec revision races, custom/bundled weights, malformed rosters, color groups,
 failed writes, model unload failures and reader/release synchronization.
+
+## What-if clarity and video playback
+
+Each timeline card in the receiver what-if library is a separate original play eligible
+for a receiver comparison. Cards now show the original-to-alternative receiver names and
+explicitly label the original result. The replay badge identifies Actual play versus
+Simulated; model completion and expected-points values are separated from actual yards.
+
+Native video previews use an atomic, cached H.264 copy of the analyzed source window.
+This handles VP9 footage that the Mac native decoder cannot read directly and keeps the
+trimmed preview aligned to the replay's snap reference.
+
+Video Suggested forecasts include an explicitly illustrative ball path to the suggested
+receiver. Player forecasts and model scores are unchanged. Flight timing and a catch
+outcome are not predicted; the JSON marks the path as model_alternative_path and records
+this limitation in provenance and review notes.

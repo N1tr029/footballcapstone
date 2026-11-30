@@ -138,7 +138,7 @@ def test_real_automatic_fixture_recovers_the_defender_near_the_passer():
 def test_real_second_clip_repairs_repeated_losses_without_inventing_a_full_roster():
     from gridiron_tracking.contract import PlayTrack
     from gridiron_tracking.video_play import play_json
-    path=Path(__file__).resolve().parents[3]/"docs/examples/nw_michigan_auto.track.json"
+    path=Path(__file__).with_name("fixtures")/"nw_michigan_repeated_losses.track.json"
     raw=PlayTrack.from_json(json.loads(path.read_text()))
     assert raw.meta["identity"]["automatic"] and not raw.meta["identity"]["operatorAnchors"]
     checks=raw.meta["identity"]["reacquisitionChecks"]
@@ -148,3 +148,19 @@ def test_real_second_clip_repairs_repeated_losses_without_inventing_a_full_roste
     doc=play_json(raw);ids={p["nflId"] for p in doc["players"]}
     assert len(ids)==21 and all({p["nflId"] for p in f["players"]}==ids for f in doc["frames"])
     assert not doc["analysisReady"],"recovered people cannot invent airborne ball evidence for a pass review"
+
+
+def test_refreshed_michigan_example_retains_the_verified_22_player_roster():
+    from collections import Counter
+    from gridiron_tracking.contract import PlayTrack
+    from gridiron_tracking.video_play import play_json
+    path=Path(__file__).resolve().parents[3]/"docs/examples/nw_michigan_auto.track.json"
+    raw=PlayTrack.from_json(json.loads(path.read_text()));identity=raw.meta['identity']
+    assert Counter(p.team for p in raw.roster.values())=={'teamA':11,'teamB':11}
+    assert identity['newIdentitiesAfterAnchor']==0 and not identity['operatorAnchors']
+    accepted=[c for c in identity['reacquisitionChecks'] if c['accepted']]
+    assert sum(len(c['recoveredFrames']) for c in accepted)>=60
+    assert all(c['earlierSeamIoU']>=.35 for c in accepted)
+    doc=play_json(raw);ids={p['nflId'] for p in doc['players']}
+    assert all({p['nflId'] for p in frame['players']}==ids for frame in doc['frames'])
+    assert not doc['analysisReady']

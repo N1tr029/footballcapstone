@@ -104,7 +104,7 @@ namespace Hindsight.UI
             int row=0;
             for(int i=0;i<loader.Plays.Count;i++)
             {
-                int index=i;var entry=loader.Plays[i];string title=entry.description??entry.id;
+                int index=i;var entry=loader.Plays[i];string title=string.IsNullOrEmpty(entry.whatIfLabel)?entry.description??entry.id:"What-if: "+entry.whatIfLabel+" · "+entry.description;
                 if(!string.IsNullOrEmpty(filter)&&title.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
                 string label=loader.HasSuggested(entry.id)?"Suggested available":"Replay";
                 var button=ReviewUi.Button(content,ReviewUi.Safe(title),10,row*68+6,1173,60,()=>Choose(index));
@@ -212,8 +212,11 @@ namespace Hindsight.UI
             {
                 countText.text=timeline.VisiblePlayers(playback.CurrentFrame)+" / "+timeline.Players.Length;
                 review.interactable=!loader.IsLoading&&(loader.CurrentSuggestedId!=null||loader.HasSuggested(loader.CurrentRecordedId));
-                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Loading review…":loader.CurrentSuggestedId!=null?"Original replay":"Suggested";
+                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Loading review…":loader.CurrentSuggestedId!=null?"Show actual play":loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf?"Show what-if":"Suggested";
                 reviewText.text=loader.CurrentSuggestedId!=null?"MODEL ESTIMATE\n"+(timeline.Play.recommendation?.caveat??"Alternative ball path over recorded player motion."):timeline.Play.IsFilm?Blocker(timeline.Play):loader.HasSuggested(loader.CurrentRecordedId)?"Compare this play with the model's labeled alternative.":"No alternative is available for this play.";
+                var receiver=timeline.Play.receiverWhatIf;
+                if(loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf && receiver?.HasEstimate==true)
+                    reviewText.text=$"MODEL ESTIMATE\n{ReviewUi.Safe(receiver.chosen.name)} → {ReviewUi.Safe(receiver.alternative.name)}\nCompletion {receiver.chosen.p_complete:P0} → {receiver.alternative.p_complete:P0}\nExpected points gain {receiver.epa_gap.expected:+0.00;-0.00;0.00}";
                 sourceButton.interactable=!string.IsNullOrEmpty(timeline.Play.sourceVideo?.url);
             }
             errorText.text=lastError==null?"":"Review could not load. Select Suggested to retry.";

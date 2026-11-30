@@ -53,10 +53,11 @@ namespace Hindsight.UI
         {
             loadError = null;
             PlayData p = timeline.Play;
-            ShowSimulated(p.simulated || p.suggested || p.IsFilm || AnyOrientationInferred(p));
+            bool receiverWhatIf=loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf;
+            ShowSimulated(receiverWhatIf || p.simulated || p.suggested || p.IsFilm || AnyOrientationInferred(p));
             simulatedBadge.text = p.simulated || p.suggested
                 ? "SIMULATED — THIS DID NOT HAPPEN"
-                : p.IsFilm ? "ESTIMATED FROM VIDEO" : "FACING DIRECTION ESTIMATED";
+                : receiverWhatIf ? "ACTUAL PLAY · WHAT-IF REVIEW" : p.IsFilm ? "ESTIMATED FROM VIDEO" : "FACING DIRECTION ESTIMATED";
             simulatedBadge.color=p.simulated||p.suggested?new Color32(255,205,106,255):new Color32(153,211,244,255);
             if (p.suggested)
             {

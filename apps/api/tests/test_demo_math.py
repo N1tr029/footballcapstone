@@ -83,7 +83,7 @@ let clips=[{clip:'upload_123_01',title:'My uploaded play',hasTrack:true}],delaye
 context.api=async path=>{calls.push(path);if(path==='/video/clips'){if(delayed)return await delayed;return {clips}}if(path==='/video/examples')return {examples:[{name:'demo',tracking:'/demo-track'}]};throw Error('Unexpected API '+path)};
 context.loadPlay=async()=>{};
 (async()=>{
- await context.loadLibrary('film');assert.equal(calls.at(-1),'/video/clips');assert.deepEqual(Array.from(context.snapshot().items,p=>p.id),['upload_123_01']);
+ await context.loadLibrary('film');assert.equal(calls.at(-1),'/video/clips');assert.deepEqual(Array.from(context.snapshot().items,p=>p.id),['upload_123_01']);assert.equal(context.snapshot().items[0].sourceUrl,'/video/clips/upload_123_01/source-preview.mp4');
  await context.loadLibrary('demos');assert.equal(calls.at(-1),'/video/examples');assert.deepEqual(Array.from(context.snapshot().items,p=>p.id),['example:demo']);
  vm.runInContext('state.play={description:"Old sample game"}',context);clips=[];await context.loadLibrary('film');
  assert.equal(context.snapshot().play,null);assert.equal(element('empty').hidden,false);assert.equal(element('workspace').hidden,true);assert.equal(element('plays').disabled,true);assert.equal(element('my-videos')['aria-pressed'],'true');

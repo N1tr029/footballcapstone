@@ -35,7 +35,7 @@ async function loadLibrary(mode, selectId) {
   let items;
   if (mode === "film") {
     const clips=await api("/video/clips");
-    items=clips.clips.map(c=>({id:c.clip,title:c.displayTitle||c.title||c.clip,url:`/video/clips/${escapePath(c.clip)}/tracking`,reviewUrl:`/video/clips/${escapePath(c.clip)}/review`,clip:c.clip,blocked:!c.hasTrack,sourceUrl:c.sourceUrl,problems:c.problems}));
+    items=clips.clips.map(c=>({id:c.clip,title:c.displayTitle||c.title||c.clip,url:`/video/clips/${escapePath(c.clip)}/tracking`,reviewUrl:`/video/clips/${escapePath(c.clip)}/review`,clip:c.clip,blocked:!c.hasTrack,sourceUrl:`/video/clips/${escapePath(c.clip)}/source-preview.mp4`,problems:c.problems}));
   } else if(mode==="demos") {
     const examples=await api("/video/examples");
     items=examples.examples.sort((a,b)=>(b.name==="nfl_sf_sea_auto")-(a.name==="nfl_sf_sea_auto")).map(c=>({id:`example:${c.name}`,title:demoTitle(c.name),url:c.tracking,reviewUrl:`/video/examples/${escapePath(c.name)}/review`}));

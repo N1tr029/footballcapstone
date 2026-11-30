@@ -4,6 +4,8 @@ Run the integrated local demo by double-clicking **Run Hindsight.command**, or o
 [the review desk](http://127.0.0.1:8000/demo) with the API running.
 See [running the demo](docs/running-the-demo.md) for setup, Unity activation/build,
 uploads and model comparisons.
+The [November 29 audit and action plan](docs/project-audit-2026-11-29.md) records
+verified behavior and the remaining tracking, upload and desktop release gates.
 
 **See the play. Understand the mistake. Relive the alternative.**
 
@@ -52,7 +54,7 @@ runs the play model after checking ball/events and identity readiness. See the
 | 2 — footage → tracking | [`packages/tracking`](packages/tracking) — video estimates with camera calibration, jersey teams, visible-ball flight and Big Data Bowl exports. Continuous identity and occlusion handling remain incomplete |
 | 3 — play model | [`packages/counterfactual`](packages/counterfactual) — outcome forecast and typed decision review, bridged to the contract in all three directions |
 | 4 — data platform | [`apps/api`](apps/api) serves plays, model reviews and video-analysis jobs with Big Data Bowl tracking exports. `PlayState` and shared platform contracts remain incomplete |
-| 5 — app & product | [`apps/desktop`](apps/desktop) — **not started**, and possibly unnecessary: the Unity app may simply be the app |
+| 5 — app & product | Unity Mac development app and browser review desk run locally. Onboarding, managed backend/model setup and Mac/Windows release packaging remain incomplete; see the audit |
 
 The join is data flow, not co-location. On a real play out of the Unity app:
 
@@ -75,10 +77,12 @@ is cosmetic — the Unity app's angles are compass bearings (0 = +y, clockwise) 
 contract's are mathematical (0 = +x), so a careless rename rotates every player while
 the play still animates perfectly smoothly.
 
-**Not done, and worth saying plainly:** there is no win-probability model, so the
-headline "+0.11 win probability" below is an aspiration, not an output. The play
-model reports a distribution over calls; `expected_value` and `win_prob_delta` are
-`null` with an assumption attached saying why.
+The call-outcome review reports a distribution over calls; its `expected_value`
+and `win_prob_delta` remain `null` with an explanation. The separate receiver
+what-if service now estimates completion, expected points and win probability for
+its recorded-play report, with seven saved alternative ball paths. Those estimates
+do not establish the headline "+0.11 win probability" example or general alternative
+generation for every uploaded video.
 
 ---
 

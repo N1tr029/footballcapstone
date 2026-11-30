@@ -25,14 +25,15 @@ If the camera or ball evidence is insufficient, the replay explains why model re
 unavailable. Failed field calibration produces a failed analysis rather than invented yards.
 
 Use short, elevated field-view clips first. Analysis uses the local Qwen model and GPU;
-leave the Mac awake and plugged in. A full-game upload can take substantially longer.
+leave the Mac awake and plugged in. The worker currently selects at most ten field
+shots from an upload; it does not process every play in a full game.
 
 ## Unity
 
 The project is `packages/replay-engine/hindsight`, using **6000.6.3f1 Apple Silicon**.
-The matching editor and Unity Hub are installed on this Mac. Sign into Unity Hub and
-activate an eligible license before compiling or entering Play mode. Unity owns the
-account, eligibility and license terms; installation alone does not activate the editor.
+The matching editor and Unity Hub are installed on this Mac, with an active license.
+Other developers need their own eligible Unity license before compiling or entering
+Play mode. Unity owns the account, eligibility and license terms.
 
 After activation, from the repository root:
 
@@ -53,10 +54,12 @@ playback controls, the Real/Suggested toggle, and four camera views. In video re
 estimates while keeping the roster visible. Desktop upload picking supports macOS;
 other platforms can use the browser review desk.
 
-As of November 29, the first Unity build attempt stopped before script compilation with
-`No valid Unity Editor license found` (exit 198). A successful standalone build and
-interactive Unity verification are still required after account activation. Python/API
-tests do not establish that the Unity app compiles or runs.
+The November 29 Mac build succeeds and runs as a standalone app. Interactive checks
+cover recorded replay, camera changes, video examples, receiver alternatives and the
+native upload chooser. Automatic analysis of a fresh native upload is a separate
+acceptance check; see the [project audit](project-audit-2026-11-29.md) for its result
+and remaining release work. The app still depends on the separately running API and
+local model installation. This is not yet a portable installer for a clean computer.
 
 ## API and dependencies
 
@@ -83,12 +86,12 @@ to localhost; this is a local demo launcher, not a production deployment.
 
 ## Verification
 
-- Combined Python suite after frontend/receiver integration: **578 passed**.
+- Combined Python/API suite on November 29: **593 passed**.
 - Browser checked: recorded playback, receiver selection, synchronized comparison and
   video replay provenance labels.
-- Native picker compiled for Apple Silicon and Intel. All 32 Unity C# files pass C# 9
-  syntax parsing; that does not replace Unity compilation.
-- Unity installation check passed. Unity compile/runtime checks await license activation.
+- Native picker compiled for Apple Silicon and Intel. The Mac standalone build passes
+  actual Unity compilation and the JSON/timeline checks in `DemoVerify.cs`.
+- Windows packaging and Windows native upload picking have not been verified.
 
 The automated data/timeline verification lives in `DemoVerify.cs` and runs during the
 Mac build. It checks legacy tracking, all-frame roster presence and observation labels

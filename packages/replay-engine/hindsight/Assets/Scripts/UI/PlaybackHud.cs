@@ -263,7 +263,7 @@ namespace Hindsight.UI
             controlsRect.anchoredPosition = new Vector2(0f, Margin + navigatorHeight + 6f);
             controlsRect.sizeDelta = new Vector2(-2f * Margin, controlBarHeight);
             controlsRect.gameObject.AddComponent<ControlBar>()
-                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), () => {if(workspace!=null)workspace.OpenUpload();else uploader.Toggle();}, fontSize);
+                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), () => {if(workspace!=null)workspace.OpenUpload();else uploader.Toggle();}, () => workspace?.ShowCurrentWhatIf(), fontSize);
 
             status = CreateText(canvas.transform, "Status", top: false);
             ((RectTransform)status.transform).anchoredPosition =

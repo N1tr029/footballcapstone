@@ -89,14 +89,36 @@ namespace Hindsight.EditorTools
                 Require(loader.CurrentIndex == 1 && loader.CurrentPlay.description == "video:second",
                     "Initialization overwrote a selection made after index publication.");
 
-                // Simulate serialized startup in What-if mode, then its toggle back.
+                // An upload opens by clip ID, not the library's default first entry.
+                video.ReviewableId = "second";
+                await loader.OpenUploadedClipAsync("second");
+                Require(loader.TryToggleCurrentWhatIf(), "The uploaded clip's review was not opened.");
+                Require(loader.Kind == PlayLoader.SourceKind.Video && loader.CurrentIndex == 1 &&
+                    loader.CurrentRecordedId == "second" && loader.CurrentSuggestedId == "second" &&
+                    loader.CurrentPlay.description == "video:second:alternative",
+                    "What-if switched away from the selected uploaded clip.");
+                Require(loader.TryToggleCurrentWhatIf() && loader.CurrentSuggestedId == null &&
+                    loader.CurrentRecordedId == "second" && loader.CurrentPlay.description == "video:second" &&
+                    loader.Kind == PlayLoader.SourceKind.Video && loader.CurrentIndex == 1,
+                    "Returning to actual changed the uploaded clip.");
+
+                await loader.OpenUploadedClipAsync("third");
+                PlayData unsupported = loader.CurrentPlay;
+                int reviews = video.AlternativeRequests;
+                Require(!loader.TryToggleCurrentWhatIf() && loader.CurrentPlay == unsupported &&
+                    loader.CurrentRecordedId == "third" && loader.CurrentSuggestedId == null &&
+                    loader.CurrentIndex == 2 && loader.Kind == PlayLoader.SourceKind.Video &&
+                    video.AlternativeRequests == reviews,
+                    "An unavailable upload review changed clips or requested an unrelated alternative.");
+
+                // Simulate serialized startup in the examples library, then explicit navigation back.
                 typeof(PlayLoader).GetField("source", BindingFlags.Instance | BindingFlags.NonPublic)
                     .SetValue(loader, PlayLoader.SourceKind.ReceiverWhatIf);
                 typeof(PlayLoader).GetMethod("Awake", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(loader, null);
                 await loader.InitializeAsync();
-                loader.ToggleReceiverWhatIf();
-                Require(loader.Kind == PlayLoader.SourceKind.Backend, "What-if startup could not return to the game library.");
-                Debug.Log("[Hindsight] Async loader verification passed: stale switches, initialization, cache, selection and retry.");
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.Backend);
+                Require(loader.Kind == PlayLoader.SourceKind.Backend, "Examples startup could not return to the game library.");
+                Debug.Log("[Hindsight] Async loader verification passed: stale switches, initialization, cache, selection, retry and same-clip what-if.");
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }
         }

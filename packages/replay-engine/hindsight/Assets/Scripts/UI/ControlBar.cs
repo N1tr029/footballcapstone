@@ -39,6 +39,7 @@ namespace Hindsight.UI
         Action<string> hoverChanged;
         Action showShortcuts;
         Action showUpload;
+        Action showWhatIf;
         float fontSize;
 
         readonly List<Control> controls = new();
@@ -49,7 +50,7 @@ namespace Hindsight.UI
         bool updatingScrubber;
 
         public void Init(PlaybackController playbackController, PlayLoader playLoader, CameraRig cameraRig,
-            Action<string> onHoverChanged, Action onShowShortcuts, Action onShowUpload, float textSize)
+            Action<string> onHoverChanged, Action onShowShortcuts, Action onShowUpload, Action onShowWhatIf, float textSize)
         {
             playback = playbackController;
             loader = playLoader;
@@ -57,6 +58,7 @@ namespace Hindsight.UI
             hoverChanged = onHoverChanged;
             showShortcuts = onShowShortcuts;
             showUpload = onShowUpload;
+            showWhatIf = onShowWhatIf;
             fontSize = textSize;
             Build();
         }
@@ -131,25 +133,18 @@ namespace Hindsight.UI
             if (loader.CurrentSuggestedId != null) loader.ToggleSuggested();
         }
 
-        // The model only reviews pass plays, so some recorded plays have no suggested version;
-        // the button is disabled there rather than opening a different play.
-        bool CanShowSuggested => loader.CurrentSuggestedId != null
-            || (CurrentPlayId is string id && loader.HasSuggested(id));
-
         void ShowSuggested()
         {
-            if (loader.CurrentSuggestedId == null && CanShowSuggested) _ = loader.LoadSuggestedAsync(CurrentPlayId);
+            if (loader.CurrentSuggestedId == null) showWhatIf?.Invoke();
         }
 
         string SuggestedHint()
         {
-            int count = loader.Suggested.Count;
-            if (count == 0) return loader.NoSuggestedMessage;
-            if (loader.CurrentSuggestedId != null) return "Showing the model's suggested play (S)";
+            if (loader.CurrentSuggestedId != null) return "Showing the model's alternative for this play (S)";
             string id = CurrentPlayId;
             return id != null && loader.HasSuggested(id)
-                ? "The model's suggested version of this play (S)"
-                : $"No suggested version of this play (the model only reviews passes). < > browse the {count} that exist (G)";
+                ? "Review a what-if for this same play (S)"
+                : "See why a what-if is unavailable for this play (S)";
         }
 
         // ---------- Build ----------
@@ -188,13 +183,13 @@ namespace Hindsight.UI
             BuildScrubber();
 
             AddDivider();
-            AddTextButton("Original", 74f, ShowRecorded,
+            AddTextButton("Actual", 74f, ShowRecorded,
                 active: () => loader.CurrentSuggestedId == null,
-                enabled: () => loader.Plays.Count > 0,
+                enabled: () => !loader.IsLoading && loader.CurrentPlay != null,
                 hint: () => "The play as recorded (S)");
-            Control suggested = AddTextButton("Suggested", 92f, ShowSuggested,
+            Control suggested = AddTextButton("What-if", 92f, ShowSuggested,
                 active: () => loader.CurrentSuggestedId != null,
-                enabled: () => CanShowSuggested,
+                enabled: () => !loader.IsLoading && loader.CurrentPlay != null,
                 hint: SuggestedHint);
             suggested.ActiveColor = UiStyle.Accent;
             AddIconButton(UiStyle.Glyph.ChevronLeft, () => loader.NextSuggested(-1), () => "Previous suggested play (Shift+G)",
@@ -215,9 +210,6 @@ namespace Hindsight.UI
                     ? "Back to the game's plays (F)"
                     : "Plays tracked from game film by the backend's video pipeline (F)");
             film.ActiveColor = UiStyle.Accent;
-            AddTextButton("What if", 76f, loader.ToggleReceiverWhatIf,
-                active: () => loader.Kind == PlayLoader.SourceKind.ReceiverWhatIf,
-                hint: () => "Receiver model: recorded play and alternative throw, with expected points and win probability estimates");
             AddTextButton("Upload", 70f, showUpload, hint: () => "Upload footage and automatically track its plays");
             AddTextButton("?", 30f, showShortcuts, hint: () => "Keyboard shortcuts (?)");
         }

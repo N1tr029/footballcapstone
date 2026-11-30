@@ -94,6 +94,18 @@ failed writes, model unload failures and reader/release synchronization.
 
 ## What-if clarity and video playback
 
+The native **What-if** action now reviews the selected recording instead of switching
+to the unrelated BUF–LA example library. **Actual**, the inspector action and **S** keep
+the same clip identity. Unsupported uploads remain selected and show an explanation;
+the separate example library is explicitly labeled **Example what-ifs**. Unity loader
+regressions cover a non-default uploaded clip, return to its actual recording, and an
+unavailable review that makes no alternative request and preserves the source/selection.
+Mac native acceptance confirmed the Oregon upload's explanation without changing clips,
+the SF–Seattle video's own model alternative, and return to that same SF–Seattle recording.
+Both platform release builds passed the expanded loader verification on November 30.
+Evidence: `runs/demo/native-upload-what-if-context.jpg` and
+`runs/demo/native-supported-what-if-context.jpg`. Windows GUI acceptance remains outstanding.
+
 Each timeline card in the receiver what-if library is a separate original play eligible
 for a receiver comparison. Cards now show the original-to-alternative receiver names and
 explicitly label the original result. The replay badge identifies Actual play versus
@@ -111,8 +123,8 @@ this limitation in provenance and review notes.
 
 ## Preview artifacts
 
-- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,062,931 bytes).
-- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,465,059 bytes).
+- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,063,294 bytes).
+- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,465,430 bytes).
 - Both archives passed CRC checks and contain the platform-specific local service.
   The Windows archive combines the local Unity player with the successful Windows CI backend.
 - SHA-256 values are recorded in `runs/demo/desktop-preview-artifacts.json`.

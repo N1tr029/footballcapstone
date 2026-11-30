@@ -74,7 +74,6 @@ namespace Hindsight.Data
         void OnDestroy() { sourceVersion++; requestVersion++; pendingSource = null; }
 
         public void ToggleFilm() => _ = SwitchSourceAsync(Kind == SourceKind.Video ? gameSource : SourceKind.Video);
-        public void ToggleReceiverWhatIf() => _ = SwitchSourceAsync(Kind == SourceKind.ReceiverWhatIf ? gameSource : SourceKind.ReceiverWhatIf);
 
         public async Awaitable SwitchSourceAsync(SourceKind kind)
         {
@@ -169,6 +168,16 @@ namespace Hindsight.Data
         }
 
         public bool HasSuggested(string playId) => suggested.Exists(s => s.playId == playId);
+
+        /// <summary>Compare only the selected recording. Unavailable reviews leave its
+        /// source, index and identity untouched; example libraries require explicit navigation.</summary>
+        public bool TryToggleCurrentWhatIf()
+        {
+            if (IsLoading || CurrentPlay == null) return false;
+            if (CurrentSuggestedId == null && !HasSuggested(currentRecordedId)) return false;
+            ToggleSuggested();
+            return true;
+        }
 
         public string NoSuggestedMessage => source == SourceKind.Video
             ? "These clips do not contain enough pass evidence for a model review. Choose a supported passing clip or upload another video."

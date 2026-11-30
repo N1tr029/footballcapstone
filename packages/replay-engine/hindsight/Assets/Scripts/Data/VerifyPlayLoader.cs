@@ -15,6 +15,7 @@ namespace Hindsight.EditorTools
     public class ControlledPlaySource : IPlaySource
     {
         public string Name;
+        public string ReviewableId = "same";
         public AwaitableCompletionSource<PlayIndex> PendingIndex;
         public AwaitableCompletionSource<SuggestedList> PendingList;
         public AwaitableCompletionSource<PlayData> PendingAlternative;
@@ -23,7 +24,7 @@ namespace Hindsight.EditorTools
         public PlayIndex Index => new() { schemaVersion = 1, plays = new[] {
             new PlayIndexEntry { id = "same" }, new PlayIndexEntry { id = "second" }, new PlayIndexEntry { id = "third" } } };
         public SuggestedList Suggestions => new() { plays = new[] {
-            new SuggestedEntry { playId = "same", reason = Name },
+            new SuggestedEntry { playId = ReviewableId, reason = Name },
             new SuggestedEntry { playId = "outside", reason = Name } } };
         public PlayData Play(string id, bool alternative = false) => new() {
             schemaVersion = 1, description = Name + ":" + id + (alternative ? ":alternative" : ""),

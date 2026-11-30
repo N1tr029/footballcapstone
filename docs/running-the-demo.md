@@ -9,8 +9,10 @@ normally: its bundled backend starts on localhost without a repository terminal.
 **Library** opens onboarding, searchable plays and local model setup. **Upload video**
 starts automatic play selection, tracking and backward recovery. **Original footage**
 opens a synchronized preview; unsupported source codecs have an Open in browser action.
-The native and browser Suggested actions support saved examples as well as live clips.
-Unsupported passing evidence is explained instead of generating a review for every clip.
+Native **What-if** and browser **Compare** review the selected clip, including saved
+examples and live uploads. Native **Actual** returns to that same recording. An unsupported
+clip stays selected and explains why a review is unavailable. Precomputed recorded-game
+alternatives are a separate **Library → Example what-ifs** choice in the desktop app.
 
 The backend contains Python, FFmpeg, detector/recovery weights and the fitted play model.
 The larger Qwen weights are reused when available or downloaded through **Set up analysis**.
@@ -87,8 +89,9 @@ It writes `runs/demo/unity-build.log`. Build output and generated native binarie
 ignored by git. Set `UNITY_EDITOR` or `HINDSIGHT_BUILD_PATH` to override their paths.
 
 In the editor, **Hindsight → Prepare Demo** generates the scene. Press Play with the
-API running. The control bar offers **Film**, **What if**, and **Upload**, alongside
-playback controls, the Original/Suggested toggle, and four camera views. In video replays,
+API running. The control bar offers **Film** and **Upload**, alongside
+playback controls, the **Actual / What-if** comparison, and four camera views. **S** toggles
+the selected play's comparison; it never selects the examples library. In video replays,
 `~` after a player label marks an estimated position. The observed count excludes those
 estimates while keeping the roster visible. Desktop upload picking supports macOS and Windows.
 

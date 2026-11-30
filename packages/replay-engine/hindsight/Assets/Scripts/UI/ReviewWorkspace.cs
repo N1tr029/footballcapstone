@@ -14,7 +14,8 @@ namespace Hindsight.UI
     {
         public Transform AppBar {get;private set;}
         PlayLoader loader;PlaybackController playback;DesktopRuntime runtime;VideoUploadPanel uploader;SourcePreview preview;
-        RectTransform home,content;TextMeshProUGUI connection,setupText,teamText,countText,reviewText,errorText;
+        RectTransform home,content,whatIfNotice;TextMeshProUGUI connection,setupText,teamText,countText,reviewText,errorText;
+        public bool IsWhatIfNoticeOpen => whatIfNotice != null && whatIfNotice.gameObject.activeSelf;
         ClipRow[] repairs=Array.Empty<ClipRow>();bool fetchingRepairs;
         Button review,sourceButton,setupButton;string filter="",lastError,setupError;bool busy;float refreshAt;string setupTicket;
 
@@ -36,9 +37,9 @@ namespace Hindsight.UI
             teamText=ReviewUi.Text(panel,"Load a replay to see its roster.",22,64,305,132,22);
             countText=ReviewUi.Text(panel,"—",22,210,305,70,36);
             ReviewUi.Text(panel,"observed / retained players",22,278,305,30,17,UiStyle.TextMuted);
-            ReviewUi.Text(panel,"SUGGESTED REVIEW",22,340,305,30,17,ReviewUi.Mint);
+            ReviewUi.Text(panel,"WHAT-IF FOR THIS PLAY",22,340,305,30,17,ReviewUi.Mint);
             reviewText=ReviewUi.Text(panel,"Choose a passing clip or a recorded example.",22,383,305,110,20,UiStyle.TextMuted);
-            review=ReviewUi.Button(panel,"Suggested",22,506,306,48,ToggleReview,true);
+            review=ReviewUi.Button(panel,"Show what-if",22,506,306,48,ShowCurrentWhatIf,true);
             sourceButton=ReviewUi.Button(panel,"Original footage",22,570,306,44,()=>preview.Toggle());
             errorText=ReviewUi.Text(panel,"",22,627,305,47,15,new Color(1,.6f,.5f));
             BuildHome();
@@ -64,7 +65,7 @@ namespace Hindsight.UI
             ReviewUi.Button(box,"Upload a video",32,164,210,52,OpenUpload,true);
             ReviewUi.Button(box,"Video clips",258,164,235,52,()=>Switch(PlayLoader.SourceKind.Video));
             ReviewUi.Button(box,"Recorded game",509,164,205,52,()=>Switch(PlayLoader.SourceKind.Backend));
-            ReviewUi.Button(box,"Receiver what-if",730,164,225,52,()=>Switch(PlayLoader.SourceKind.ReceiverWhatIf));
+            ReviewUi.Button(box,"Example what-ifs",730,164,225,52,()=>Switch(PlayLoader.SourceKind.ReceiverWhatIf));
             ReviewUi.Button(box,"Close",1115,30,112,44,CloseHome);
             setupText=ReviewUi.Text(box,"Checking local analysis…",32,242,820,72,20,UiStyle.TextMuted);
             setupButton=ReviewUi.Button(box,"Set up analysis",900,242,325,48,Setup,true);
@@ -106,7 +107,7 @@ namespace Hindsight.UI
             {
                 int index=i;var entry=loader.Plays[i];string title=string.IsNullOrEmpty(entry.whatIfLabel)?entry.description??entry.id:"What-if: "+entry.whatIfLabel+" · "+entry.description;
                 if(!string.IsNullOrEmpty(filter)&&title.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
-                string label=loader.HasSuggested(entry.id)?"Suggested available":"Replay";
+                string label=loader.HasSuggested(entry.id)?"What-if available":"Replay";
                 var button=ReviewUi.Button(content,ReviewUi.Safe(title),10,row*68+6,1173,60,()=>Choose(index));
                 var text=button.GetComponentInChildren<TextMeshProUGUI>();text.alignment=TextAlignmentOptions.MidlineLeft;
                 text.rectTransform.sizeDelta=new Vector2(900,58);
@@ -140,6 +141,7 @@ namespace Hindsight.UI
         void OnError(string message){lastError=message;}
         void OnPlay(PlayData play)
         {
+            CloseWhatIfNotice();
             lastError=null;var groups=new SortedDictionary<string,List<PlayerInfo>>(StringComparer.OrdinalIgnoreCase);
             foreach(var player in play.players){string club=player.club??"unknown";if(!groups.ContainsKey(club))groups[club]=new();groups[club].Add(player);}
             string teams=$"<b>{play.players.Length} retained players</b>\n";
@@ -156,9 +158,28 @@ namespace Hindsight.UI
             string all=string.Join(" ",play.analysisBlockers??Array.Empty<string>()).ToLowerInvariant();
             if(all.Contains("ball"))return "No supported throw and arrival were identified. The tracked replay is still available.";
             if(all.Contains("team")||all.Contains("role"))return "Team roles are uncertain. Review the replay or try another passing clip.";
-            return "This replay has no model alternative. Choose a supported passing clip or receiver what-if.";
+            return "This replay has no model alternative. A supported throw, arrival and team roles are needed.";
         }
-        void ToggleReview(){if(loader.CurrentSuggestedId!=null)loader.ToggleSuggested();else if(loader.CurrentRecordedId!=null)_=loader.LoadSuggestedAsync(loader.CurrentRecordedId);}
+        public void ShowCurrentWhatIf()
+        {
+            if(loader.IsLoading||loader.CurrentPlay==null)return;
+            if(loader.TryToggleCurrentWhatIf())return;
+            if(whatIfNotice!=null)Destroy(whatIfNotice.gameObject);
+            whatIfNotice=ReviewUi.Panel(transform,"What-if unavailable",0,0,1920,1080,new Color(0,0,0,.78f));
+            whatIfNotice.anchorMin=Vector2.zero;whatIfNotice.anchorMax=Vector2.one;whatIfNotice.offsetMin=whatIfNotice.offsetMax=Vector2.zero;
+            var box=ReviewUi.Panel(whatIfNotice,"Current play review",0,0,700,360);
+            box.anchorMin=box.anchorMax=box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
+            string title=loader.CurrentIndex>=0?loader.Plays[loader.CurrentIndex].description:loader.CurrentRecordedId;
+            ReviewUi.Text(box,"WHAT-IF UNAVAILABLE FOR THIS PLAY",30,26,640,38,25,ReviewUi.Mint);
+            ReviewUi.Text(box,ReviewUi.Safe(title),30,82,640,55,23);
+            string reason=loader.CurrentPlay.analysisReady
+                ? "A model alternative has not been generated for this play. Your replay stays open."
+                : Blocker(loader.CurrentPlay);
+            ReviewUi.Text(box,reason,30,155,640,90,22,UiStyle.TextMuted);
+            ReviewUi.Button(box,"Back to this replay",30,278,640,50,CloseWhatIfNotice,true);
+            whatIfNotice.SetAsLastSibling();
+        }
+        void CloseWhatIfNotice(){if(whatIfNotice!=null)whatIfNotice.gameObject.SetActive(false);}
         void RefreshRuntime()
         {
             if(connection==null)return;
@@ -207,19 +228,20 @@ namespace Hindsight.UI
         static void Check(UnityWebRequest request){if(request.result!=UnityWebRequest.Result.Success)throw new Exception("Local analysis is unavailable. Reconnect and try again.");}
         void Update()
         {
+            if(IsWhatIfNoticeOpen&&UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame==true)CloseWhatIfNotice();
             var timeline=playback.Timeline;
             if(timeline!=null)
             {
                 countText.text=timeline.VisiblePlayers(playback.CurrentFrame)+" / "+timeline.Players.Length;
-                review.interactable=!loader.IsLoading&&(loader.CurrentSuggestedId!=null||loader.HasSuggested(loader.CurrentRecordedId));
-                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Loading review…":loader.CurrentSuggestedId!=null?"Show actual play":loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf?"Show what-if":"Suggested";
+                review.interactable=!loader.IsLoading&&loader.CurrentPlay!=null;
+                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Loading review…":loader.CurrentSuggestedId!=null?"Show actual play":loader.HasSuggested(loader.CurrentRecordedId)?"Show what-if":"Why unavailable?";
                 reviewText.text=loader.CurrentSuggestedId!=null?"MODEL ESTIMATE\n"+(timeline.Play.recommendation?.caveat??"Alternative ball path over recorded player motion."):timeline.Play.IsFilm?Blocker(timeline.Play):loader.HasSuggested(loader.CurrentRecordedId)?"Compare this play with the model's labeled alternative.":"No alternative is available for this play.";
                 var receiver=timeline.Play.receiverWhatIf;
                 if(loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf && receiver?.HasEstimate==true)
                     reviewText.text=$"MODEL ESTIMATE\n{ReviewUi.Safe(receiver.chosen.name)} → {ReviewUi.Safe(receiver.alternative.name)}\nCompletion {receiver.chosen.p_complete:P0} → {receiver.alternative.p_complete:P0}\nExpected points gain {receiver.epa_gap.expected:+0.00;-0.00;0.00}";
                 sourceButton.interactable=!string.IsNullOrEmpty(timeline.Play.sourceVideo?.url);
             }
-            errorText.text=lastError==null?"":"Review could not load. Select Suggested to retry.";
+            errorText.text=lastError==null?"":"Review could not load. Select What-if to retry.";
             if(!busy&&!string.IsNullOrEmpty(setupTicket)&&setupError==null&&runtime.Status?.backendReady==true)PollSetup();
             if(!busy&&Time.unscaledTime>refreshAt){refreshAt=Time.unscaledTime+8;_=runtime.RefreshAsync();}
         }

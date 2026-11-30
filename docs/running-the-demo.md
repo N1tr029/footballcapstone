@@ -2,6 +2,8 @@
 
 ## Packaged desktop preview
 
+The built previews are `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` and
+`runs/demo/Hindsight-Windows-x64-preview.zip`. Extract the complete archive before opening.
 The Mac application is `runs/demo/Hindsight Desktop.app` (Apple Silicon). Open it
 normally: its bundled backend starts on localhost without a repository terminal.
 **Library** opens onboarding, searchable plays and local model setup. **Upload video**
@@ -92,9 +94,11 @@ estimates while keeping the roster visible. Desktop upload picking supports macO
 
 The November 29 Mac build succeeds and runs as a standalone app. Interactive checks
 cover recorded replay, camera changes, video examples, receiver alternatives and the
-native upload chooser. Automatic analysis of a fresh native upload is a separate
-acceptance check; see the [project audit](project-audit-2026-11-29.md) for its result
-and remaining release work. The unbundled Unity player needs the repository API. Packaging adds the local service;
+native upload chooser. A fresh packaged-native Oregon upload completed automatically and resumed across an app
+restart: 19 retained players across all 62 frames, 16 missing samples recovered and one
+corrected. This cold pipeline run took 23 minutes on the M3 Pro; analysis speed remains
+a release concern. See the [application report](application-readiness-2026-11-29.md) for
+evidence and remaining release work. The unbundled Unity player needs the repository API. Packaging adds the local service;
 first-run model setup and publisher signing are separate release checks.
 
 ## API and dependencies

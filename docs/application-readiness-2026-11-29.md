@@ -26,16 +26,32 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
 - Full regression suite: **634 passed in 57.33 seconds**.
 - Unity release-mode Mac and Windows builds succeeded with data/timeline/loader checks.
 - Frozen Mac backend smoke check passed without a repository interpreter: 122 served plays,
-  22-player Michigan example, static browser assets, and a real 69-frame Suggested forecast.
-- Native checks: library search, Michigan's distinct kits/retained players, replay
-  controls, and switching Suggested back to Original. Browser checks: model comparison
-  and the legacy Michigan roster refusal with an enabled repair action.
+  22-player Michigan example, static browser assets, a real 69-frame Suggested forecast,
+  real detector inference, multipart upload and H.264 preview conversion.
+- Native checks: library search, distinct video team kits, replay controls, video Suggested
+  with the illustrative ball path, and actual/what-if switching. The two Drive 7 cards
+  explicitly distinguish their receiver comparisons and actual results. Browser comparison
+  also works against the packaged service; legacy roster refusal/repair was checked earlier.
 - The older Michigan track was rebuilt automatically: 46 fragmented IDs became 22 fixed IDs
   (11 per team), with no new IDs after the anchor. Single-player backward recovery accepted
   6 of 9 checks, filled 60 missing samples and corrected 4 misplaced samples; crossing checks
   corrected 2 more. Unsupported pass evidence remains blocked.
-- Packaged-native acceptance is being completed. The Mac startup check caught and fixed a bundle-relative backend path error before the fresh upload test.
-- Windows backend CI passed its packaged API/model check. A real Windows GUI launch remains
+- Packaged-native upload completed successfully in **1,380.86 seconds (23 minutes)**
+  with fresh tracking/calibration caches and cached Qwen weights: 19 IDs on every one
+  of 62 frames, teams 8/11, 837 observed and 341 estimated samples. Five of six individual
+  reverse checks were accepted, restoring 16 missing samples and correcting one drifted
+  sample. The consistency audit found no roster/team changes, capacity violations,
+  nonfinite positions or excessive display steps (maximum 1.204 yards at 10 Hz).
+  The app and browser resumed the accepted ticket across an app restart. No supported
+  airborne ball association was found, so model review remains unavailable.
+  Cold analysis speed remains a release concern. Fresh upload checks caught and fixed
+  a Mac bundle-relative startup path error and omitted TorchVision 0.29 native libraries.
+  Both platform builds now require a real detector inference pass before packaging succeeds.
+  Final native preview checks also found stalled paused/HTTP source seeking. The
+  local-file/decoded-frame fix compiles for both players; its final visual acceptance
+  is waiting for the Mac to be unlocked.
+- Windows backend CI passed detector inference, API/model, upload and H.264 preview checks
+  at commit `0affcb1` (run `46352919668`). A real Windows GUI launch remains
   a separate acceptance check.
   Publisher signing/notarization and clean-computer first-run downloads remain unverified.
 
@@ -43,7 +59,8 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
 
 CodeRabbit raised **13 issues: 3 major and 10 minor**. All were addressed in source.
 The review covered 50 source/configuration files, including the new helpers, excluding
-baked Unity artifacts. Later packaging/guard/workflow additions were validated separately.
+baked Unity artifacts. Later packaging/guard/workflow/source-preview additions were validated separately;
+final native source-scrubbing acceptance is still pending.
 
 ### Major
 
@@ -81,7 +98,8 @@ for a receiver comparison. Cards now show the original-to-alternative receiver n
 explicitly label the original result. The replay badge identifies Actual play versus
 Simulated; model completion and expected-points values are separated from actual yards.
 
-Native video previews use an atomic, cached H.264 copy of the analyzed source window.
+Native video previews download an atomic, cached H.264 copy of the analyzed source window
+to a temporary local file before decoding.
 This handles VP9 footage that the Mac native decoder cannot read directly and keeps the
 trimmed preview aligned to the replay's snap reference.
 
@@ -89,3 +107,26 @@ Video Suggested forecasts include an explicitly illustrative ball path to the su
 receiver. Player forecasts and model scores are unchanged. Flight timing and a catch
 outcome are not predicted; the JSON marks the path as model_alternative_path and records
 this limitation in provenance and review notes.
+
+## Preview artifacts
+
+- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,061,677 bytes).
+- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,463,751 bytes).
+- Both archives passed CRC checks and contain the platform-specific local service.
+  The Windows archive combines the local Unity player with the successful Windows CI backend.
+- SHA-256 values are recorded in `runs/demo/desktop-preview-artifacts.json`.
+  No repository `.env`, uploaded source footage or multi-gigabyte Qwen weights are included.
+
+Source playback uses decoded-frame readiness separately from seek completion, following
+[Unity's video event lifecycle](https://docs.unity.com/en-us/engine/6000.0/script-reference/unityengine/video/videoplayer).
+A preview has at most one download/seek in flight; source switches invalidate stale work.
+The file-backed download avoids retaining the full video body in managed memory.
+
+## Remaining release actions
+
+1. Unlock the Mac and finish start/middle/end paused-source scrubbing checks.
+2. Reduce the 23-minute cold analysis time while checking identity/foot-position accuracy.
+3. Exercise the Windows GUI, native chooser and an actual Ollama-backed upload on Windows.
+4. Verify fresh-machine model downloads; finish publisher signing and Mac notarization.
+5. Extend held-out football-clip accuracy measurements. Constant roster size alone does
+   not prove that the underlying player identities or field coordinates are correct.

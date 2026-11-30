@@ -20,6 +20,12 @@ app-close/reopen upload recovery and a live passing-clip model review. The initi
 measurements below remain historical; the linked report has the current evidence
 and remaining release gates.
 
+**Desktop follow-up:** the [application readiness report](application-readiness-2026-11-29.md)
+records the later 634-test suite, integrated CC0 stadium/UI, automatic Michigan team/identity
+repair, Mac/Windows builds and bundled local-service checks. It supersedes the historical
+Windows/stadium preparation rows below. Downloadable preview archives are built locally;
+publisher signing, a Windows GUI launch and clean-computer model setup remain open.
+
 ## Verified evidence
 
 | Area | Evidence | Assessment |

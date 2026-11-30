@@ -92,3 +92,25 @@ context.loadPlay=async()=>{};
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
     subprocess.run(["node", "-e", test, str(script)], check=True, capture_output=True, text=True)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is needed for source-only navigation checks")
+def test_source_only_upload_keeps_its_identity_and_clears_previous_sample_description():
+    script = Path(__file__).parents[1] / "api/web/app.js"
+    test = r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const nodes=new Map();
+function element(id){if(!nodes.has(id))nodes.set(id,{value:'',hidden:false,textContent:'',pause(){},load(){},removeAttribute(){}});return nodes.get(id)}
+const context={document:{getElementById:element,body:{classList:{add(){},remove(){}}}},window:{devicePixelRatio:1}};
+vm.createContext(context);vm.runInContext(fs.readFileSync(process.argv[1],'utf8').split('function run(action)')[0],context);
+vm.runInContext('state.mode="film";state.items=[{id:"upload",title:"My practice.mp4",blocked:true,sourceUrl:"/source"}]',context);
+element('plays').value='upload';element('description').textContent='BUF at LA sample game';
+(async()=>{
+ await context.loadPlay();
+ assert.equal(element('workspace').hidden,false);assert.equal(element('views').hidden,false);
+ assert.equal(element('source-kind').textContent,'YOUR VIDEO');assert.equal(element('title').textContent,'My practice.mp4');
+ assert.equal(element('description').textContent.includes('sample game'),false);
+ assert.equal(element('source').src,'/source');assert.equal(element('source-panel').open,true);
+})().catch(error=>{console.error(error);process.exitCode=1});
+"""
+    subprocess.run(["node", "-e", test, str(script)], check=True, capture_output=True, text=True)

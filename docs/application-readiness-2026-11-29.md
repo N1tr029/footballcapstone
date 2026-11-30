@@ -25,7 +25,7 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
 
 The November 30 [UI audit and source-clarity changes](ui-audit-2026-11-30.md) add explicit
 upload/demo/sample-data labels, an uploads-first startup and simpler controls. The UI/API
-regression suite passed **88 tests**; final native Mac and browser navigation checks passed.
+regression suite passed **89 tests**; final native Mac and browser navigation checks passed.
 That UI change has not received a new CodeRabbit review; its external submission is awaiting permission.
 
 - Latest tracking/model/API regression suite: **645 passed in 81.40 seconds**.

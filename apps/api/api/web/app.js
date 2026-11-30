@@ -69,10 +69,10 @@ async function loadPlay() {
   $("source-kind").textContent=sourceLabel();$("origin").textContent="ORIGINAL REPLAY";
   if(item.blocked) {
     $("workspace").hidden=false;
-    $("source-panel").open=true;state.play=null; document.body.classList.add("source-only"); $("views").hidden=true; $("source-panel").hidden=false;
+    $("source-panel").open=true;state.play=null; document.body.classList.add("source-only"); $("views").hidden=false; $("source-panel").hidden=false;
     const video=$("source"); video.controls=true; video.src=item.sourceUrl;
     $("source-caption").textContent="Source footage · field reconstruction unavailable";
-    $("title").textContent=item.title; $("count").textContent="Unavailable";
+    $("title").textContent=item.title; $("description").textContent="Original footage from your upload. Update tracking to create its field replay."; $("count").textContent="Unavailable";
     $("teams").textContent=""; $("quality").textContent="Tracking needs reanalysis."; $("event").textContent="";
     $("evidence").textContent="Update tracking to rebuild this clip automatically.";
     notice("This clip needs updated tracking. Choose Update tracking to rebuild it automatically."); return;

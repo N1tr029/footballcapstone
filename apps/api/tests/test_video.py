@@ -509,3 +509,20 @@ def test_real_browser_transcode_is_readable(source_video, tmp_path):
     ok, image = cap.read()
     cap.release()
     assert ok and image.shape[:2] == (180, 320)
+
+
+@pytest.mark.skipif(shutil.which('ffmpeg') is None,reason='FFmpeg is required for native preview normalization')
+def test_native_preview_is_h264_cached_range_readable_and_snap_aligned(client,source_video):
+    _clip(client,source_video)
+    mapping=video._source_mapping(SimpleNamespace(meta={'clip':{'snap_source_frame':6},'fps_in':30}),'play')
+    assert mapping=={'url':'/video/clips/play/source-preview.mp4','snapSeconds':.2}
+    response=client.get(mapping['url'])
+    assert response.status_code==200 and response.headers['content-type']=='video/mp4'
+    path=video.RUNS/'play/source-preview.mp4';before=path.stat().st_mtime_ns
+    import cv2
+    cap=cv2.VideoCapture(str(path));fourcc=int(cap.get(cv2.CAP_PROP_FOURCC));ok,frame=cap.read();cap.release()
+    assert ok and ''.join(chr((fourcc>>(8*i))&255) for i in range(4))in {'avc1','h264'}
+    assert client.get(mapping['url'],headers={'Range':'bytes=0-31'}).status_code==206
+    assert client.head(mapping['url']).status_code==200
+    assert path.stat().st_mtime_ns==before
+    assert not list(path.parent.glob('tmp*.mp4'))

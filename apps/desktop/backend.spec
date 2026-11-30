@@ -21,12 +21,14 @@ for path in (root/'yolo11x.pt',root/'data/models/sam2.1_t.pt'):
     if path.is_file():resources.append((str(path),'resources/data/models'))
 
 datas=resources;binaries=[];hidden=[]
-packages=['ultralytics','transformers','tokenizers','gridiron_tracking','gridiron_counterfactual','sklearn','uvicorn']
-if sys.platform=='darwin':packages+=['mlx','mlx_vlm','mlx_lm','llguidance']
+packages=['ultralytics','gridiron_tracking','gridiron_counterfactual','sklearn','uvicorn']
+if sys.platform=='darwin':packages+=['mlx','mlx_vlm','mlx_lm','llguidance','transformers','tokenizers']
 for name in packages:
     data,binary,imports=collect_all(name)
     datas+=data;binaries+=binary;hidden+=imports
-for name in ('fastapi','pydantic','python-multipart','huggingface-hub'):
+metadata=['fastapi','pydantic','python-multipart']
+if sys.platform=='darwin':metadata.append('huggingface-hub')
+for name in metadata:
     datas+=copy_metadata(name)
 ffmpeg=os.environ.get('HINDSIGHT_FFMPEG_EXE') or shutil.which('ffmpeg')
 if not ffmpeg:raise RuntimeError('Install FFmpeg before packaging the video service.')

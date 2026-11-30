@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import threading
+import tempfile
 import time
 import uuid
 import os
@@ -556,6 +557,49 @@ def clip_source(name: str):
     return FileResponse(_source_path(_load_clip(name)))
 
 
+_preview_locks = {}
+_preview_guard = threading.Lock()
+
+
+@router.head("/clips/{name}/source-preview.mp4",include_in_schema=False)
+@router.get("/clips/{name}/source-preview.mp4",summary="Cached H.264 source window for native and browser playback")
+def source_preview(name: str):
+    spec=_load_clip(name);source=_source_path(spec)
+    if not source.is_file():raise HTTPException(404,"Source footage is unavailable")
+    stat=source.stat();recipe={"source":str(source.resolve()),"size":stat.st_size,"modified":stat.st_mtime_ns,
+        "start":spec.start,"stop":spec.stop,"version":1}
+    directory=RUNS/name;directory.mkdir(parents=True,exist_ok=True)
+    target=directory/"source-preview.mp4";metadata=directory/"source-preview.json"
+    with _preview_guard:lock=_preview_locks.setdefault(str(target),threading.Lock())
+    with lock:
+        try:
+            if target.is_file() and target.stat().st_size and json.loads(metadata.read_text())==recipe:
+                return FileResponse(target,media_type="video/mp4")
+        except (OSError,ValueError):pass
+        ffmpeg=shutil.which("ffmpeg")
+        if ffmpeg is None:return FileResponse(source)
+        from gridiron_tracking.video import VideoSource
+        from gridiron_tracking.storage import atomic_json
+        with VideoSource(source) as video:info=video.info
+        stop=spec.stop if spec.stop is not None else info.n_frames
+        seconds=(stop-spec.start)/info.fps
+        if seconds<=0:raise HTTPException(422,"Source window is empty")
+        pending=None
+        try:
+            with tempfile.NamedTemporaryFile(dir=directory,suffix=".mp4",delete=False) as file:pending=Path(file.name)
+            subprocess.run([ffmpeg,"-hide_banner","-loglevel","error","-y","-ss",str(spec.start/info.fps),
+                "-i",str(source),"-t",str(seconds),"-map","0:v:0","-an","-c:v","libx264","-preset","veryfast",
+                "-crf","21","-threads","2","-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-pix_fmt","yuv420p","-movflags","+faststart",str(pending)],
+                check=True,timeout=120,capture_output=True)
+            pending.replace(target);atomic_json(metadata,recipe)
+        except (subprocess.SubprocessError,OSError):
+            # A browser may support the original codec even when native playback cannot.
+            return FileResponse(source)
+        finally:
+            if pending is not None:pending.unlink(missing_ok=True)
+    return FileResponse(target,media_type="video/mp4")
+
+
 @router.get("/clips/{name}/frame", summary="A frame, to click field points on")
 def frame(name: str, f: Optional[int] = None):
     _tracking()
@@ -826,15 +870,21 @@ def _prepared(name):
         raise HTTPException(422,str(e)) from e
 
 
+def _source_mapping(out,name):
+    clip=out.meta.get("clip",{});fps=out.meta.get("fps_in")
+    if not name or not fps or clip.get("snap_source_frame") is None:return None
+    if not (SPEC_DIR/f"{name}.json").is_file():return None
+    spec=_load_clip(name)
+    if not _source_path(spec).is_file():return None
+    return {"url":f"/video/clips/{name}/source-preview.mp4","snapSeconds":(clip["snap_source_frame"]-spec.start)/fps}
+
+
 def _public_play(name):
     out, report = _prepared(name)
     from gridiron_tracking.video_play import document
     doc = document(out,report)
-    clip = out.meta.get("clip", {})
-    fps = out.meta.get("fps_in")
-    if fps and clip.get("snap_source_frame") is not None:
-        doc["sourceVideo"] = {"url": f"/video/clips/{name}/source",
-            "snapSeconds": clip["snap_source_frame"] / fps}
+    mapping=_source_mapping(out,name)
+    if mapping:doc["sourceVideo"]=mapping
     return doc
 
 
@@ -916,9 +966,8 @@ def _review_play(out, report):
     combined["simulationStartFrameId"] = min(i+1 for i,f in enumerate(out.frames) if f.t >= start)
     from gridiron_tracking.replay_stability import stabilize_document
     combined=stabilize_document(combined)
-    clip=out.meta.get('clip',{});fps=out.meta.get('fps_in')
-    if fps and clip.get('snap_source_frame') is not None and (SPEC_DIR/f"{clip.get('name')}.json").is_file():
-        combined['sourceVideo']={'url':f"/video/clips/{clip.get('name')}/source",'snapSeconds':clip['snap_source_frame']/fps}
+    mapping=_source_mapping(out,out.meta.get('clip',{}).get('name'))
+    if mapping:combined['sourceVideo']=mapping
     return {**result.to_json(),"trackingQuality":out.meta["tracking_quality"],
             "forecast":combined}
 

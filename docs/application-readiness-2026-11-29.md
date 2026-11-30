@@ -110,8 +110,8 @@ this limitation in provenance and review notes.
 
 ## Preview artifacts
 
-- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,061,677 bytes).
-- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,463,751 bytes).
+- Apple Silicon Mac: `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` (778,062,763 bytes).
+- Windows x64: `runs/demo/Hindsight-Windows-x64-preview.zip` (644,464,992 bytes).
 - Both archives passed CRC checks and contain the platform-specific local service.
   The Windows archive combines the local Unity player with the successful Windows CI backend.
 - SHA-256 values are recorded in `runs/demo/desktop-preview-artifacts.json`.

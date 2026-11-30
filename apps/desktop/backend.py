@@ -12,6 +12,7 @@ def main():
     parser.add_argument('--data-dir',type=Path,required=True)
     parser.add_argument('--port',type=int,default=8000)
     parser.add_argument('--log-file',type=Path)
+    parser.add_argument('--check-inference',action='store_true')
     args=parser.parse_args()
     if args.log_file:
         args.log_file.parent.mkdir(parents=True,exist_ok=True)
@@ -31,6 +32,16 @@ def main():
     for package in ('apps/api','packages/tracking','packages/counterfactual'):
         sys.path.insert(0,str(resources/package))
     os.chdir(args.data_dir)
+    if args.check_inference:
+        import numpy as np
+        import torch
+        from torchvision.ops import nms
+        from ultralytics import YOLO
+        assert nms(torch.tensor([[0.,0.,1.,1.]]),torch.tensor([1.]),.5).tolist()==[0]
+        detector=YOLO(str(resources/'data/models/yolo11x.pt'))
+        detector.predict(np.zeros((64,64,3),dtype=np.uint8),imgsz=64,device='cpu',verbose=False)
+        print('Bundled detector inference passed.')
+        return
     import uvicorn
     from api.main import app
     uvicorn.run(app,host='127.0.0.1',port=args.port,workers=1,log_level='info')

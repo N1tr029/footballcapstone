@@ -3,7 +3,7 @@ from pathlib import Path
 import shutil
 import os
 import sys
-from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs, copy_metadata
 
 root=Path(SPECPATH).resolve().parents[1]
 resources=[]
@@ -26,6 +26,9 @@ if sys.platform=='darwin':packages+=['mlx','mlx_vlm','mlx_lm','llguidance','tran
 for name in packages:
     data,binary,imports=collect_all(name)
     datas+=data;binaries+=binary;hidden+=imports
+# TorchVision 0.29 renamed its dynamically loaded operators to _C_stable/image_stable.
+# Older PyInstaller hooks only look for _C; preserve either version's native libraries.
+binaries+=collect_dynamic_libs('torchvision',search_patterns=['*.so','*.pyd','*.dll','*.dylib'])
 metadata=['fastapi','pydantic','python-multipart']
 if sys.platform=='darwin':metadata.append('huggingface-hub')
 for name in metadata:

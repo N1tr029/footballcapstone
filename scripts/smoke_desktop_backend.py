@@ -7,6 +7,8 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('executable',type=Path);parser.add_argument('--port',type=int,default=8021);args=parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='hindsight-package-') as directory:
         folder=Path(directory);log=(folder/'backend.log').open('w')
+        subprocess.run([str(args.executable.resolve()),'--data-dir',str(folder/'preflight'),
+                        '--check-inference'],check=True,timeout=120)
         process=subprocess.Popen([str(args.executable.resolve()),'--data-dir',str(folder/'data'),'--port',str(args.port)],stdout=log,stderr=log)
         base=f'http://127.0.0.1:{args.port}'
         def request(path,post=False):

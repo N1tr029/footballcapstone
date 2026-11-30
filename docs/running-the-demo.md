@@ -65,7 +65,9 @@ The browser is explicitly labeled a **2D replay viewer**. Use the native app for
 **Upload video** sends footage to `POST /video/uploads` with `autoAnalyze=true`.
 The page polls `/video/jobs/{id}` and opens the first usable replay when it is ready.
 Jobs and results survive API restarts. The native app remembers an accepted ticket
-when closed; the browser resumes a saved `?job=` URL. Retry/resume and cancellation
+when closed. Its **Analysis progress** button returns to the filename, current stage,
+frame counts and elapsed time; active clips also offer **View progress** in the library.
+The browser resumes a saved `?job=` URL. Retry/resume and cancellation
 controls are available; running cancellation waits for an analysis checkpoint.
 An upload may produce several plays. Other processed plays are in **Video uploads**.
 If the camera or ball evidence is insufficient, the replay explains why model review is
@@ -97,8 +99,8 @@ It writes `runs/demo/unity-build.log`. Build output and generated native binarie
 ignored by git. Set `UNITY_EDITOR` or `HINDSIGHT_BUILD_PATH` to override their paths.
 
 In the editor, **Hindsight → Prepare Demo** generates the scene. Press Play with the
-API running. The app bar offers **Video uploads**, **Samples**, **Upload video** and
-**Settings & help**. The control bar contains replay transport, speed and camera views;
+API running. The app bar offers **Data**, **Video uploads**, **Upload video** and
+**Settings & help**. The control bar contains replay transport and speed;
 the sidebar contains direct camera buttons and the same-play Suggested action. **S** toggles
 the selected play's comparison; it never selects the examples library. In video replays,
 `~` after a player label marks an estimated position. The observed count excludes those

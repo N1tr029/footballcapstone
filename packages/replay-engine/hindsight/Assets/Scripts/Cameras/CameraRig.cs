@@ -135,6 +135,14 @@ namespace Hindsight.Cameras
             Follow.nearClipPlane = view == View.FirstPerson ? 0.05f : 0.3f;
             snap = true;
             if (!IsFollowView) Hide(null);
+            RefreshPlayerLabels();
+        }
+
+        void RefreshPlayerLabels()
+        {
+            if (playback == null) return;
+            // Field-scale labels obscure the action in both close player cameras.
+            foreach (var player in playback.PlayerViews) player.SetLabelsVisible(!IsFollowView);
         }
 
         /// <summary>Pin the follow views to one player, or pass 0 to follow the ball again.</summary>
@@ -150,6 +158,7 @@ namespace Hindsight.Cameras
         {
             // Views are reused between plays, so un-hide before the subject changes under us.
             Hide(null);
+            RefreshPlayerLabels();
             snap = true;
             heading = 90f; // the offense always moves toward +x
             // Keep following the same player if they are in this play too.

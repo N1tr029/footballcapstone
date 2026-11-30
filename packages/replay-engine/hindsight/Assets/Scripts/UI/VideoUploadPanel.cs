@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 using Hindsight.Data;
 using TMPro;
@@ -15,14 +16,24 @@ namespace Hindsight.UI
         PlayLoader loader;
         GameObject panel;
         TextMeshProUGUI message;
+        TextMeshProUGUI videoLabel;
+        TextMeshProUGUI elapsedLabel;
         Button choose;
         Button resume;
         Button cancel;
+        Button hide;
         string pendingTicket;
         string TicketKey => "Hindsight.UploadJob." + loader.ApiBaseUrl;
+        string FilenameKey => TicketKey + ".Filename";
+        string VideoKey => TicketKey + ".VideoId";
+        string ClipKey => TicketKey + ".Clip";
+        string filename;
+        string activeVideoId, activeClip;
+        double analysisStarted;
+        bool analysisResumed;
         public bool IsBusy { get; private set; }
         public bool IsOpen => panel!=null&&panel.activeSelf;
-        public void Open(){panel.SetActive(true);transform.SetAsLastSibling();}
+        public void Open(){panel.SetActive(true);transform.SetAsLastSibling();FocusAction();}
         public string Status { get; private set; }
         bool destroyed;
 
@@ -63,6 +74,8 @@ namespace Hindsight.UI
             Build();
             panel.SetActive(false);
             pendingTicket = PlayerPrefs.GetString(TicketKey, "");
+            SetFilename(PlayerPrefs.GetString(FilenameKey, ""));
+            activeVideoId=PlayerPrefs.GetString(VideoKey, "");activeClip=PlayerPrefs.GetString(ClipKey, "");
             resume.gameObject.SetActive(!string.IsNullOrEmpty(pendingTicket));
             if (!string.IsNullOrEmpty(pendingTicket)) ResumePending(false);
         }
@@ -70,7 +83,66 @@ namespace Hindsight.UI
         public void Toggle()
         {
             panel.SetActive(!panel.activeSelf);
-            if (panel.activeSelf) transform.SetAsLastSibling();
+            if (panel.activeSelf) { transform.SetAsLastSibling(); FocusAction(); }
+        }
+
+        void FocusAction() => (IsBusy ? hide : resume.gameObject.activeSelf ? resume : choose).Select();
+
+        public bool IsAnalyzingClip(string clip,string videoId) => IsBusy &&
+            ((!string.IsNullOrEmpty(activeVideoId)&&activeVideoId==videoId)||activeClip==clip);
+
+        async Awaitable ResolveFilenameAsync()
+        {
+            if(!string.IsNullOrEmpty(filename)||string.IsNullOrEmpty(activeVideoId))return;
+            using var request=UnityWebRequest.Get(loader.ApiBaseUrl+"/video/clips");
+            try
+            {
+                await request.SendWebRequest();
+                if(request.result!=UnityWebRequest.Result.Success)return;
+                var clips=JsonUtility.FromJson<ClipLabels>(request.downloadHandler.text)?.clips;
+                var clip=Array.Find(clips??Array.Empty<ClipLabel>(),c=>c.sourceVideoId==activeVideoId&&!string.IsNullOrEmpty(c.sourceFilename));
+                if(clip!=null){SetFilename(clip.sourceFilename);SaveTicket(pendingTicket);}
+            }
+            catch(OperationCanceledException){throw;}
+            catch(Exception){ /* A missing display label must not interrupt analysis. */ }
+        }
+
+        void SetFilename(string value)
+        {
+            filename=value ?? "";
+            videoLabel.text=string.IsNullOrEmpty(filename)?"Your video will appear in Video uploads.":filename;
+        }
+
+        void Update()
+        {
+            if(elapsedLabel==null)return;
+            if(!IsBusy||analysisStarted<=0){elapsedLabel.text="";return;}
+            int seconds=Math.Max(0,(int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds()-analysisStarted));
+            elapsedLabel.text=$"Elapsed {seconds/60}:{seconds%60:00} · "+(analysisResumed?"Resumed saved analysis.":"Processing on this computer.");
+        }
+
+        static string ProgressMessage(Progress progress)
+        {
+            string stage=progress?.stage;
+            string text=stage switch
+            {
+            "scan" => "Finding the plays in your video…",
+            "detection" => "Finding players throughout the clip…",
+            "calibration" => "Matching the video to the football field…",
+            "roster" => "Separating teams and checking player identities…",
+            "tracking" => "Following players and recovering missed positions…",
+            "jerseys" => "Checking visible jersey numbers…",
+            "ball" => "Checking the ball, throw and arrival…",
+            _ => "Analyzing your video…"
+            };
+            if(stage=="tracking"&&progress?.message?.Contains("backward")==true)
+                text="Checking earlier frames to recover missed players…";
+            if(stage=="tracking"||stage=="detection")
+            {
+                var count=System.Text.RegularExpressions.Regex.Match(progress?.message??"",@"(\d+)/(\d+) frames");
+                if(count.Success)text+=$"\n{count.Groups[1].Value} of {count.Groups[2].Value} frames in this step.";
+            }
+            return text;
         }
 
         void OnDestroy() => destroyed = true;
@@ -100,7 +172,9 @@ namespace Hindsight.UI
         public async void Reanalyze(string clip)
         {
             if(IsBusy)return;
+            SetFilename(clip);activeClip=clip;activeVideoId="";analysisStarted=DateTimeOffset.UtcNow.ToUnixTimeSeconds();analysisResumed=false;
             panel.SetActive(true);transform.SetAsLastSibling();IsBusy=true;choose.interactable=false;
+            resume.gameObject.SetActive(false);
             try
             {
                 using var request=UnityWebRequest.PostWwwForm(loader.ApiBaseUrl+"/video/clips/"+UnityWebRequest.EscapeURL(clip)+"/reanalyze","");
@@ -118,7 +192,11 @@ namespace Hindsight.UI
         {
             if (IsBusy) return;
             IsBusy = true;
+            SetFilename(Path.GetFileName(path));analysisStarted=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            analysisResumed=false;
+            activeClip="";activeVideoId="";
             choose.interactable = false;
+            resume.gameObject.SetActive(false);
             cancel.gameObject.SetActive(false);
             try
             {
@@ -137,7 +215,8 @@ namespace Hindsight.UI
                         await Awaitable.NextFrameAsync(destroyCancellationToken);
                     }
                     Check(request);
-                    ticket = JsonUtility.FromJson<UploadResponse>(request.downloadHandler.text)?.analysisJobId;
+                    var response=JsonUtility.FromJson<UploadResponse>(request.downloadHandler.text);
+                    ticket=response?.analysisJobId;activeVideoId=response?.videoId;
                 }
                 if (string.IsNullOrEmpty(ticket)) throw new Exception("The API returned no automatic-analysis job.");
                 SaveTicket(ticket);
@@ -158,8 +237,10 @@ namespace Hindsight.UI
         void SaveTicket(string ticket)
         {
             pendingTicket = ticket;
-            if (string.IsNullOrEmpty(ticket)) PlayerPrefs.DeleteKey(TicketKey);
-            else PlayerPrefs.SetString(TicketKey, ticket);
+            if (string.IsNullOrEmpty(ticket))
+            {PlayerPrefs.DeleteKey(TicketKey);PlayerPrefs.DeleteKey(FilenameKey);PlayerPrefs.DeleteKey(VideoKey);PlayerPrefs.DeleteKey(ClipKey);}
+            else
+            {PlayerPrefs.SetString(TicketKey,ticket);PlayerPrefs.SetString(FilenameKey,filename??"");PlayerPrefs.SetString(VideoKey,activeVideoId??"");PlayerPrefs.SetString(ClipKey,activeClip??"");}
             PlayerPrefs.Save();
         }
 
@@ -219,12 +300,18 @@ namespace Hindsight.UI
                 }
                 if (reconnect)
                 {
-                    if (++reconnects > 15) throw new Exception("The backend is unavailable. Your ticket is saved; use Resume analysis when it returns.");
+                    // A cold bundled service can take longer than thirty seconds
+                    // to start after an OS restart. Keep the saved job attached.
+                    if (++reconnects > 90) throw new Exception("The backend is unavailable. Your ticket is saved; use Resume analysis when it returns.");
                     SetStatus("Reconnecting to analysis… Your job is saved.");
                     await Awaitable.WaitForSecondsAsync(2f, destroyCancellationToken); continue;
                 }
                 reconnects = 0;
                 if (job == null) throw new Exception("The API returned an empty job.");
+                if(job.started>0)analysisStarted=job.started;
+                analysisResumed=job.attempt>1;
+                if(!string.IsNullOrEmpty(job.videoId))activeVideoId=job.videoId;
+                await ResolveFilenameAsync();
                 if (job.state == "failed") throw new Exception(job.error ?? "Automatic analysis failed.");
                 if (job.state == "cancelled") { SaveTicket(""); throw new Exception("Analysis cancelled."); }
                 if (job.state == "done")
@@ -247,7 +334,7 @@ namespace Hindsight.UI
                     panel.SetActive(false);
                     return;
                 }
-                SetStatus(job.progress?.message ?? "Analysis queued or running…");
+                SetStatus(job.cancelRequested?"Stopping at the next analysis checkpoint…":ProgressMessage(job.progress));
                 await Awaitable.WaitForSecondsAsync(2f, destroyCancellationToken);
             }
         }
@@ -272,21 +359,23 @@ namespace Hindsight.UI
             rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
             rect.offsetMin = rect.offsetMax = Vector2.zero;
             panel.AddComponent<Image>().color = UiStyle.Scrim;
-            var box = new GameObject("Panel", typeof(RectTransform)).GetComponent<RectTransform>();
-            box.SetParent(rect, false);
+            var box = ReviewUi.Panel(rect,"Upload panel",0,0,680,430);
             box.anchorMin = box.anchorMax = new Vector2(.5f, .5f);
-            box.sizeDelta = new Vector2(640f, 365f);
-            box.gameObject.AddComponent<Image>().color = UiStyle.ModalPanel;
+            box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
             Label(box, "Upload football video", 26, new Vector2(24, -20), new Vector2(592, 44));
+            videoLabel=Label(box,"",22,new Vector2(24,-78),new Vector2(632,64));
+            videoLabel.color=ReviewUi.Mint;videoLabel.overflowMode=TextOverflowModes.Ellipsis;
             message = Label(box, "Choose a short field-view clip. Tracking and backward recovery run automatically.\n\n" +
                 "Close views and obstructed footage may lack usable field coordinates or pass evidence.",
-                21, new Vector2(24, -76), new Vector2(592, 150));
-            choose = Button(box, "Choose video…", new Vector2(24, -258), PickVideo);
-            resume = Button(box, "Resume analysis", new Vector2(230, -258), () => ResumePending(true));
+                21, new Vector2(24, -152), new Vector2(632, 120));
+            elapsedLabel=Label(box,"",17,new Vector2(24,-282),new Vector2(632,28));
+            Label(box,"You can hide this window. The replay opens automatically when ready.",17,new Vector2(24,-316),new Vector2(632,46));
+            choose = ReviewUi.Button(box,"Choose video…",24,368,192,42,PickVideo,true);
+            resume = ReviewUi.Button(box,"Resume analysis",232,368,208,42,() => ResumePending(true));
             resume.gameObject.SetActive(false);
-            cancel = Button(box, "Cancel analysis", new Vector2(230, -310), CancelAnalysis);
+            cancel = ReviewUi.Button(box,"Cancel analysis",232,368,208,42,CancelAnalysis);
             cancel.gameObject.SetActive(false);
-            Button(box, "Hide", new Vector2(436, -258), Toggle);
+            hide=ReviewUi.Button(box,"Hide",488,368,168,42,Toggle);
         }
 
         static TextMeshProUGUI Label(Transform parent, string value, float size, Vector2 at, Vector2 dimensions)
@@ -295,24 +384,14 @@ namespace Hindsight.UI
             var r = (RectTransform)go.transform; r.anchorMin = r.anchorMax = r.pivot = new Vector2(0, 1);
             r.anchoredPosition = at; r.sizeDelta = dimensions;
             var text = go.AddComponent<TextMeshProUGUI>(); text.text = value; text.fontSize = size;
-            text.color = UiStyle.Text; text.raycastTarget = false;
+            text.color = UiStyle.Text; text.raycastTarget = false;text.richText=false;
             return text;
         }
 
-        static Button Button(Transform parent, string title, Vector2 at, UnityEngine.Events.UnityAction action)
-        {
-            var go = new GameObject(title, typeof(RectTransform)); go.transform.SetParent(parent, false);
-            var r = (RectTransform)go.transform; r.anchorMin = r.anchorMax = r.pivot = new Vector2(0, 1);
-            r.anchoredPosition = at; r.sizeDelta = new Vector2(180, 42);
-            go.AddComponent<Image>().color = UiStyle.ActiveFill;
-            var button = go.AddComponent<Button>(); button.onClick.AddListener(action);
-            var text = Label(go.transform, title, 21, Vector2.zero, r.sizeDelta);
-            text.alignment = TextAlignmentOptions.Center;
-            return button;
-        }
-
-        [Serializable] class UploadResponse { public string analysisJobId; }
-        [Serializable] class Job { public string id; public string state; public string error; public Progress progress; public Result result; }
+        [Serializable] class ClipLabels { public ClipLabel[] clips; }
+        [Serializable] class ClipLabel { public string sourceVideoId,sourceFilename; }
+        [Serializable] class UploadResponse { public string analysisJobId,videoId; }
+        [Serializable] class Job { public string id; public string state; public string error,videoId; public double started; public int attempt; public bool cancelRequested; public Progress progress; public Result result; }
         [Serializable] class Progress { public string stage; public string message; }
         [Serializable] class Result { public string clip;public bool hasTrack,analysisReady; public ResultPlay[] plays; }
         [Serializable] class ResultPlay { public string clip; public bool hasTrack; public bool analysisReady; public string[] problems; }

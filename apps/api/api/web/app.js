@@ -89,6 +89,7 @@ async function loadPlay() {
   if (!item) return;
   const version = ++state.request;
   state.playing=false;state.play=null;state.alternative=null;state.review=null;state.reviewable=false;state.sourceStarting=false;
+  setReviewNotes([]);
   $("workspace").hidden=true;$("source").pause();$("source").removeAttribute("src");$("source").load();
   $("reanalyze").hidden=!item.clip||!item.blocked;
   document.body.classList.remove("compare"); $("review").disabled = true;
@@ -143,21 +144,25 @@ function showReceiver(review) {
   $("evidence").textContent = alt ? `MODEL ESTIMATE\n${chosen.name} → ${alt.name}\nCompletion: ${(chosen.p_complete*100).toFixed(0)}% → ${(alt.p_complete*100).toFixed(0)}%\nExpected points gain: +${gap.expected.toFixed(2)} (range ${gap.low.toFixed(2)} to ${gap.high.toFixed(2)})${wp ? `\nWin probability gain: ${(wp.expected*100).toFixed(1)} percentage points` : ""}\n\nThe play call and quarterback's progression are unknown. This is an estimated alternative, not proof of a mistake.` : "No alternative receiver was available.";
   $("evidence").style.whiteSpace="pre-line";
 }
+function setReviewNotes(notes) {
+  $("review-notes").hidden=!notes.length;$("review-notes").open=false;
+  $("review-notes-text").textContent=notes.join("\n\n");
+}
 function showVideoReview(review) {
   const recommendation=review.recommendation||{},evidence=recommendation.evidence||{};
   const option=state.play?.players.find(p=>p.nflId===evidence.best_alternative_receiver_id);
   const label=option?.jerseyNumber>0&&option.jerseyNumberKnown!==false?`#${option.jerseyNumber}`:option?.trackId||option?.name;
   const call=typeof recommendation.call==="string"?recommendation.call:"Pass decision review";
   const lines=[label?`Possible alternative: ${label}`:call,
-    recommendation.confidence?`${recommendation.confidence} confidence`:null,
-    ...(review.trackingQuality?.notes||[]),
-    ...(review.notes||[]).filter(note=>note.startsWith("Pass endpoints were inferred"))];
+    recommendation.confidence?`${recommendation.confidence} confidence model estimate`:"Model estimate",
+    "Player reactions and the catch outcome are not predicted."];
   $("evidence").textContent=lines.filter(Boolean).join("\n\n");
   $("evidence").style.whiteSpace="pre-line";
+  setReviewNotes([...new Set([...(review.trackingQuality?.notes||[]),...(review.notes||[]).filter(note=>note.startsWith("Pass endpoints were inferred"))])]);
 }
 async function compare() {
   const item=state.items.find(p=>p.id===$("plays").value); if(!item)return;
-  if(state.alternative){state.alternative=null;document.body.classList.remove("compare");$("review").textContent="Show suggested play";$("evidence").textContent=state.originalEvidence;$("suggestion-status").textContent="Ready for this play";notice("");draw();return;}
+  if(state.alternative){state.alternative=null;document.body.classList.remove("compare");$("review").textContent="Show suggested play";$("evidence").textContent=state.originalEvidence;setReviewNotes([]);$("suggestion-status").textContent="Ready for this play";notice("");draw();return;}
   if(!state.reviewable){notice("What-if unavailable for "+item.title+". "+$("evidence").textContent);return;}
   const version=state.request; $("review").disabled=true; notice("Loading model comparison…");
   try {

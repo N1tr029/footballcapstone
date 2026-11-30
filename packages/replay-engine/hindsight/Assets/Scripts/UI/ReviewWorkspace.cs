@@ -18,9 +18,10 @@ namespace Hindsight.UI
         RectTransform home,settings,content,whatIfNotice;TextMeshProUGUI connection,setupText,teamText,countText,reviewText,errorText,cameraHint;
         public bool IsWhatIfNoticeOpen => whatIfNotice != null && whatIfNotice.gameObject.activeSelf;
         TextMeshProUGUI libraryTitle,libraryIntro,libraryContext,libraryContextDetail;
-        Button uploadsTab,dataTab,headerUploads,headerData,closeLibrary,allPlays,suggestedPlays;Button[] cameraButtons;
+        Button uploadsTab,dataTab,headerUploads,headerData,closeLibrary,allPlays,suggestedPlays,uploadAction;Button[] cameraButtons;
+        bool uploadWasBusy;
         PlayLoader.SourceKind libraryKind=PlayLoader.SourceKind.Video;
-        public bool IsNavigationOpen => IsWhatIfNoticeOpen || home.gameObject.activeSelf || settings.gameObject.activeSelf;
+        public bool IsNavigationOpen => IsWhatIfNoticeOpen || home.gameObject.activeSelf || settings.gameObject.activeSelf || uploader.IsOpen;
         ClipRow[] repairs=Array.Empty<ClipRow>();bool fetchingRepairs,suggestedOnly;
         Button review,sourceButton,setupButton;string filter="",lastError,setupError;bool busy;float refreshAt;string setupTicket;
 
@@ -34,7 +35,7 @@ namespace Hindsight.UI
             headerData=ReviewUi.Button(bar,"Data",240,14,120,44,OpenData);
             headerUploads=ReviewUi.Button(bar,"Video uploads",372,14,200,44,OpenMyVideos);
             connection=ReviewUi.Text(bar,"Connecting…",600,25,280,28,15,UiStyle.TextMuted);
-            Right(ReviewUi.Button(bar,"Upload video",0,14,180,44,OpenUpload,true),210);
+            uploadAction=ReviewUi.Button(bar,"Upload video",0,14,180,44,OpenUpload,true);Right(uploadAction,210);
             Right(ReviewUi.Button(bar,"Settings & help",0,14,170,44,OpenHelp),24);
             var contextBar=ReviewUi.Panel(transform,"Current game and clip",18,86,1494,104);
             contextBar.anchorMin=new Vector2(0,1);contextBar.anchorMax=Vector2.one;
@@ -58,7 +59,7 @@ namespace Hindsight.UI
             ReviewUi.Text(panel,"PLAYERS",22,596,305,28,16,ReviewUi.Mint);
             teamText=ReviewUi.Text(panel,"Choose a play to see its teams.",22,634,305,58,20);
             countText=ReviewUi.Text(panel,"—",22,704,305,32,24);
-            ReviewUi.Text(panel,"visible now / tracked in this clip",22,742,305,24,15,UiStyle.TextMuted);
+            ReviewUi.Text(panel,"observed now / tracked in this clip",22,742,305,24,15,UiStyle.TextMuted);
             errorText=ReviewUi.Text(panel,"",22,772,305,24,13,new Color(1,.6f,.5f));
             BuildHome();BuildSettings();
             var previewRoot=new GameObject("Source preview",typeof(RectTransform));previewRoot.transform.SetParent(transform,false);
@@ -129,6 +130,7 @@ namespace Hindsight.UI
         public void OpenUpload()
         {
             if(runtime.Status?.analysisReady!=true){OpenHelp();return;}
+            if(playback.Timeline!=null)playback.Scrub(playback.CurrentFrame);
             home.gameObject.SetActive(false);settings.gameObject.SetActive(false);uploader.Open();
         }
         async void Switch(PlayLoader.SourceKind source)
@@ -158,7 +160,9 @@ namespace Hindsight.UI
             libraryContext.text=data?(current?loader.CurrentCollection:"Opening game…"):example?"Example footage":"Uploaded videos";
             var sources=new HashSet<string>();if(current)foreach(var entry in loader.Plays)sources.Add(entry.sourceId??entry.sourceName??entry.id);
             if(uploads)foreach(var clip in repairs)sources.Add(string.IsNullOrEmpty(clip.sourceVideoId)?clip.clip:clip.sourceVideoId);
-            libraryContextDetail.text=data?(current?$"{loader.Plays.Count} plays · Game {loader.Index?.gameId}":"Loading tracking data…"):example?"Select an example clip below":$"{Plural(sources.Count,"video")} · {Plural(current?loader.Plays.Count:0,"ready clip")} · {repairs.Length} awaiting tracking";
+            int analyzing=Array.FindAll(repairs,c=>uploader.IsAnalyzingClip(c.clip,c.sourceVideoId)).Length;
+            string pendingDetail=analyzing>0?$"{analyzing} analyzing · {repairs.Length-analyzing} awaiting tracking":$"{repairs.Length} awaiting tracking";
+            libraryContextDetail.text=data?(current?$"{loader.Plays.Count} plays · Game {loader.Index?.gameId}":"Loading tracking data…"):example?"Select an example clip below":$"{Plural(sources.Count,"video")} · {Plural(current?loader.Plays.Count:0,"ready clip")} · {pendingDetail}";
             float y=0;string lastSource=null;int shown=0;
             if(current)for(int i=0;i<loader.Plays.Count;i++)
             {
@@ -184,11 +188,13 @@ namespace Hindsight.UI
                 string name=clip.clip;string title=string.IsNullOrEmpty(clip.displayTitle)?name:clip.displayTitle;
                 if(!string.IsNullOrEmpty(filter)&&title.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
                 string parentId=string.IsNullOrEmpty(clip.sourceVideoId)?name:clip.sourceVideoId;
+                bool inProgress=uploader.IsAnalyzingClip(name,clip.sourceVideoId);
                 if(parentId!=lastSource){lastSource=parentId;ReviewUi.Text(content,ReviewUi.Safe(string.IsNullOrEmpty(clip.sourceFilename)?VideoPlaySource.UploadName(parentId):clip.sourceFilename),16,y+10,866,30,20,ReviewUi.Mint);y+=52;}
                 var card=ReviewUi.Panel(content,"Clip awaiting tracking",10,y+4,884,78);
-                ReviewUi.Text(card,ReviewUi.Safe(title),16,6,468,30,20);ReviewUi.Text(card,"Tracking needed",16,42,468,25,16,UiStyle.TextMuted);
+                ReviewUi.Text(card,ReviewUi.Safe(title),16,6,468,30,20);ReviewUi.Text(card,inProgress?"Analyzing automatically…":"Tracking needed",16,42,468,25,16,UiStyle.TextMuted);
                 ReviewUi.Button(card,"Watch",500,16,164,46,()=>Application.OpenURL(loader.ApiBaseUrl+"/video/clips/"+UnityWebRequest.EscapeURL(name)+"/source-preview.mp4"));
-                ReviewUi.Button(card,"Analyze",678,16,190,46,()=>{if(runtime.Status?.analysisReady!=true){OpenHelp();return;}home.gameObject.SetActive(false);uploader.Reanalyze(name);});y+=90;shown++;
+                var analyze=ReviewUi.Button(card,inProgress?"View progress":"Analyze",678,16,190,46,()=>{if(inProgress){OpenUpload();return;}if(runtime.Status?.analysisReady!=true){OpenHelp();return;}home.gameObject.SetActive(false);uploader.Reanalyze(name);});
+                analyze.interactable=!uploader.IsBusy||inProgress;y+=90;shown++;
             }
             content.sizeDelta=new Vector2(0,Mathf.Max(420,y+8));
             if(shown==0)ReviewUi.Text(content,loader.IsLoading||loader.Index==null||!current?"Opening your library…":!string.IsNullOrEmpty(filter)?"No matching plays or clips.":uploads?(uploader.IsBusy?"Analyzing your video…\nIts clips will appear here automatically.":"No uploaded videos yet.\nChoose + Upload video to get started."):suggestedOnly?"No suggested plays are available for this game.":"No plays are available.",24,32,850,140,24,UiStyle.TextMuted);
@@ -241,10 +247,11 @@ namespace Hindsight.UI
         static string SuggestionSummary(PlayTimeline timeline)
         {
             var recommendation=timeline.Play.recommendation;
-            if(recommendation?.decision=="target_was_reasonable")return "Original target looks reasonable.\nThis is a model estimate.";
+            string estimate=recommendation?.caveat?.StartsWith("low confidence",StringComparison.OrdinalIgnoreCase)==true?"Low confidence model estimate.":"Model estimate.";
+            if(recommendation?.decision=="target_was_reasonable")return "Original target looks reasonable.\n"+estimate;
             var player=Array.Find(timeline.Players,p=>p.nflId==recommendation?.targetNflId);
             string name=player==null?null:!string.IsNullOrEmpty(player.name)?player.name:player.trackId;
-            return (string.IsNullOrEmpty(name)?"Alternative for this play.":"Suggested receiver: "+ReviewUi.Safe(name))+"\nModel estimate. Player reactions are not predicted.";
+            return (string.IsNullOrEmpty(name)?"Alternative for this play.":"Suggested receiver: "+ReviewUi.Safe(name))+"\n"+estimate+"\nPlayer reactions are not predicted.";
         }
         public void ShowCurrentWhatIf()
         {
@@ -269,7 +276,8 @@ namespace Hindsight.UI
         void RefreshRuntime()
         {
             if(connection==null)return;
-            connection.text=runtime.Status?.analysisReady==true?"Ready to analyze videos":runtime.Status?.backendReady==true?"Video setup needed":"Analysis offline";
+            connection.text=uploader.IsBusy?"Analyzing your video…":runtime.Status?.analysisReady==true?"Ready to analyze videos":runtime.Status?.backendReady==true?"Video setup needed":"Analysis offline";
+            uploadAction.GetComponentInChildren<TextMeshProUGUI>().text=uploader.IsBusy?"Analysis progress":"Upload video";
             if(!busy)setupText.text=setupError??runtime.Message;
             setupButton.gameObject.SetActive(runtime.Status?.analysisReady!=true);
             setupButton.GetComponentInChildren<TextMeshProUGUI>().text=runtime.Status?.visionRuntimeReady==false?"Get local model runtime":"Set up analysis";
@@ -315,7 +323,8 @@ namespace Hindsight.UI
         void Update()
         {
             if(UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame==true)
-            {if(IsWhatIfNoticeOpen)CloseWhatIfNotice();else if(settings.gameObject.activeSelf)CloseHelp();else CloseHome();}
+            {if(uploader.IsOpen)uploader.Toggle();else if(IsWhatIfNoticeOpen)CloseWhatIfNotice();else if(settings.gameObject.activeSelf)CloseHelp();else CloseHome();}
+            if(uploadWasBusy!=uploader.IsBusy){uploadWasBusy=uploader.IsBusy;RefreshRuntime();RefreshList();}
             if(loader.CurrentPlay==null&&!uploader.IsOpen&&!settings.gameObject.activeSelf&&!home.gameObject.activeSelf)home.gameObject.SetActive(true);
             SelectTab(headerData,loader.CurrentKind!=PlayLoader.SourceKind.Video&&loader.CurrentKind!=PlayLoader.SourceKind.VideoExamples);
             SelectTab(headerUploads,loader.CurrentKind==PlayLoader.SourceKind.Video||loader.CurrentKind==PlayLoader.SourceKind.VideoExamples);

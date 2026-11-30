@@ -57,6 +57,14 @@ That UI change has not received a new CodeRabbit review; its external submission
   local-file/decoded-frame fix passed native Mac start/middle/end seeking, backward
   seeking after the end, and play/pause synchronization on November 30.
   Source updates wait for the actual decoded frame rather than seek completion alone.
+- A second fresh native upload (SF–Seattle pass, 9.6 seconds) completed automatically
+  without calibration, identity or pass annotations. It retained 22 identities on all
+  97 frames (11 per team), recovered ten missing source samples and corrected six
+  misplaced samples. Replay, selected p03 POV/Follow, its own Suggested forecast and
+  same-clip return passed on the Mac; the browser comparison also passed. The queue
+  resumed across a low-battery OS restart, so elapsed time is not a clean benchmark.
+  Suggested remains a low-confidence estimate; jersey numbers did not reach consensus.
+  See the November 30 UI audit for the full evidence and observation/estimate counts.
 - Windows backend CI passed detector inference, API/model, upload, H.264 preview,
   separate libraries, filename persistence and retrospective ball correction checks at
   commit `cc022c7` (run `46504560568`). A real Windows GUI launch remains

@@ -40,6 +40,7 @@ namespace Hindsight.Playback
         MaterialPropertyBlock block;
         Renderer[] renderers;
         bool hiddenByCamera;
+        bool labelsVisible = true;
         bool offCamera;
         float fallSeconds = -1f;
         bool positionEstimated;
@@ -138,6 +139,13 @@ namespace Hindsight.Playback
             ApplyVisibility();
         }
 
+        public void SetLabelsVisible(bool visible)
+        {
+            if(labelsVisible==visible)return;
+            labelsVisible=visible;
+            ApplyVisibility();
+        }
+
         /// <summary>False while the play has no sample of this player (video: off camera).</summary>
         public void SetTracked(bool tracked)
         {
@@ -166,6 +174,7 @@ namespace Hindsight.Playback
             bool show = !hiddenByCamera && !offCamera;
             foreach (var r in renderers)
                 if (r != null) r.enabled = show;
+            if(numberLabel!=null)numberLabel.gameObject.SetActive(show&&labelsVisible);
         }
 
         void Tint(Renderer[] renderers, Color color)

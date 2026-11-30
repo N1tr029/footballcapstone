@@ -155,7 +155,8 @@ namespace Hindsight.UI
             bool current=loader.CurrentKind==libraryKind;
             libraryContext.text=data?(current?loader.CurrentCollection:"Opening game…"):example?"Example footage":"Uploaded videos";
             var sources=new HashSet<string>();if(current)foreach(var entry in loader.Plays)sources.Add(entry.sourceId??entry.sourceName??entry.id);
-            libraryContextDetail.text=data?(current?$"{loader.Plays.Count} plays · Game {loader.Index?.gameId}":"Loading tracking data…"):example?"Select an example clip below":$"{sources.Count} videos · {(current?loader.Plays.Count:0)} ready clips · {repairs.Length} awaiting tracking";
+            if(uploads)foreach(var clip in repairs)sources.Add(string.IsNullOrEmpty(clip.sourceVideoId)?clip.clip:clip.sourceVideoId);
+            libraryContextDetail.text=data?(current?$"{loader.Plays.Count} plays · Game {loader.Index?.gameId}":"Loading tracking data…"):example?"Select an example clip below":$"{Plural(sources.Count,"video")} · {Plural(current?loader.Plays.Count:0,"ready clip")} · {repairs.Length} awaiting tracking";
             float y=0;string lastSource=null;int shown=0;
             if(current)for(int i=0;i<loader.Plays.Count;i++)
             {
@@ -180,6 +181,8 @@ namespace Hindsight.UI
             {
                 string name=clip.clip;string title=string.IsNullOrEmpty(clip.displayTitle)?name:clip.displayTitle;
                 if(!string.IsNullOrEmpty(filter)&&title.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
+                string parentId=string.IsNullOrEmpty(clip.sourceVideoId)?name:clip.sourceVideoId;
+                if(parentId!=lastSource){lastSource=parentId;ReviewUi.Text(content,ReviewUi.Safe(string.IsNullOrEmpty(clip.sourceFilename)?VideoPlaySource.UploadName(parentId):clip.sourceFilename),16,y+10,866,30,20,ReviewUi.Mint);y+=52;}
                 var card=ReviewUi.Panel(content,"Clip awaiting tracking",10,y+4,884,78);
                 ReviewUi.Text(card,ReviewUi.Safe(title),16,6,468,30,20);ReviewUi.Text(card,"Tracking needed",16,42,468,25,16,UiStyle.TextMuted);
                 ReviewUi.Button(card,"Watch",500,16,164,46,()=>Application.OpenURL(loader.ApiBaseUrl+"/video/clips/"+UnityWebRequest.EscapeURL(name)+"/source-preview.mp4"));
@@ -188,6 +191,7 @@ namespace Hindsight.UI
             content.sizeDelta=new Vector2(0,Mathf.Max(420,y+8));
             if(shown==0)ReviewUi.Text(content,loader.IsLoading||loader.Index==null||!current?"Opening your library…":!string.IsNullOrEmpty(filter)?"No matching plays or clips.":uploads?(uploader.IsBusy?"Analyzing your video…\nIts clips will appear here automatically.":"No uploaded videos yet.\nChoose + Upload video to get started."):suggestedOnly?"No suggested plays are available for this game.":"No plays are available.",24,32,850,140,24,UiStyle.TextMuted);
         }
+        static string Plural(int count,string label)=>count+" "+label+(count==1?"":"s");
         static void SelectTab(Button button,bool selected)
         {
             button.GetComponent<Image>().color=selected?ReviewUi.Mint:new Color32(41,60,74,255);
@@ -206,7 +210,7 @@ namespace Hindsight.UI
             finally{fetchingRepairs=false;}
         }
         [Serializable] class ClipRows{public ClipRow[] clips;}
-        [Serializable] class ClipRow{public string clip,displayTitle;public bool hasTrack,hasRawTrack;}
+        [Serializable] class ClipRow{public string clip,displayTitle,sourceVideoId,sourceFilename;public bool hasTrack,hasRawTrack;}
         async void Choose(int index){CloseHome();await loader.LoadAtAsync(index);}
         void OnError(string message){lastError=message;}
         void OnPlay(PlayData play)
@@ -231,6 +235,14 @@ namespace Hindsight.UI
             if(all.Contains("ball"))return "No supported throw and arrival were identified. The tracked replay is still available.";
             if(all.Contains("team")||all.Contains("role"))return "Team roles are uncertain. Review the replay or try another passing clip.";
             return "Suggested play is unavailable for this clip. A supported throw, arrival and team roles are needed.";
+        }
+        static string SuggestionSummary(PlayTimeline timeline)
+        {
+            var recommendation=timeline.Play.recommendation;
+            if(recommendation?.decision=="target_was_reasonable")return "Original target looks reasonable.\nThis is a model estimate.";
+            var player=Array.Find(timeline.Players,p=>p.nflId==recommendation?.targetNflId);
+            string name=player==null?null:!string.IsNullOrEmpty(player.name)?player.name:player.trackId;
+            return (string.IsNullOrEmpty(name)?"Alternative for this play.":"Suggested receiver: "+ReviewUi.Safe(name))+"\nModel estimate. Player reactions are not predicted.";
         }
         public void ShowCurrentWhatIf()
         {
@@ -318,7 +330,7 @@ namespace Hindsight.UI
                 bool available=loader.HasSuggested(loader.CurrentRecordedId);
                 review.interactable=!loader.IsLoading&&(available||loader.CurrentSuggestedId!=null);
                 review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Preparing suggested play…":loader.CurrentSuggestedId!=null?"Back to original play":available?"Show suggested play":"Suggested play unavailable";
-                reviewText.text=loader.CurrentSuggestedId!=null?"MODEL ESTIMATE\n"+(timeline.Play.recommendation?.caveat??"Alternative ball path over recorded player motion."):timeline.Play.IsFilm?Blocker(timeline.Play):loader.HasSuggested(loader.CurrentRecordedId)?"A suggested play is ready for this selection.":"Suggested play is unavailable for this play.";
+                reviewText.text=loader.CurrentSuggestedId!=null?SuggestionSummary(timeline):timeline.Play.IsFilm?Blocker(timeline.Play):loader.HasSuggested(loader.CurrentRecordedId)?"A suggested play is ready for this selection.":"Suggested play is unavailable for this play.";
                 var receiver=timeline.Play.receiverWhatIf;
                 if(loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf && receiver?.HasEstimate==true)
                     reviewText.text=$"MODEL ESTIMATE\n{ReviewUi.Safe(receiver.chosen.name)} → {ReviewUi.Safe(receiver.alternative.name)}\nCompletion {receiver.chosen.p_complete:P0} → {receiver.alternative.p_complete:P0}\nExpected points gain {receiver.epa_gap.expected:+0.00;-0.00;0.00}";

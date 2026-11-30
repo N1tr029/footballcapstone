@@ -650,6 +650,7 @@ def _merge_ball(track: PlayTrack, ball, log) -> None:
     written = 0
     for f in track.frames:
         s = ball.at(f.t)
+        f.ball = None
         if s is None or s.source == "none":
             continue
         f.ball = Ball(x=float(s.x), y=float(s.y), source=s.source)
@@ -677,6 +678,7 @@ def _merge_ball(track: PlayTrack, ball, log) -> None:
         "measured_fraction": round(measured / total, 3),
         "travelled_yards": round(span, 2),
         "method": ball.method or "learned detector and/or carrier attribution",
+        "consistency": ball.consistency,
         "image_observations": {str(k): v for k, v in ball.image_observations.items()},
         "visible_source_frames": len(ball.image_observations),
         "flight_projection": "ground-plane projection of image sightings; altitude is not recovered",
@@ -738,7 +740,8 @@ def _ball(spec: ClipSpec, track: PlayTrack, frames, reg, fps, offset: int, log,
     if spec.track.ball_motion:
         from .ball_motion import detect
 
-        flights = detect(frames, rects or {}, reg, fps)
+        motion_audit = {}
+        flights = detect(frames, rects or {}, reg, fps, audit=motion_audit)
         observations = {p.frame: p.to_json() for flight in flights for p in flight}
         log(f"    motion ball: {len(flights)} flights, {len(observations)} visible source frames")
         # A confirmed flight's own pixels take precedence over an unvalidated
@@ -757,14 +760,20 @@ def _ball(spec: ClipSpec, track: PlayTrack, frames, reg, fps, offset: int, log,
                     bt.samples.append(ballmod.BallSample(f.t,x,y,"carrier"))
                 else:
                     bt.samples.append(ballmod.BallSample(f.t, float("nan"), float("nan"), "none"))
-            log(f"    {bt.summary()}")
-            return bt
+            checked = ballmod.reconcile([f.t for f in track.frames], bt.samples, max_speed=40.)
+            checked.image_observations = observations
+            checked.method = bt.method
+            checked.consistency["imageMotion"] = motion_audit
+            log(f"    ball consistency: {len(checked.consistency['rejectedObservations'])} grid guesses rejected; {checked.consistency['interpolatedFrames']} gaps revised")
+            log(f"    {checked.summary()}")
+            return checked
 
     if not cand and not carrier_xy:
         return None
 
     bt = ballmod.track_ball([round(f.t, 3) for f in track.frames], cand,
                             players_by_t=players, carrier_by_t=carrier_xy)
+    log(f"    ball consistency: {len(bt.consistency['rejectedObservations'])} guesses rejected; {bt.consistency['interpolatedFrames']} gaps revised")
     log(f"    {bt.summary()}")
     return bt
 

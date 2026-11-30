@@ -382,6 +382,34 @@ def test_incomplete_video_review_returns_actionable_blockers(client):
     assert response.json()["detail"]["analysisBlockers"] == doc["analysisBlockers"]
 
 
+def test_saved_upload_revises_impossible_ball_guesses_without_annotation_or_raw_rewrite(client):
+    raw, path = _checked_track(client)
+    raw["meta"].pop("reviewed_pass")
+    raw["meta"].pop("automatic_pass", None)
+    raw["meta"]["ball"] = {}
+    for i, frame in enumerate(raw["frames"]):
+        frame["events"] = [e for e in frame["events"] if not e.startswith("pass_")]
+        frame["ball"] = {"x": 40+i*.2, "y": 20., "source": "carrier"}
+    raw["frames"][10]["ball"] = {"x": 80., "y": 45., "source": "carrier"}
+    (path/"track.json").write_text(json.dumps(raw))
+    response = client.get("/video/clips/checked/tracking")
+    assert response.status_code == 200
+    doc = response.json()
+    audit = doc["provenance"]["ball"]["consistency"]
+    assert len(audit["rejectedObservations"]) == 1
+    assert doc["frames"][10]["ball"]["dataOrigin"] == "interpolated"
+    assert not doc["analysisReady"], "repairing a carrier guess must not invent a supported pass"
+    assert client.get("/video/clips/checked/track/raw").json() == raw
+    rows = client.get("/video/clips/checked/tracking/rows").json()
+    ball = next(row for row in rows if row["frameId"] == 11 and row["club"] == "football")
+    # BDB retains source field direction; replay JSON may normalize it.
+    assert ball["x"] == pytest.approx(42.) and ball["y"] == pytest.approx(20.)
+    manifest = client.get("/video/clips/checked/tracking/metadata").json()
+    assert manifest["ballSourcesByFrame"]["11"] == "interpolated"
+    assert len(manifest["ballConsistency"]["rejectedObservations"]) == 1
+    assert client.get("/video/clips/checked/track/raw").json() == raw
+
+
 def test_pass_annotation_is_validated_before_save_and_returns_replay_json(client):
     raw,_ = _checked_track(client)
     spec = ClipSpec(name="checked",video="unused.mp4",start=1575,stop=1865,snap_frame=1672)

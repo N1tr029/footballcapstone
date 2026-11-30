@@ -102,6 +102,8 @@ def prepared(raw: PlayTrack, options: dict | None = None, annotation: dict | Non
     config = out.meta["bdb"]
     if annotation:
         apply_review(out, annotation)
+    from .ball import revise_play
+    revise_play(out)
     if config.get("playDirection"):
         out.meta.setdefault("play_direction", config["playDirection"])
     out, report = prepare(out, offense=out.meta.get("possessionTeam"))

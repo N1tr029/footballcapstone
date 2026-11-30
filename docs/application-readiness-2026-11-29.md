@@ -23,7 +23,8 @@ original-footage preview, and a generic CC0 stadium. This remains a video-review
 
 ## Validation
 
-- Full regression suite: **634 passed in 57.33 seconds**.
+- Latest tracking/model/API regression suite: **645 passed in 81.40 seconds**.
+  Final targeted ball/export checks: **72 passed**.
 - Unity release-mode Mac and Windows builds succeeded with data/timeline/loader checks.
 - Frozen Mac backend smoke check passed without a repository interpreter: 122 served plays,
   22-player Michigan example, static browser assets, a real 69-frame Suggested forecast,
@@ -93,6 +94,12 @@ Tests cover spec revision races, custom/bundled weights, malformed rosters, colo
 failed writes, model unload failures and reader/release synchronization.
 
 ## What-if clarity and video playback
+
+Automatic ball tracking now checks the complete candidate sequence, allowing later
+observations to overturn an earlier ball detection or carrier guess. Short supported
+gaps are rebuilt from both ends and labeled interpolated; unresolved intervals stay
+unknown. Saved-upload replay JSON and BDB rows/CSV apply the same revision while keeping
+raw tracking available. See [ball consistency validation](ball-consistency-2026-11-30.md).
 
 The native **What-if** action now reviews the selected recording instead of switching
 to the unrelated BUF–LA example library. **Actual**, the inspector action and **S** keep

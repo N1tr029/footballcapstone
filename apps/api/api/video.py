@@ -245,7 +245,10 @@ def _example_track(name):
 def _example_data(name):
     _tracking()
     from gridiron_tracking import bdb
-    return bdb.convert(_example_track(name))
+    from gridiron_tracking.ball import revise_play
+    track = _example_track(name)
+    revise_play(track)
+    return bdb.convert(track)
 
 
 @router.get("/examples/{name}/tracking", response_model=PlayDetail,
@@ -983,8 +986,11 @@ def _tracking_rows(name):
     _tracking()
     from gridiron_tracking import bdb
     from gridiron_tracking.contract import PlayTrack
+    from gridiron_tracking.ball import revise_play
     options = _load_clip(name).bdb if (SPEC_DIR / f"{name}.json").is_file() else {}
-    return bdb.convert(PlayTrack.from_json(raw), options)
+    track = PlayTrack.from_json(raw)
+    revise_play(track)
+    return bdb.convert(track, options)
 
 
 @router.get("/clips/{name}/tracking/rows", response_model=list[BDBTrackingRow],

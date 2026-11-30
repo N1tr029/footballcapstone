@@ -14,6 +14,13 @@ examples and live uploads. Native **Actual** returns to that same recording. An 
 clip stays selected and explains why a review is unavailable. Precomputed recorded-game
 alternatives are a separate **Library → Example what-ifs** choice in the desktop app.
 
+Ball tracking checks the complete clip before publishing positions. Later evidence
+can reject an earlier detection or carrier guess, choose another available candidate,
+and revise a short gap using both ends. Replacements remain labeled estimates;
+unsupported gaps remain unknown. Existing saved uploads receive the same correction
+when opened through replay JSON or Big Data Bowl exports. The audit is available in
+`provenance.ball.consistency` and the tracking metadata's `ballConsistency` field.
+
 The backend contains Python, FFmpeg, detector/recovery weights and the fitted play model.
 The larger Qwen weights are reused when available or downloaded through **Set up analysis**.
 Uploads, jobs, caches and model downloads live in the application's per-user data directory.

@@ -19,16 +19,17 @@ def test_a_clean_flight_is_tracked_as_detected():
     assert tr.counts().get("detected", 0) >= len(path) - 2
 
 
-def test_a_gap_is_coasted_not_dropped():
+def test_a_bracketed_gap_uses_both_ends_and_is_not_a_sighting():
     path = _thrown()
     times = [round(k * 0.1, 3) for k in range(len(path))]
     cands = {t: [(x, y, 0.5)] for t, (x, y) in zip(times, path)}
     for t in times[10:14]:
         cands[t] = []                      # four frames behind a lineman
     tr = B.track_ball(times, cands, dt=0.1)
-    assert tr.counts().get("coasted", 0) >= 4
-    for s in tr.samples[10:14]:
-        assert s.source == "coasted" and np.isfinite(s.x)
+    assert tr.counts().get("interpolated", 0) == 4
+    for s, (x, y) in zip(tr.samples[10:14], path[10:14]):
+        assert s.source == "interpolated" and not s.measured
+        assert [s.x, s.y] == pytest.approx([x, y])
 
 
 def test_an_impossible_jump_is_refused():

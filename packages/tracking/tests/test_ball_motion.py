@@ -45,6 +45,17 @@ def test_camera_pan_of_a_fixed_brown_object_is_not_a_flight():
     assert link(pool, 30) == []
 
 
+def test_a_bad_flight_midpoint_is_removed_before_endpoint_inference():
+    pool = {i: [_point(i, 30+i*.7)] for i in range(20)}
+    pool[8] = [_point(8, 30+8*.7, 20.8)]
+    audit = {}
+    flights = link(pool, 30, audit=audit)
+    kept = [point for flight in flights for point in flight]
+    assert kept and all(p.frame != 8 for p in kept)
+    assert all(p.field[1] == 20 for p in kept)
+    assert audit["rejectedObservations"][0]["sourceFrame"] == 8
+
+
 def test_source_video_marker_requires_this_frames_pixel_evidence():
     from gridiron_tracking.verify import draw_ball_sighting
 

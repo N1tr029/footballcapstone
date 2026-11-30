@@ -42,13 +42,32 @@ def main():
             import cv2
             cap=cv2.VideoCapture(str(preview));codec=int(cap.get(cv2.CAP_PROP_FOURCC));ok,_=cap.read();cap.release()
             assert ok and ''.join(chr((codec>>(8*i))&255) for i in range(4)) in ('avc1','h264')
+            # Exercise the frozen implementation, not the repository's Python:
+            # a saved carrier spike must be corrected through both public formats.
+            frames=[{'t':i/10,'players':{'p':{'x':40+i*.5,'y':20},'d':{'x':50,'y':30}},
+                     'ball':{'x':40+i*.5,'y':20,'source':'carrier'},
+                     'events':['ball_snap'] if i==0 else []} for i in range(9)]
+            frames[4]['ball']={'x':80,'y':45,'source':'carrier'}
+            raw={'meta':{'source':'vision','rate':10,'fps_in':30},
+                 'roster':{'p':{'id':'p','team':'teamA'},'d':{'id':'d','team':'teamB'}},'frames':frames}
+            fixture=folder/'data/runs/preview/track.json';fixture.parent.mkdir(parents=True,exist_ok=True)
+            fixture.write_text(json.dumps(raw))
+            corrected=request('/video/clips/preview/tracking')
+            assert len(corrected['provenance']['ball']['consistency']['rejectedObservations'])==1
+            assert corrected['frames'][4]['ball']['dataOrigin']=='interpolated'
+            manifest=request('/video/clips/preview/tracking/metadata')
+            assert manifest['ballSourcesByFrame']['5']=='interpolated'
+            row=next(r for r in request('/video/clips/preview/tracking/rows') if r['frameId']==5 and r['club']=='football')
+            assert row['x']==42 and row['y']==20
+            assert request('/video/clips/preview/track/raw')==raw
             play=request('/video/examples/nw_michigan_auto/tracking')
             assert len(play['players'])==22
             review=request('/video/examples/nfl_sf_sea_auto/review',post=True)
             assert review['forecast']['simulated'] and review['forecast']['simulationStartFrameId']>0
             future=review['forecast']['frames'][review['forecast']['simulationStartFrameId']-1:]
             assert all(frame['ball']['dataOrigin']=='model_alternative_path' for frame in future)
-            print(json.dumps({'health':health,'examplePlayers':len(play['players']),'forecastFrames':len(review['forecast']['frames'])}))
+            print(json.dumps({'health':health,'examplePlayers':len(play['players']),'forecastFrames':len(review['forecast']['frames']),
+                              'retrospectiveBallCorrection':'passed replay JSON, BDB rows/metadata and raw preservation'}))
         finally:
             process.terminate()
             try:process.wait(timeout=10)

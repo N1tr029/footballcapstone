@@ -300,7 +300,7 @@ namespace Hindsight.UI
                 if(!choices.available)return;
                 ReviewUi.Text(box,"WHAT IF WE PASSED TO…",30,214,850,30,18,ReviewUi.Mint);
                 var receivers=choices.receivers??Array.Empty<PlayerInfo>();
-                for(int i=0;i<receivers.Length && i<10;i++)
+                for(int i=0;choices.passAvailable && i<receivers.Length && i<10;i++)
                 {
                     var receiver=receivers[i];string name=!string.IsNullOrEmpty(receiver.name)?receiver.name:receiver.trackId??receiver.nflId.ToString();
                     var button=ReviewUi.Button(box,ReviewUi.Safe((receiver.jerseyNumber>0?"#"+receiver.jerseyNumber+"  ":"")+name),30+(i%2)*440,258+(i/2)*46,420,40,

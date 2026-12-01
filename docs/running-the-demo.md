@@ -2,7 +2,7 @@
 
 ## Packaged desktop preview
 
-Download the [play-choice preview for Mac and Windows](https://github.com/N1tr029/footballcapstone/releases/tag/v0.2.0-preview.20261130.2).
+Download the [Suggested play preview for Mac and Windows](https://github.com/N1tr029/footballcapstone/releases/tag/v0.2.0-preview.20261130.3).
 
 The built previews are `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` and
 `runs/demo/Hindsight-Windows-x64-preview.zip`. Extract the complete archive before opening.
@@ -16,6 +16,7 @@ that identity. **Settings & help** contains model setup and an explicit example-
 The native **Camera view** panel offers **Overhead**, **Sideline**, **Player POV** and
 **Follow player** directly. The player picker appears in the latter two views.
 **Show suggested play** reviews the selected play; **Back to original play** returns to it.
+**Read suggested play** opens a saved written recommendation when no alternate animation exists.
 Unavailable suggestions show the missing evidence beside a disabled action. **Watch original
 video** opens synchronized footage for video clips.
 
@@ -24,7 +25,10 @@ left, upfield or right. These are labeled **Your what-if / Illustration** and st
 separate from the model's suggestion. Other players retain their original paths;
 defensive reactions, catches, tackles and outcomes are not predicted. Supported Data
 passes missing saved exports are reviewed automatically. See [play choices](play-choices-2026-11-30.md)
-for the API and current coverage.
+for the illustration API. See [Suggested play availability](suggestion-availability-2026-11-30.md)
+for current recommendation coverage: 72 of 115 Data plays have reviews; 43 runs,
+scrambles and sacks still lack model support. Video clips may also lack sufficient
+automatic evidence. A written recommendation does not provide an alternate replay.
 
 Ball tracking checks the complete clip before publishing positions. Later evidence
 can reject an earlier detection or carrier guess, choose another available candidate,

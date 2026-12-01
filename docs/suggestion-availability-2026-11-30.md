@@ -32,3 +32,33 @@ review. These need broader model support, not more buttons or invented matches.
 Michigan and Oregon clips also remain blocked where automatic ball/team/snap
 evidence is insufficient. The automatic SF–SEA example and accepted SF–SEA upload
 are reviewable. No tracking-quality threshold was relaxed to increase availability.
+
+## Validation
+
+- 111 API tests passed, including written-only recommendations, stored-verdict
+  consistency, cache invalidation, orphan-report exclusion and per-play failure
+  isolation.
+- Both Unity builds passed data, timeline and asynchronous-loader regressions,
+  including written-only catalog ownership and exclusion from animated navigation.
+- The final frozen Mac service passed real detector inference and API smoke checks.
+  The [Windows service CI](https://github.com/N1tr029/footballcapstone/actions/runs/46568394150)
+  passed the corresponding packaged checks.
+- In the final Mac app, Data play 933 displayed **Read suggested play**, its saved
+  reason and caveat. **Back to this play** kept the same original selection. The
+  browser companion displayed the same written recommendation beside the original
+  replay. Windows GUI acceptance remains outstanding.
+
+## Remaining coverage work
+
+A separate pre-release decision path is needed for sacks and scrambles: identify
+an observed decision frame before pressure/contact, compare visible eligible
+receivers and a carrier-run option, and validate those comparisons on held-out
+plays. The pass-flight coordinate model cannot be made applicable by inventing a
+throw or landing point. Runs need a run-specific comparison with defensive
+interaction; unsuccessful-yardage rules alone do not establish a better call.
+
+For uploaded plays, improve automatic ball/pass evidence and roster verification
+on the failing Michigan/Oregon cohorts before enabling model review. Re-run the
+same readiness checks after recovery, and retain the actual blocker if evidence
+is still missing. The accepted SF–SEA result does not establish coverage for
+these other camera angles or uniforms.

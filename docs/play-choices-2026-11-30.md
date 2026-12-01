@@ -63,3 +63,8 @@ also passed its run-only menu and same-play carrier-run check.
 
 - Mac SHA-256: `c99fd74be48c0f63190381c626734b37a23bb53f4c33b346ddb0b96344af5865`
 - Windows SHA-256: `d8e7fd1a12bc09f771dd6c65537ee1a407b5792e6b0a5a0f8bb880f6b945de0c`
+
+The later [Suggested play availability fix](suggestion-availability-2026-11-30.md)
+restores five written recommendations and preserves canonical saved verdicts during
+runtime animation generation. Its current coverage supersedes the earlier counts
+above; the `.2` release and checksums remain historical.

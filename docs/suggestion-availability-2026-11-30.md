@@ -71,3 +71,23 @@ archives before publication; both public downloads returned HTTP 200.
 
 - Hindsight-Mac-AppleSilicon-preview.zip: `59548616532ab9ca8dcd58ef2522f28a36bb6bb0580736b50fa2a71bbf942382`
 - Hindsight-Windows-x64-preview.zip: `2ad8a14eb77fa99fbd205d7b36096b863ba454f685b9f419b396cf911abec922`
+
+## Broader call-review feasibility
+
+`scripts/evaluate_call_review.py` checks a proposed pre-snap run/dropback EPA
+fallback using the local BDB 2025 play-by-play. Training used 12,546 plays from
+107 games in weeks 1–7, excluding the bundled demo game. Evaluation used 3,275
+plays from 28 separate games in weeks 8–9. Only down, distance, field position,
+quarter, clock and the proposed call entered the estimator. Sacks and scrambles
+remained dropbacks; their result was not used as a predictor.
+
+The candidate reduced mean squared error by only **0.17%** against the training
+mean for each call. A bootstrap that resampled entire held-out games gave a 95%
+interval of **−0.00531 to 0.01308** for absolute MSE improvement. It failed the
+minimum accuracy gate (2% improvement and an interval above zero). The complete
+report is `packages/counterfactual/reports/call_review_feasibility.json`.
+
+This experiment does **not** enable additional recommendations or change the
+published desktop app. Even a better factual EPA predictor would still need
+validation of call comparisons: observational selection depends on personnel,
+opponent and intent. This failed fallback cannot fill the 43 coverage gaps.

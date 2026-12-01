@@ -342,7 +342,7 @@ namespace Hindsight.UI
                 bool available=loader.HasSuggested(loader.CurrentRecordedId);
                 review.interactable=!loader.IsLoading&&(available||loader.CurrentSuggestedId!=null);
                 bool supported=loader.OriginalTargetSupported(loader.CurrentRecordedId);
-                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Preparing suggested play…":loader.CurrentSuggestedId!=null?"Back to original play":available?"Show suggested play":supported?"No change recommended":"Suggested play unavailable";
+                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Preparing suggested play…":loader.CurrentSuggestedId!=null?"Back to original play":available?"Show suggested play":supported?"Suggested play matches actual play":"Suggested play unavailable";
                 reviewText.text=loader.CurrentSuggestedId!=null?SuggestionSummary(timeline):supported?"Original target supported.\nThe model reviewed this pass and found no clear receiver improvement.":timeline.Play.IsFilm?Blocker(timeline.Play):available?"Compare a different receiver from the throw. Earlier frames are the original play.":"No supported pass comparison is available. This model reviews pass targets, not every play type.";
                 var receiver=timeline.Play.receiverWhatIf;
                 if(loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf && receiver?.HasEstimate==true)

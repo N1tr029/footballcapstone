@@ -52,3 +52,14 @@ The additive `scenario` block declares `author` (`user` or `model`), `kind`,
 attached to them. `simulationStartFrameId` identifies the branch. Earlier frames
 are unchanged. Original post-branch events and outcome claims are removed.
 Source files are never overwritten by a scenario.
+
+## Published preview
+
+[Mac and Windows downloads](https://github.com/N1tr029/footballcapstone/releases/tag/v0.2.0-preview.20261130.2)
+use player source `c29fe0a` and frozen-service source `e882055`. Both archives passed
+integrity and packaged-source checks. GitHub's digests matched the local files;
+the release page and both public download links returned HTTP 200. Native play 80
+also passed its run-only menu and same-play carrier-run check.
+
+- Mac SHA-256: `c99fd74be48c0f63190381c626734b37a23bb53f4c33b346ddb0b96344af5865`
+- Windows SHA-256: `d8e7fd1a12bc09f771dd6c65537ee1a407b5792e6b0a5a0f8bb880f6b945de0c`

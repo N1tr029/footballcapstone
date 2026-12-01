@@ -46,6 +46,10 @@ namespace Hindsight.EditorTools
             Require(alternative.simulated && alternative.simulationStartFrameId > 0, "Alternative throw lost its simulation label.");
             Require(alternative.receiverWhatIf?.alternative?.name == "Stefon Diggs", "Receiver review was not deserialized.");
             Require(alternative.receiverWhatIf.Summary.Contains("MODEL ESTIMATE"), "Receiver values lack their estimate label.");
+            var comparison = new PlayTimeline(alternative);
+            int firstPrediction = Array.FindIndex(alternative.frames, f => f.frameId >= alternative.simulationStartFrameId);
+            Require(comparison.ComparisonStartIndex == Math.Max(0, firstPrediction - 1) && comparison.ComparisonStartIndex > 0,
+                "A suggested comparison must start at its changed throw rather than replaying the whole original prefix.");
             var ownership = LoaderVerify.Run().GetAwaiter();
             Require(ownership.IsCompleted, "Controlled loader verification unexpectedly needs an external response.");
             ownership.GetResult();

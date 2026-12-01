@@ -52,6 +52,15 @@ namespace Hindsight.Playback
 
         public float LastFrame => FrameCount - 1;
         public float Duration => LastFrame / FrameRate;
+        public int ComparisonStartIndex
+        {
+            get
+            {
+                int first = Play.simulationStartFrameId > 0
+                    ? System.Array.FindIndex(Play.frames, f => f.frameId >= Play.simulationStartFrameId) : -1;
+                return first >= 0 ? Mathf.Max(0, first - 1) : Throw.IsValid ? Throw.Start : 0;
+            }
+        }
 
         public PlayTimeline(PlayData play)
         {

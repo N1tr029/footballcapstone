@@ -1,7 +1,7 @@
 /* Same schemaVersion 1 API contract as the Unity viewer. No external services. */
 "use strict";
 const $ = id => document.getElementById(id);
-const state = {play:null, alternative:null, items:[], time:0, playing:false, mode:"film", reviewable:false, request:0, uploading:false, review:null, jobId:null, selectedVideo:null, gameId:null};
+const state = {play:null, alternative:null, items:[], time:0, playing:false, mode:"film", reviewable:false, originalSupported:false, request:0, uploading:false, review:null, jobId:null, selectedVideo:null, gameId:null};
 const escapePath = encodeURIComponent;
 async function api(url, options) {
   const response = await fetch(url, options);
@@ -18,6 +18,13 @@ function bounds(play) {
   const snap = play.frames.findIndex(f => f.frameId === play.snapFrameId);
   const fps = play.frameRate || 10;
   return {snap:Math.max(0,snap), fps, min:-Math.max(0,snap)/fps, max:(play.frames.length-1-Math.max(0,snap))/fps};
+}
+function isAlternative(entry) { return entry.decision!=="target_was_reasonable"; }
+function comparisonStart(play) {
+  let first=play.simulationStartFrameId>0?play.frames.findIndex(f=>f.frameId>=play.simulationStartFrameId):-1;
+  if(first>=0)first=Math.max(0,first-1);
+  else first=play.frames.findIndex(f=>f.event==="pass_forward"||f.event==="pass_shovel");
+  const range=bounds(play);return first>=0?(first-range.snap)/range.fps:null;
 }
 function demoTitle(name){return ({nfl_sf_sea_auto:"49ers vs Seahawks · automatic tracking",nfl_sf_sea:"49ers vs Seahawks · reviewed example",nw_michigan_auto:"Michigan tracking demo",oregon_wsu_auto:"Oregon tracking demo"})[name]||name.replaceAll("_"," ");}
 function unavailableReason(play){const reasons=(play.analysisBlockers||[]).join(" ").toLowerCase();return reasons.includes("team")||reasons.includes("role")?"Team roles are unclear. You can still review the replay.":"We could not confirm a reliable throw and arrival. You can still review the replay.";}
@@ -74,7 +81,7 @@ async function loadLibrary(mode, selectId,gameId) {
     const index=await api(`/plays?gameId=${game.gameId}`);
     let allowed=null;
     if(mode==="receiver")allowed=new Set((await api("/receiver-whatif?flagged=true")).plays.filter(p=>p.hasSimulated).map(p=>p.playId));
-    else if($("data-filter").value==="suggested")allowed=new Set((await api("/suggested")).plays.map(p=>p.playId));
+    else if($("data-filter").value==="suggested")allowed=new Set((await api("/suggested")).plays.filter(isAlternative).map(p=>p.playId));
     items=index.plays.filter(p=>p.gameId===index.gameId&&!p.description?.startsWith("SIMULATED")&&(!allowed||allowed.has(p.id))).map(p=>({id:p.id,title:`Play ${p.playId} · Q${p.quarter} ${p.gameClock} · ${p.description}`,url:`/plays/${escapePath(p.id)}`}));
   }
   if (version !== state.request) return;
@@ -88,7 +95,7 @@ async function loadPlay() {
   const item = state.items.find(p=>p.id===$("plays").value);
   if (!item) return;
   const version = ++state.request;
-  state.playing=false;state.play=null;state.alternative=null;state.review=null;state.reviewable=false;state.sourceStarting=false;
+  state.playing=false;state.play=null;state.alternative=null;state.review=null;state.reviewable=false;state.originalSupported=false;state.sourceStarting=false;
   setReviewNotes([]);
   $("workspace").hidden=true;$("source").pause();$("source").removeAttribute("src");$("source").load();
   $("reanalyze").hidden=!item.clip||!item.blocked;
@@ -132,12 +139,13 @@ async function loadPlay() {
     else {
       const list = await api("/suggested");
       if (version !== state.request) return;
-      const available = list.plays.some(p=>p.playId===item.id);
-      state.reviewable=available;
-      $("evidence").textContent = available ? "Compare the recorded play with the model's suggested receiver." : "Suggested play is unavailable for this play.";
+      const entry = list.plays.find(p=>p.playId===item.id);
+      state.originalSupported=entry?.decision==="target_was_reasonable";
+      state.reviewable=!!entry&&isAlternative(entry);
+      $("evidence").textContent = state.originalSupported ? "Original target supported. The model reviewed this pass and found no clear receiver improvement." : state.reviewable ? "Compare a different receiver from the throw. Earlier frames are the original play." : "No supported pass comparison is available. This model reviews pass targets, not every play type.";
     }
   } catch(error) { if(version===state.request) $("evidence").textContent=error.message; }
-  if(version===state.request){$("review").disabled=!state.reviewable;$("review").textContent=state.reviewable?"Show suggested play":"Suggested play unavailable";$("suggestion-status").textContent=state.reviewable?"Ready for this play":"Unavailable for this play";state.originalEvidence=$("evidence").textContent;}
+  if(version===state.request){$("review").disabled=!state.reviewable;$("review").textContent=state.reviewable?"Show suggested play":state.originalSupported?"No change recommended":"Suggested play unavailable";$("suggestion-status").textContent=state.reviewable?"Ready for this play":state.originalSupported?"Original target supported":"Unavailable for this play";state.originalEvidence=$("evidence").textContent;}
 }
 function showReceiver(review) {
   const chosen=review.chosen, alt=review.alternative, gap=review.epa_gap, wp=review.win_prob_gap;
@@ -174,13 +182,21 @@ async function compare() {
     } else result=await api(`/plays/${escapePath(item.id)}/${state.mode==="receiver"?"receiver-whatif/simulated":"suggested"}`);
     if(version!==state.request)return;
     if(!result?.frames?.length)throw new Error("The model returned no playable forecast.");
+    if(state.mode==="recorded"&&result.recommendation) {
+      const rec=result.recommendation,label=id=>result.players?.find(p=>p.nflId===id)?.name||String(id);
+      $("evidence").textContent=`Original target: ${label(rec.targetedNflId)}
+Suggested target: ${label(rec.targetNflId)}
+
+Player reactions are not modeled.`;
+      setReviewNotes([rec.reason,rec.caveat].filter(Boolean));
+    }
     const originalRange=bounds(state.play),suggestedRange=bounds(result);
     const commonStart=Math.max(originalRange.min,suggestedRange.min),commonEnd=Math.min(originalRange.max,suggestedRange.max);
-    if(commonStart<=commonEnd)state.time=Math.max(commonStart,Math.min(commonEnd,state.time));
+    if(commonStart<=commonEnd)state.time=Math.max(commonStart,Math.min(commonEnd,comparisonStart(result)??state.time));
     state.alternative=result; document.body.classList.add("compare");
     $("alternative-title").textContent="Suggested play";
     $("review").textContent="Hide suggested play";$("suggestion-status").textContent="Showing model estimate";
-    notice(state.mode==="receiver" ? "Model alternative: only the ball is simulated. Players retain their recorded paths; a different throw could change their reactions." : "The right-hand replay is a model estimate. Both views share the same time relative to the snap.");
+    notice(state.mode==="receiver" ? "Model alternative: only the ball is simulated. Players retain their recorded paths; a different throw could change their reactions." : "Comparison starts at the throw. Earlier frames match the original play; the right-hand continuation is a model estimate.");
     draw();
   } finally { if(version===state.request) $("review").disabled=false; }
 }

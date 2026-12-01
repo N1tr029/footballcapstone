@@ -17,6 +17,7 @@ namespace Hindsight.EditorTools
         public string Name;
         public string ReviewableId = "same";
         public bool EmptyIndex;
+        public bool IncludeSupportedReview;
         public AwaitableCompletionSource<PlayIndex> PendingIndex;
         public AwaitableCompletionSource<SuggestedList> PendingList;
         public AwaitableCompletionSource<PlayData> PendingAlternative;
@@ -26,7 +27,8 @@ namespace Hindsight.EditorTools
             new PlayIndexEntry { id = "same",sourceName="Practice.mp4",sourceId="video",clipLabel="Clip 1" }, new PlayIndexEntry { id = "second" }, new PlayIndexEntry { id = "third" } } };
         public SuggestedList Suggestions => new() { plays = new[] {
             new SuggestedEntry { playId = ReviewableId, reason = Name },
-            new SuggestedEntry { playId = "outside", reason = Name } } };
+            new SuggestedEntry { playId = "outside", reason = Name },
+            new SuggestedEntry { playId = IncludeSupportedReview ? "third" : "supported-outside", decision = "target_was_reasonable", reason = "No clear improvement" } } };
         public PlayData Play(string id, bool alternative = false) => new() {
             schemaVersion = 1, homeTeam=alternative?null:"LA",visitorTeam=alternative?null:"BUF", description = Name + ":" + id + (alternative ? ":alternative" : ""),
             frameRate = 10, players = Array.Empty<PlayerInfo>(), frames = new[] { new FrameData { frameId = 1, players = Array.Empty<PlayerState>() } } };

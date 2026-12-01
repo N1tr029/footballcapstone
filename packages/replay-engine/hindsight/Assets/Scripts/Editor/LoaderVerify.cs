@@ -16,7 +16,7 @@ namespace Hindsight.EditorTools
             try
             {
                 var loader = go.AddComponent<VerifyPlayLoader>();
-                var backend = new ControlledPlaySource { Name = "backend" };
+                var backend = new ControlledPlaySource { Name = "backend", IncludeSupportedReview = true };
                 var video = new ControlledPlaySource { Name = "video" };
                 var receiver = new ControlledPlaySource { Name = "receiver" };
                 loader.Sources[PlayLoader.SourceKind.Backend] = backend;
@@ -24,6 +24,8 @@ namespace Hindsight.EditorTools
                 loader.Sources[PlayLoader.SourceKind.ReceiverWhatIf] = receiver;
                 loader.Sources[PlayLoader.SourceKind.VideoExamples] = new ControlledPlaySource { Name = "demo" };
                 Require(await loader.InitializeAsync(), "Initial source failed.");
+                Require(loader.OriginalTargetSupported("third") && !loader.HasSuggested("third") && loader.Suggested.Count == 2,
+                    "An unchanged-target review was advertised as an alternative.");
 
                 backend.PendingPlays["second"] = new AwaitableCompletionSource<PlayData>();
                 backend.PendingPlays["third"] = new AwaitableCompletionSource<PlayData>();
@@ -43,6 +45,7 @@ namespace Hindsight.EditorTools
                 await oldSwitch;
                 Require(loader.Kind == PlayLoader.SourceKind.ReceiverWhatIf && loader.CurrentPlay.description == "receiver:same",
                     "An old source switch replaced the current source.");
+                Require(!loader.OriginalTargetSupported("third"), "An old source's supported-target status leaked into another library.");
                 video.PendingIndex = null;
 
                 video.PendingList = new AwaitableCompletionSource<SuggestedList>();

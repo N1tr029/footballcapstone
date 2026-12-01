@@ -69,6 +69,7 @@ namespace Hindsight.Data
         PlayIndex index;
         readonly Dictionary<string, PlayData> cache = new();
         readonly List<SuggestedEntry> suggested = new();
+        readonly Dictionary<string, string> originalTargetReviews = new();
         int requestVersion;
         int sourceVersion;
         SourceKind? pendingSource;
@@ -153,9 +154,14 @@ namespace Hindsight.Data
                     throw new Exception($"Play {selectedId} has no compatible tracking frames.");
 
                 source = kind; playSource = candidate; index = loaded;
-                cache.Clear(); suggested.Clear();
+                cache.Clear(); suggested.Clear(); originalTargetReviews.Clear();
                 if (!emptyUploads) cache[selectedId] = initialPlay;
-                if (!emptyUploads && alternatives?.plays != null) suggested.AddRange(alternatives.plays);
+                if (!emptyUploads && alternatives?.plays != null)
+                    foreach (var entry in alternatives.plays)
+                    {
+                        if (entry.decision == "target_was_reasonable") originalTargetReviews[entry.playId] = entry.reason;
+                        else suggested.Add(entry);
+                    }
                 CurrentIndex = selected; CurrentSuggestedId = null; CurrentPlay = initialPlay;
                 currentRecordedId = selectedId;
                 requestedIndex = selected; requestedSuggestedId = null;
@@ -189,6 +195,7 @@ namespace Hindsight.Data
         }
 
         public bool HasSuggested(string playId) => suggested.Exists(s => s.playId == playId);
+        public bool OriginalTargetSupported(string playId) => playId != null && originalTargetReviews.ContainsKey(playId);
 
         /// <summary>Compare only the selected recording. Unavailable reviews leave its
         /// source, index and identity untouched; example libraries require explicit navigation.</summary>

@@ -158,3 +158,21 @@ context.api=async path=>{calls.push(path);return {frameRate:10,snapFrameId:1,fra
 })().catch(error=>{console.error(error);process.exitCode=1});
 """
     subprocess.run(["node", "-e", test, str(script)], check=True, capture_output=True, text=True)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is needed for suggestion classification checks")
+def test_unchanged_target_is_not_an_alternative_and_comparison_opens_at_the_throw():
+    script = Path(__file__).parents[1] / "api/web/app.js"
+    test = r"""
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const context={document:{},window:{devicePixelRatio:1}};vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1],'utf8').split('function run(action)')[0],context);
+const reviews=[{playId:'same',decision:'target_was_reasonable'},{playId:'other',decision:'consider_alternative'}];
+assert.deepEqual(reviews.filter(context.isAlternative).map(x=>x.playId),['other']);
+const play={frameRate:10,snapFrameId:20,simulationStartFrameId:40,frames:[
+ {frameId:10},{frameId:20},{frameId:30,event:'pass_forward'},{frameId:40},{frameId:50}]};
+assert.equal(context.comparisonStart(play),.1);
+delete play.simulationStartFrameId;assert.equal(context.comparisonStart(play),.1);
+assert.equal(context.comparisonStart({frameRate:10,snapFrameId:1,frames:[{frameId:1}]}),null);
+"""
+    subprocess.run(["node", "-e", test, str(script)], check=True, capture_output=True, text=True)

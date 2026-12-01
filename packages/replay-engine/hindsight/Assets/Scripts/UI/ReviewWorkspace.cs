@@ -180,7 +180,7 @@ namespace Hindsight.UI
                 string detail=data?title:example?"Example video · Reconstructed replay":"Uploaded video · Reconstructed replay";
                 ReviewUi.Text(button.transform,ReviewUi.Safe(heading),16,8,628,28,21);
                 ReviewUi.Text(button.transform,ReviewUi.Safe(detail),16,42,628,27,16,UiStyle.TextMuted);
-                ReviewUi.Text(button.transform,loader.HasSuggested(entry.id)?"Suggested ready":"Replay available",664,24,204,32,16,loader.HasSuggested(entry.id)?ReviewUi.Mint:UiStyle.TextMuted);
+                ReviewUi.Text(button.transform,loader.HasSuggested(entry.id)?"Suggested ready":loader.OriginalTargetSupported(entry.id)?"Original supported":"Replay available",664,24,204,32,16,loader.HasSuggested(entry.id)?ReviewUi.Mint:UiStyle.TextMuted);
                 y+=90;shown++;
             }
             if(uploads)foreach(var clip in repairs)
@@ -257,6 +257,7 @@ namespace Hindsight.UI
         {
             if(loader.IsLoading||loader.CurrentPlay==null)return;
             if(loader.TryToggleCurrentWhatIf())return;
+            if(loader.OriginalTargetSupported(loader.CurrentRecordedId))return;
             if(whatIfNotice!=null)Destroy(whatIfNotice.gameObject);
             whatIfNotice=ReviewUi.Panel(transform,"What-if unavailable",0,0,1920,1080,new Color(0,0,0,.78f));
             whatIfNotice.anchorMin=Vector2.zero;whatIfNotice.anchorMax=Vector2.one;whatIfNotice.offsetMin=whatIfNotice.offsetMax=Vector2.zero;
@@ -340,8 +341,9 @@ namespace Hindsight.UI
                 countText.text=timeline.VisiblePlayers(playback.CurrentFrame)+" / "+timeline.Players.Length;
                 bool available=loader.HasSuggested(loader.CurrentRecordedId);
                 review.interactable=!loader.IsLoading&&(available||loader.CurrentSuggestedId!=null);
-                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Preparing suggested play…":loader.CurrentSuggestedId!=null?"Back to original play":available?"Show suggested play":"Suggested play unavailable";
-                reviewText.text=loader.CurrentSuggestedId!=null?SuggestionSummary(timeline):timeline.Play.IsFilm?Blocker(timeline.Play):loader.HasSuggested(loader.CurrentRecordedId)?"A suggested play is ready for this selection.":"Suggested play is unavailable for this play.";
+                bool supported=loader.OriginalTargetSupported(loader.CurrentRecordedId);
+                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Preparing suggested play…":loader.CurrentSuggestedId!=null?"Back to original play":available?"Show suggested play":supported?"No change recommended":"Suggested play unavailable";
+                reviewText.text=loader.CurrentSuggestedId!=null?SuggestionSummary(timeline):supported?"Original target supported.\nThe model reviewed this pass and found no clear receiver improvement.":timeline.Play.IsFilm?Blocker(timeline.Play):available?"Compare a different receiver from the throw. Earlier frames are the original play.":"No supported pass comparison is available. This model reviews pass targets, not every play type.";
                 var receiver=timeline.Play.receiverWhatIf;
                 if(loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf && receiver?.HasEstimate==true)
                     reviewText.text=$"MODEL ESTIMATE\n{ReviewUi.Safe(receiver.chosen.name)} → {ReviewUi.Safe(receiver.alternative.name)}\nCompletion {receiver.chosen.p_complete:P0} → {receiver.alternative.p_complete:P0}\nExpected points gain {receiver.epa_gap.expected:+0.00;-0.00;0.00}";

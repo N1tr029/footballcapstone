@@ -15,7 +15,7 @@ namespace Hindsight.UI
         public Transform AppBar {get;private set;}
         public Transform ContextBar {get;private set;}
         PlayLoader loader;PlaybackController playback;CameraRig cameras;DesktopRuntime runtime;VideoUploadPanel uploader;SourcePreview preview;
-        RectTransform home,settings,content,whatIfNotice;TextMeshProUGUI connection,setupText,teamText,countText,reviewText,reviewHeading,errorText,cameraHint;
+        RectTransform home,settings,content,whatIfNotice;TextMeshProUGUI connection,setupText,teamText,countText,countHint,reviewText,reviewHeading,errorText,cameraHint;
         public bool IsWhatIfNoticeOpen => whatIfNotice != null && whatIfNotice.gameObject.activeSelf;
         TextMeshProUGUI libraryTitle,libraryIntro,libraryContext,libraryContextDetail;
         Button uploadsTab,dataTab,headerUploads,headerData,closeLibrary,allPlays,suggestedPlays,uploadAction;Button[] cameraButtons;
@@ -60,7 +60,7 @@ namespace Hindsight.UI
             ReviewUi.Text(panel,"PLAYERS",22,620,305,28,16,ReviewUi.Mint);
             teamText=ReviewUi.Text(panel,"Choose a play to see its teams.",22,652,305,52,20);
             countText=ReviewUi.Text(panel,"—",22,710,305,32,24);
-            ReviewUi.Text(panel,"observed now / tracked in this clip",22,746,305,24,15,UiStyle.TextMuted);
+            countHint=ReviewUi.Text(panel,"observed now / tracked in this clip",22,746,305,24,15,UiStyle.TextMuted);
             errorText=ReviewUi.Text(panel,"",22,774,305,22,13,new Color(1,.6f,.5f));
             BuildHome();BuildSettings();
             var previewRoot=new GameObject("Source preview",typeof(RectTransform));previewRoot.transform.SetParent(transform,false);
@@ -390,6 +390,10 @@ namespace Hindsight.UI
             if(timeline!=null)
             {
                 countText.text=timeline.VisiblePlayers(playback.CurrentFrame)+" / "+timeline.Players.Length;
+                int at=Mathf.Clamp(Mathf.RoundToInt(playback.CurrentFrame),0,timeline.FrameCount-1);
+                bool illustrated=timeline.Play.simulated&&(timeline.Play.simulationStartFrameId<=0||timeline.Play.frames[at].frameId>=timeline.Play.simulationStartFrameId);
+                countHint.text=illustrated?"shown / roster · illustrated positions":"observed now / tracked in this clip";
+                if(illustrated){int shown=0;for(int p=0;p<timeline.Players.Length;p++)if(timeline.PlayerVisible(p,playback.CurrentFrame))shown++;countText.text=shown+" / "+timeline.Players.Length;}
                 bool available=loader.HasSuggested(loader.CurrentRecordedId);
                 reviewHeading.text=timeline.Play.scenario?.author=="user"?"YOUR WHAT-IF":"SUGGESTED PLAY";
                 review.interactable=!loader.IsLoading&&(available||loader.CurrentSuggestedId!=null);

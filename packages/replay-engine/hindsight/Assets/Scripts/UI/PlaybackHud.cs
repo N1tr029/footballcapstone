@@ -88,7 +88,8 @@ namespace Hindsight.UI
             string evt = t.EventAt(frame);
             int at=Mathf.Clamp(Mathf.RoundToInt(frame),0,t.FrameCount-1);
             string origin=t.Play.frames[at].ball?.dataOrigin;
-            string ball=!t.BallVisible(frame)?"Ball not located":origin=="detected"?"Ball seen in video":t.Play.IsFilm?"Ball position estimated":"Ball from sample data";
+            bool illustrated=t.Play.simulated&&(t.Play.simulationStartFrameId<=0||t.Play.frames[at].frameId>=t.Play.simulationStartFrameId);
+            string ball=!t.BallVisible(frame)?"Ball not located":illustrated?"Illustrated ball path":origin=="detected"?"Ball seen in video":t.Play.IsFilm?"Ball position estimated":"Ball from sample data";
             status.text=$"{frame/t.FrameRate:0.0}s / {t.Duration:0.0}s   ·   {ball}"+
                 (loader.IsLoading?"   ·   Opening replay…":"")+
                 (hoverText!=null?$"\n<size=75%>{hoverText}</size>":"");

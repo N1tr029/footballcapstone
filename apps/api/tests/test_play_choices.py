@@ -89,6 +89,9 @@ def test_missing_real_pass_exports_get_reviews_without_replacing_saved_ones():
     for pid in ['2022090800_1657','2022090800_1126','2022090800_2884']:
         result=play_review.suggested(store,pid)
         assert result and result['gameId']==2022090800 and result['playId']==int(pid.split('_')[1])
+        original=json.loads(store.play_path(pid).read_text())
+        assert result['players']==original['players']
+        assert result['possessionTeam']==original['possessionTeam'] and result['defensiveTeam']==original['defensiveTeam']
         assert result['recommendation']['decision'] in {'consider_alternative','suggest_run_play','target_was_reasonable'}
     saved=next(iter(store.suggested))
     assert play_review.suggested(store,saved) is store.suggested[saved]

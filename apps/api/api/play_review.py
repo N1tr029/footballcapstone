@@ -56,7 +56,7 @@ def generate(doc):
             if (f["frameId"]-combined["snapFrameId"])/combined["frameRate"] >= start-1e-5)
     combined.update(suggested=True, recommendation=rec, realPlayDescription=doc.get("description", ""),
                     description=rec["reason"], dataNotes=result.notes + result.recommendation.assumptions)
-    for key in ("homeTeam", "visitorTeam", "quarter", "gameClock", "driveNumber", "down", "yardsToGo", "sourceVideo"):
+    for key in ("players", "possessionTeam", "defensiveTeam", "homeTeam", "visitorTeam", "quarter", "gameClock", "driveNumber", "down", "yardsToGo", "sourceVideo"):
         if key in doc:
             combined[key] = copy.deepcopy(doc[key])
     combined.setdefault("provenance", {})["modelReview"] = {"method":"coordinate_model_runtime", "retrospective":True}

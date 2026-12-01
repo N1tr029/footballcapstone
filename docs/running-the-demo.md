@@ -2,6 +2,8 @@
 
 ## Packaged desktop preview
 
+Download the [play-choice preview for Mac and Windows](https://github.com/N1tr029/footballcapstone/releases/tag/v0.2.0-preview.20261130.2).
+
 The built previews are `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` and
 `runs/demo/Hindsight-Windows-x64-preview.zip`. Extract the complete archive before opening.
 The Mac application is `runs/demo/Hindsight Desktop.app` (Apple Silicon). Open it
@@ -16,6 +18,13 @@ The native **Camera view** panel offers **Overhead**, **Sideline**, **Player POV
 **Show suggested play** reviews the selected play; **Back to original play** returns to it.
 Unavailable suggestions show the missing evidence beside a disabled action. **Watch original
 video** opens synchronized footage for video clips.
+
+**Explore other what-ifs** offers a receiver choice or an existing-carrier run to the
+left, upfield or right. These are labeled **Your what-if / Illustration** and stay
+separate from the model's suggestion. Other players retain their original paths;
+defensive reactions, catches, tackles and outcomes are not predicted. Supported Data
+passes missing saved exports are reviewed automatically. See [play choices](play-choices-2026-11-30.md)
+for the API and current coverage.
 
 Ball tracking checks the complete clip before publishing positions. Later evidence
 can reject an earlier detection or carrier guess, choose another available candidate,

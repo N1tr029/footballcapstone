@@ -263,6 +263,13 @@ namespace Hindsight.Data
             await LoadAsync($"suggested:{playId}", label, () => Source.LoadSuggestedAsync(playId), i, playId);
         }
 
+        public async Awaitable LoadUserScenarioAsync(string kind,long playerId=0,string direction="middle")
+        {
+            string id=currentRecordedId,route=WhatIfClient.Route(this),clip=CurrentOriginalPlay?.clipName;
+            await LoadAsync($"user:{id}:{kind}:{playerId}:{direction}","your what-if",
+                ()=>WhatIfClient.Create(route,kind,playerId,direction,clip),IndexOf(id),id);
+        }
+
         async Awaitable LoadAsync(string cacheKey, string label, Func<Awaitable<PlayData>> fetch,
             int selectedIndex, string suggestedId)
         {
@@ -283,6 +290,14 @@ namespace Hindsight.Data
                 if (play == null || play.schemaVersion != SchemaVersion)
                     throw new Exception($"{label} has schemaVersion {play?.schemaVersion}, this client reads {SchemaVersion}.");
                 if (play.frames == null || play.frames.Length == 0) throw new Exception($"{label} has no frames.");
+
+                if(suggestedId!=null && play.scenario?.author!="user" && play.recommendation?.decision=="target_was_reasonable"
+                    && cache.TryGetValue(suggestedId,out var original))
+                {
+                    originalTargetReviews[suggestedId]=play.recommendation.reason;
+                    suggested.RemoveAll(entry=>entry.playId==suggestedId);
+                    cacheKey=suggestedId;suggestedId=null;play=original;
+                }
 
                 // Ownership is checked before cache insertion and before any UI
                 // selection changes. A failed suggestion leaves its recording selected.

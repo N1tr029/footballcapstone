@@ -162,7 +162,7 @@ namespace Hindsight.Data
         {
             if (r == null || r.evidence == null) return null;
             Evidence e = r.evidence;
-            bool alternative = e.best_alternative_receiver_id != 0 && e.best_alternative_receiver_id != e.targeted_receiver_id;
+            bool alternative = r.call?.type == "pass" && e.best_alternative_receiver_id != 0 && e.best_alternative_receiver_id != e.targeted_receiver_id;
             string reason = alternative
                 ? $"Another receiver was predicted {e.best_alternative_predicted_separation_yards:0.0} yd from the nearest defender " +
                   $"at the catch, against {e.targeted_receiver_predicted_separation_yards:0.0} yd for the receiver targeted."
@@ -172,11 +172,11 @@ namespace Hindsight.Data
                 reason += $" Only {e.tracked_player_count} players were on camera, so a hidden defender could change this.";
             return new Recommendation
             {
-                decision = alternative ? "consider_alternative" : "target_was_reasonable",
+                decision = r.call?.type=="run"?"suggest_run_play":r.call?.type=="punt"?"suggest_punt":alternative ? "consider_alternative" : "target_was_reasonable",
                 targetNflId = alternative ? e.best_alternative_receiver_id : e.targeted_receiver_id,
                 targetedNflId = e.targeted_receiver_id,
                 separationAdvantageYards = alternative ? e.alternative_separation_advantage_yards : 0f,
-                reason = reason,
+                reason = r.call?.type=="run"?"The model found no open receiver window and suggests considering a run.":reason,
                 caveat = string.IsNullOrEmpty(r.confidence) ? null : $"{r.confidence} confidence, estimated from video",
             };
         }
@@ -245,9 +245,11 @@ namespace Hindsight.Data
         [Serializable]
         class ReviewRecommendation
         {
+            public ReviewCall call;
             public string confidence;
             public Evidence evidence;
         }
+        [Serializable] class ReviewCall {public string type;}
 
 #pragma warning disable 0649 // assigned by JsonUtility
         [Serializable]

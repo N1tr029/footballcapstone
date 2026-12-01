@@ -106,7 +106,7 @@ namespace Hindsight.UI
         void PlacePredictionMarker(PlayTimeline t)
         {
             int start = -1;
-            if (t.Play.suggested && t.Play.simulationStartFrameId > 0)
+            if ((t.Play.suggested || t.Play.scenario!=null) && t.Play.simulationStartFrameId > 0)
                 start = Array.FindIndex(t.Play.frames, f => f.frameId >= t.Play.simulationStartFrameId);
             predictionMarker.gameObject.SetActive(start > 0 && t.LastFrame > 0);
             if (start <= 0 || t.LastFrame <= 0) return;

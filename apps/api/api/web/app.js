@@ -97,6 +97,7 @@ async function loadPlay() {
   const version = ++state.request;
   state.playing=false;state.play=null;state.alternative=null;state.review=null;state.reviewable=false;state.originalSupported=false;state.sourceStarting=false;
   setReviewNotes([]);
+  $("what-if-pass").disabled=true;$("what-if-run").disabled=true;$("what-if-close").hidden=true;$("what-if-status").textContent="Checking choices…";
   $("workspace").hidden=true;$("source").pause();$("source").removeAttribute("src");$("source").load();
   $("reanalyze").hidden=!item.clip||!item.blocked;
   document.body.classList.remove("compare"); $("review").disabled = true;
@@ -145,7 +146,7 @@ async function loadPlay() {
       $("evidence").textContent = state.originalSupported ? "Original target supported. The model reviewed this pass and found no clear receiver improvement." : state.reviewable ? "Compare a different receiver from the throw. Earlier frames are the original play." : "No supported pass comparison is available. This model reviews pass targets, not every play type.";
     }
   } catch(error) { if(version===state.request) $("evidence").textContent=error.message; }
-  if(version===state.request){$("review").disabled=!state.reviewable;$("review").textContent=state.reviewable?"Show suggested play":state.originalSupported?"Suggested play matches actual play":"Suggested play unavailable";$("suggestion-status").textContent=state.reviewable?"Ready for this play":state.originalSupported?"Original target supported":"Unavailable for this play";state.originalEvidence=$("evidence").textContent;}
+  if(version===state.request){$("review").disabled=!state.reviewable;$("review").textContent=state.reviewable?"Show suggested play":state.originalSupported?"Suggested play matches actual play":"Suggested play unavailable";$("suggestion-status").textContent=state.reviewable?"Ready for this play":state.originalSupported?"Original target supported":"Unavailable for this play";state.originalEvidence=$("evidence").textContent;await loadWhatIfOptions(item,version);}
 }
 function showReceiver(review) {
   const chosen=review.chosen, alt=review.alternative, gap=review.epa_gap, wp=review.win_prob_gap;
@@ -158,10 +159,11 @@ function setReviewNotes(notes) {
 }
 function showVideoReview(review) {
   const recommendation=review.recommendation||{},evidence=recommendation.evidence||{};
-  const option=state.play?.players.find(p=>p.nflId===evidence.best_alternative_receiver_id);
+  const kind=recommendation.call?.type;
+  const option=state.play?.players.find(p=>p.nflId===(kind==="unchanged"?evidence.targeted_receiver_id:evidence.best_alternative_receiver_id));
   const label=option?.jerseyNumber>0&&option.jerseyNumberKnown!==false?`#${option.jerseyNumber}`:option?.trackId||option?.name;
   const call=typeof recommendation.call==="string"?recommendation.call:"Pass decision review";
-  const lines=[label?`Possible alternative: ${label}`:call,
+  const lines=[kind==="run"?"The model suggests considering a run.":kind==="unchanged"?"The model supports the original target.":label?`Possible alternative: ${label}`:call,
     recommendation.confidence?`${recommendation.confidence} confidence model estimate`:"Model estimate",
     "Player reactions and the catch outcome are not predicted."];
   $("evidence").textContent=lines.filter(Boolean).join("\n\n");
@@ -170,9 +172,9 @@ function showVideoReview(review) {
 }
 async function compare() {
   const item=state.items.find(p=>p.id===$("plays").value); if(!item)return;
-  if(state.alternative){state.alternative=null;document.body.classList.remove("compare");$("review").textContent="Show suggested play";$("evidence").textContent=state.originalEvidence;setReviewNotes([]);$("suggestion-status").textContent="Ready for this play";notice("");draw();return;}
+  if(state.alternative && state.alternative.scenario?.author!=="user"){closeWhatIf();return;}
   if(!state.reviewable){notice("What-if unavailable for "+item.title+". "+$("evidence").textContent);return;}
-  const version=state.request; $("review").disabled=true; notice("Loading model comparison…");
+  const version=state.request,comparison=state.comparisonRequest=(state.comparisonRequest||0)+1; $("review").disabled=true; notice("Loading model comparison…");
   try {
     let result;
     if(state.mode==="film"||state.mode==="demos") {
@@ -180,25 +182,58 @@ async function compare() {
       result=review.forecast;
       if(version===state.request) showVideoReview(review);
     } else result=await api(`/plays/${escapePath(item.id)}/${state.mode==="receiver"?"receiver-whatif/simulated":"suggested"}`);
-    if(version!==state.request)return;
+    if(version!==state.request||comparison!==state.comparisonRequest)return;
     if(!result?.frames?.length)throw new Error("The model returned no playable forecast.");
+    if(result.recommendation?.decision==="target_was_reasonable" || (state.mode!=="recorded" && result.recommendation?.call?.type==="unchanged")){state.originalSupported=true;state.reviewable=false;closeWhatIf();$("review").textContent="Suggested play matches actual play";$("evidence").textContent="The model found no clear receiver improvement.";return;}
     if(state.mode==="recorded"&&result.recommendation) {
       const rec=result.recommendation,label=id=>result.players?.find(p=>p.nflId===id)?.name||String(id);
-      $("evidence").textContent=`Original target: ${label(rec.targetedNflId)}
+      $("evidence").textContent=rec.decision==="suggest_run_play"?"The model suggests considering a run. The displayed run is an unscored illustration.":`Original target: ${label(rec.targetedNflId)}
 Suggested target: ${label(rec.targetNflId)}
 
 Player reactions are not modeled.`;
       setReviewNotes([rec.reason,rec.caveat].filter(Boolean));
     }
-    const originalRange=bounds(state.play),suggestedRange=bounds(result);
-    const commonStart=Math.max(originalRange.min,suggestedRange.min),commonEnd=Math.min(originalRange.max,suggestedRange.max);
-    if(commonStart<=commonEnd)state.time=Math.max(commonStart,Math.min(commonEnd,comparisonStart(result)??state.time));
-    state.alternative=result; document.body.classList.add("compare");
-    $("alternative-title").textContent="Suggested play";
+    displayComparison(result,"Suggested play","MODEL ESTIMATE");
     $("review").textContent="Hide suggested play";$("suggestion-status").textContent="Showing model estimate";
     notice(state.mode==="receiver" ? "Model alternative: only the ball is simulated. Players retain their recorded paths; a different throw could change their reactions." : "Comparison starts at the throw. Earlier frames match the original play; the right-hand continuation is a model estimate.");
     draw();
-  } finally { if(version===state.request) $("review").disabled=false; }
+  } finally { if(version===state.request && comparison===state.comparisonRequest) $("review").disabled=!state.reviewable; }
+}
+function whatIfRoute(item){return item.reviewUrl?item.reviewUrl.replace(/\/review$/,"/what-if"):`/plays/${escapePath(item.id)}/what-if`;}
+async function loadWhatIfOptions(item,version){
+  try{
+    const choices=await api(whatIfRoute(item)+"/options");if(version!==state.request)return;
+    state.scenarioOptions=choices;
+    $("what-if-status").textContent=choices.available?`Run with ${choices.carrier?.name||choices.carrier?.trackId||"the ball carrier"}, or choose a receiver.`:choices.reason;
+    $("what-if-receiver").replaceChildren(...(choices.receivers||[]).map(p=>new Option(`${p.jerseyNumber>0?"#"+p.jerseyNumber+" ":""}${p.name||p.trackId||p.nflId}`,p.nflId)));
+    $("what-if-pass").disabled=!choices.passAvailable;$("what-if-run").disabled=!choices.runAvailable;
+  }catch(error){if(version===state.request)$("what-if-status").textContent=error.message;}
+}
+function displayComparison(result,title,badge){
+  const a=bounds(state.play),b=bounds(result),lo=Math.max(a.min,b.min),hi=Math.min(a.max,b.max);
+  if(lo<=hi)state.time=Math.max(lo,Math.min(hi,comparisonStart(result)??state.time));
+  state.alternative=result;document.body.classList.add("compare");
+  $("alternative-title").textContent=title;$("comparison-kind").textContent=badge;
+  $("seek").max=Math.min(a.max,b.max);$("what-if-close").hidden=false;draw();
+}
+function closeWhatIf(){
+  state.comparisonRequest=(state.comparisonRequest||0)+1;state.alternative=null;document.body.classList.remove("compare");
+  $("review").textContent=state.originalSupported?"Suggested play matches actual play":state.reviewable?"Show suggested play":"Suggested play unavailable";
+  $("review").disabled=!state.reviewable;$("evidence").textContent=state.originalEvidence;setReviewNotes([]);
+  $("suggestion-status").textContent=state.originalSupported?"Original target supported":state.reviewable?"Ready for this play":"Unavailable for this play";
+  $("what-if-close").hidden=true;if(state.play)$("seek").max=bounds(state.play).max;notice("");draw();
+}
+async function customWhatIf(kind){
+  const item=state.items.find(p=>p.id===$("plays").value);if(!item||!state.play)return;
+  const version=state.request,comparison=state.comparisonRequest=(state.comparisonRequest||0)+1;
+  $("what-if-pass").disabled=true;$("what-if-run").disabled=true;notice("Creating your what-if…");
+  try{
+    const result=await api(whatIfRoute(item),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,playerNflId:Number($("what-if-receiver").value)||0,direction:$("what-if-direction").value})});
+    if(version!==state.request||comparison!==state.comparisonRequest)return;
+    displayComparison(result,result.scenario.title,"YOUR WHAT-IF · ILLUSTRATION");
+    $("review").textContent=state.originalSupported?"Suggested play matches actual play":state.reviewable?"Show model suggestion":"Suggested play unavailable";
+    notice(result.scenario.assumptions.join(" "));
+  }finally{if(version===state.request){$("what-if-pass").disabled=!state.scenarioOptions?.passAvailable;$("what-if-run").disabled=!state.scenarioOptions?.runAvailable;}}
 }
 function sample(play,time) {
   const range=bounds(play), position=Math.max(0,Math.min(play.frames.length-1,time*range.fps+range.snap));
@@ -336,6 +371,9 @@ $("play").onclick=()=>{if(state.play){state.playing=!state.playing;draw();}};
 $("restart").onclick=()=>{if(state.play){state.time=Math.max(bounds(state.play).min,-1.5);draw();}};
 $("seek").oninput=()=>{state.playing=false;state.time=Number($("seek").value);draw();};
 $("review").onclick=()=>run(compare);
+$("what-if-pass").onclick=()=>run(()=>customWhatIf("pass"));
+$("what-if-run").onclick=()=>run(()=>customWhatIf("run"));
+$("what-if-close").onclick=closeWhatIf;
 $("reanalyze").onclick=()=>run(async()=>{
   const item=state.items.find(p=>p.id===$("plays").value);if(!item?.clip||state.uploading)return;
   state.uploading=true;$("upload").disabled=true;$("reanalyze").disabled=true;

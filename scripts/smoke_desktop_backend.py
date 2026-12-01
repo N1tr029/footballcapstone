@@ -11,8 +11,9 @@ def main():
                         '--check-inference'],check=True,timeout=120)
         process=subprocess.Popen([str(args.executable.resolve()),'--data-dir',str(folder/'data'),'--port',str(args.port)],stdout=log,stderr=log)
         base=f'http://127.0.0.1:{args.port}'
-        def request(path,post=False):
-            req=urllib.request.Request(base+path,method='POST' if post else 'GET')
+        def request(path,post=False,payload=None):
+            req=urllib.request.Request(base+path,data=json.dumps(payload).encode() if payload else None,
+                headers={'Content-Type':'application/json'} if payload else {},method='POST' if post or payload else 'GET')
             with urllib.request.urlopen(req,timeout=90) as response:return json.load(response)
         try:
             for _ in range(60):
@@ -73,7 +74,22 @@ def main():
             assert review['forecast']['simulated'] and review['forecast']['simulationStartFrameId']>0
             future=review['forecast']['frames'][review['forecast']['simulationStartFrameId']-1:]
             assert all(frame['ball']['dataOrigin']=='model_alternative_path' for frame in future)
+            # Missing offline exports must be reviewed by the frozen model too.
+            dynamic=request('/plays/2022090800_1657/suggested')
+            assert dynamic['suggested'] and dynamic['playId']==1657
+            assert dynamic['provenance']['modelReview']['method']=='coordinate_model_runtime'
+            for prefix in ('/plays/2022090800_56','/video/examples/nfl_sf_sea_auto'):
+                choices=request(prefix+'/what-if/options')
+                assert choices['available'] and choices['passAvailable'] and choices['runAvailable']
+                original=request(prefix if prefix.startswith('/plays/') else prefix+'/tracking')
+                custom=request(prefix+'/what-if',payload={'kind':'pass','playerNflId':choices['receivers'][0]['nflId']})
+                assert custom['playId']==original['playId'] and custom['gameId']==original['gameId']
+                assert custom['scenario']['author']=='user' and not custom['suggested']
+                assert 'recommendation' not in custom
+                run=request(prefix+'/what-if',payload={'kind':'run','direction':'left'})
+                assert run['scenario']['kind']=='run' and run['simulated']
             print(json.dumps({'health':health,'examplePlayers':len(play['players']),'forecastFrames':len(review['forecast']['frames']),
+                              'playChoices':'on-demand Data review and separate pass/run illustrations passed for Data and video',
                               'sourceClarity':'separate empty upload library, demo library and persistent upload filename passed',
                               'retrospectiveBallCorrection':'passed replay JSON, BDB rows/metadata and raw preservation'}))
         finally:

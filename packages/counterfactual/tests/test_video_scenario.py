@@ -13,7 +13,7 @@ def test_hypothetical_throw_keeps_source_and_predictions_and_claims_no_catch():
     predicted=PlayTrack(meta={'source':'simulated'},roster=roster,
         frames=[TrackingFrame(t=.2,players={'p2':PlayerFrame(10,5)}),TrackingFrame(t=.3,players={'p2':PlayerFrame(12,7)})])
     before=source.to_json();prediction_before=predicted.to_json()
-    recommendation=SimpleNamespace(evidence={'best_alternative_receiver_id':nfl_ids(source)['p2']})
+    recommendation=SimpleNamespace(call=SimpleNamespace(type="pass"),evidence={'best_alternative_receiver_id':nfl_ids(source)['p2']})
     scenario=with_alternative_ball(source,predicted,recommendation)
     assert source.to_json()==before and predicted.to_json()==prediction_before
     assert scenario.frames[0].ball==source.frames[0].ball

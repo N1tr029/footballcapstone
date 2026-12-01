@@ -55,7 +55,7 @@ namespace Hindsight.UI
             if(timeline==null){header.text="<b>Video uploads</b>\n<size=70%>Choose a video and a clip to begin.</size>";ShowSimulated(false);return;}
             var p=timeline.Play;ShowSimulated(true);
             bool suggested=p.simulated||p.suggested;
-            simulatedBadge.text=suggested?"SUGGESTED PLAY\n<size=70%>MODEL ESTIMATE</size>":"ORIGINAL PLAY";
+            simulatedBadge.text=p.scenario?.author=="user"?"YOUR WHAT-IF\n<size=70%>ILLUSTRATION</size>":suggested?"SUGGESTED PLAY\n<size=70%>MODEL ESTIMATE</size>":"ORIGINAL PLAY";
             simulatedBadge.color=suggested?new Color32(255,205,106,255):ReviewUi.Mint;
             var original=loader.CurrentOriginalPlay??p;
             float duration=Mathf.Max(0,(original.frames?.Length??1)-1)/(float)Mathf.Max(1,original.frameRate);

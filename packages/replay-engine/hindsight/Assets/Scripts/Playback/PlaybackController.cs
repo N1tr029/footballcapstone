@@ -102,7 +102,7 @@ namespace Hindsight.Playback
         public void Restart()
         {
             if (Timeline == null) return;
-            float start = Timeline.Play.suggested ? Timeline.ComparisonStartIndex
+            float start = Timeline.Play.suggested || Timeline.Play.scenario!=null ? Timeline.ComparisonStartIndex
                 : leadInSeconds < 0f ? 0f : Timeline.SnapIndex - leadInSeconds * Timeline.FrameRate;
             SeekFrame(start);
         }

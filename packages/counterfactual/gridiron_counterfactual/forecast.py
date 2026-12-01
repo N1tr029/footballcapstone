@@ -208,7 +208,8 @@ def with_alternative_ball(source: PlayTrack, predicted: PlayTrack, recommendatio
     if recommendation is None:return combined
     from gridiron_tracking.hindsight import nfl_ids
     evidence=recommendation.evidence
-    target_id=evidence.get("best_alternative_receiver_id") or evidence.get("targeted_receiver_id")
+    target_id=(evidence.get("best_alternative_receiver_id") if recommendation.call.type == "pass"
+               else evidence.get("targeted_receiver_id"))
     target=next((pid for pid,nfl_id in nfl_ids(combined).items() if nfl_id==target_id),None)
     release=next((f for f in source.frames if "pass_forward" in f.events and f.ball is not None),None)
     arrival=combined.frames[-1]

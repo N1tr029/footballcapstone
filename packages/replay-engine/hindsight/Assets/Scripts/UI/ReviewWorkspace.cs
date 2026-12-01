@@ -41,7 +41,7 @@ namespace Hindsight.UI
             contextBar.anchorMin=new Vector2(0,1);contextBar.anchorMax=Vector2.one;
             contextBar.sizeDelta=new Vector2(-406,104);ContextBar=contextBar;
 
-            var panel=ReviewUi.Panel(transform,"Replay tools",0,88,350,798);
+            var panel=ReviewUi.Panel(transform,"Replay tools",0,88,350,838);
             panel.anchorMin=panel.anchorMax=panel.pivot=Vector2.one;panel.anchoredPosition=new Vector2(-18,-88);
             ReviewUi.Text(panel,"CAMERA VIEW",22,20,305,28,16,ReviewUi.Mint);
             cameraButtons=new[]{
@@ -55,12 +55,13 @@ namespace Hindsight.UI
             ReviewUi.Text(panel,"SUGGESTED PLAY",22,290,305,28,16,ReviewUi.Mint);
             reviewText=ReviewUi.Text(panel,"Choose a play to see its suggestion status.",22,330,305,112,19,UiStyle.TextMuted);
             review=ReviewUi.Button(panel,"Show suggested play",22,454,306,48,ShowCurrentWhatIf,true);
-            sourceButton=ReviewUi.Button(panel,"Watch original video",22,518,306,44,()=>preview.Toggle());
-            ReviewUi.Text(panel,"PLAYERS",22,596,305,28,16,ReviewUi.Mint);
-            teamText=ReviewUi.Text(panel,"Choose a play to see its teams.",22,634,305,58,20);
-            countText=ReviewUi.Text(panel,"—",22,704,305,32,24);
-            ReviewUi.Text(panel,"observed now / tracked in this clip",22,742,305,24,15,UiStyle.TextMuted);
-            errorText=ReviewUi.Text(panel,"",22,772,305,24,13,new Color(1,.6f,.5f));
+            ReviewUi.Button(panel,"Explore other what-ifs",22,514,306,44,OpenExplore);
+            sourceButton=ReviewUi.Button(panel,"Watch original video",22,570,306,40,()=>preview.Toggle());
+            ReviewUi.Text(panel,"PLAYERS",22,632,305,28,16,ReviewUi.Mint);
+            teamText=ReviewUi.Text(panel,"Choose a play to see its teams.",22,668,305,58,20);
+            countText=ReviewUi.Text(panel,"—",22,738,305,32,24);
+            ReviewUi.Text(panel,"observed now / tracked in this clip",22,776,305,24,15,UiStyle.TextMuted);
+            errorText=ReviewUi.Text(panel,"",22,804,305,30,13,new Color(1,.6f,.5f));
             BuildHome();BuildSettings();
             var previewRoot=new GameObject("Source preview",typeof(RectTransform));previewRoot.transform.SetParent(transform,false);
             var rect=(RectTransform)previewRoot.transform;rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.sizeDelta=Vector2.zero;
@@ -246,6 +247,8 @@ namespace Hindsight.UI
         }
         static string SuggestionSummary(PlayTimeline timeline)
         {
+            if(timeline.Play.scenario!=null && !string.IsNullOrEmpty(timeline.Play.scenario.title))
+                return ReviewUi.Safe(timeline.Play.scenario.title)+"\nIllustration; reactions and outcomes are not predicted.";
             var recommendation=timeline.Play.recommendation;
             string estimate=recommendation?.caveat?.StartsWith("low confidence",StringComparison.OrdinalIgnoreCase)==true?"Low confidence model estimate.":"Model estimate.";
             if(recommendation?.decision=="target_was_reasonable")return "Original target looks reasonable.\n"+estimate;
@@ -274,6 +277,54 @@ namespace Hindsight.UI
             whatIfNotice.SetAsLastSibling();
         }
         void CloseWhatIfNotice(){if(whatIfNotice!=null)whatIfNotice.gameObject.SetActive(false);}
+
+        async void OpenExplore()
+        {
+            if(loader.IsLoading||loader.CurrentPlay==null)return;
+            if(playback.Timeline!=null)playback.Scrub(playback.CurrentFrame);
+            if(whatIfNotice!=null)Destroy(whatIfNotice.gameObject);
+            whatIfNotice=ReviewUi.Panel(transform,"Explore your what-if",0,0,1920,1080,new Color(0,0,0,.8f));
+            whatIfNotice.anchorMin=Vector2.zero;whatIfNotice.anchorMax=Vector2.one;whatIfNotice.offsetMin=whatIfNotice.offsetMax=Vector2.zero;
+            var box=ReviewUi.Panel(whatIfNotice,"Your choices",0,0,920,770);
+            box.anchorMin=box.anchorMax=box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
+            ReviewUi.Text(box,"EXPLORE YOUR WHAT-IF",30,24,850,40,29,ReviewUi.Mint);
+            ReviewUi.Text(box,ReviewUi.Safe(loader.CurrentCollection+" · "+loader.CurrentSelection),30,78,850,50,23);
+            var status=ReviewUi.Text(box,"Finding choices for this play…",30,136,850,60,20,UiStyle.TextMuted);
+            ReviewUi.Button(box,"Back to replay",30,690,860,48,CloseWhatIfNotice);
+            string id=loader.CurrentRecordedId;var kind=loader.CurrentKind;var owner=whatIfNotice;
+            try
+            {
+                var choices=await WhatIfClient.Options(WhatIfClient.Route(loader));
+                if(this==null||owner!=whatIfNotice||id!=loader.CurrentRecordedId||kind!=loader.CurrentKind)return;
+                status.text=choices.reason;
+                if(!choices.available)return;
+                ReviewUi.Text(box,"WHAT IF WE PASSED TO…",30,214,850,30,18,ReviewUi.Mint);
+                var receivers=choices.receivers??Array.Empty<PlayerInfo>();
+                for(int i=0;i<receivers.Length && i<10;i++)
+                {
+                    var receiver=receivers[i];string name=!string.IsNullOrEmpty(receiver.name)?receiver.name:receiver.trackId??receiver.nflId.ToString();
+                    var button=ReviewUi.Button(box,ReviewUi.Safe((receiver.jerseyNumber>0?"#"+receiver.jerseyNumber+"  ":"")+name),30+(i%2)*440,258+(i/2)*46,420,40,
+                        ()=>Explore("pass",receiver.nflId,"middle"));
+                    button.interactable=choices.passAvailable;
+                }
+                if(!choices.passAvailable)ReviewUi.Text(box,"No supported throw on this play.",30,258,850,38,20,UiStyle.TextMuted);
+                string carrier=choices.carrier?.name??choices.carrier?.trackId??"the carrier";
+                ReviewUi.Text(box,"WHAT IF "+ReviewUi.Safe(carrier).ToUpperInvariant()+" KEPT THE BALL AND RAN…",30,510,850,32,18,ReviewUi.Mint);
+                foreach(string direction in new[]{"left","middle","right"})
+                {
+                    int col=direction=="left"?0:direction=="middle"?1:2;
+                    var button=ReviewUi.Button(box,direction=="middle"?"Upfield":direction=="left"?"Left":"Right",30+col*294,558,272,44,()=>Explore("run",0,direction));
+                    button.interactable=choices.runAvailable;
+                }
+                ReviewUi.Text(box,"Your choice is an illustration, separate from Suggested play.\nNo catch, tackle or result is predicted.",30,620,850,52,19,UiStyle.TextMuted);
+            }
+            catch(Exception error){if(status!=null)status.text=error.Message;}
+        }
+
+        async void Explore(string kind,long playerId,string direction)
+        {
+            CloseWhatIfNotice();await loader.LoadUserScenarioAsync(kind,playerId,direction);
+        }
         void RefreshRuntime()
         {
             if(connection==null)return;
@@ -349,7 +400,7 @@ namespace Hindsight.UI
                     reviewText.text=$"MODEL ESTIMATE\n{ReviewUi.Safe(receiver.chosen.name)} → {ReviewUi.Safe(receiver.alternative.name)}\nCompletion {receiver.chosen.p_complete:P0} → {receiver.alternative.p_complete:P0}\nExpected points gain {receiver.epa_gap.expected:+0.00;-0.00;0.00}";
                 sourceButton.gameObject.SetActive(!string.IsNullOrEmpty(timeline.Play.sourceVideo?.url));
             }
-            errorText.text=lastError==null?"":"Could not open this replay. Try it again from the library.";
+            errorText.text=lastError==null?"":ReviewUi.Safe(lastError);
             if(!busy&&!string.IsNullOrEmpty(setupTicket)&&setupError==null&&runtime.Status?.backendReady==true)PollSetup();
             if(!busy&&Time.unscaledTime>refreshAt){refreshAt=Time.unscaledTime+8;_=runtime.RefreshAsync();}
         }

@@ -966,6 +966,50 @@ def review_example(name: str):
     return _review_play(out, report)
 
 
+class WhatIfRequest(BaseModel):
+    kind: Literal["pass", "run"]
+    playerNflId: int = Field(default=0, ge=0)
+    direction: Literal["left", "middle", "right"] = "middle"
+
+
+def _scenario_document(name, example):
+    if example:
+        _tracking()
+        from gridiron_tracking.video_play import play_json
+        return play_json(_example_track(name))
+    return _public_play(name)
+
+
+@router.get("/clips/{name}/what-if/options")
+def clip_what_if_options(name: str):
+    from .scenarios import options
+    return options(_scenario_document(name, False))
+
+
+@router.get("/examples/{name}/what-if/options")
+def example_what_if_options(name: str):
+    from .scenarios import options
+    return options(_scenario_document(name, True))
+
+
+def _what_if(name, req, example):
+    from .scenarios import create
+    try:
+        return create(_scenario_document(name, example), req.kind, req.playerNflId, req.direction)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.post("/clips/{name}/what-if")
+def clip_what_if(name: str, req: WhatIfRequest):
+    return _what_if(name, req, False)
+
+
+@router.post("/examples/{name}/what-if")
+def example_what_if(name: str, req: WhatIfRequest):
+    return _what_if(name, req, True)
+
+
 def _review_play(out, report):
     if not report.reviewable:
         raise HTTPException(422,{"analysisReady":False,"analysisBlockers":report.blockers})
@@ -982,8 +1026,27 @@ def _review_play(out, report):
         raise HTTPException(503,str(e)) from e
     except ValueError as e:
         raise HTTPException(422,str(e)) from e
+    if result.recommendation is None:
+        raise HTTPException(422,"The model could not identify a supported receiver decision for this clip.")
+    # A run verdict must not be displayed as a different pass target.
+    call = result.recommendation.call.type if result.recommendation else None
+    if call == "punt":
+        raise HTTPException(422,"The model suggests considering a punt; punt replays are not supported.")
+    if call == "run":
+        from .scenarios import create
+        from gridiron_tracking.video_play import document
+        combined = create(document(out, report), "run")
+        combined["scenario"]["author"] = "model"
+        combined["scenario"]["assumptions"][0] = "The model suggests considering a run; this path is an unscored illustration."
+        from .play_review import flat_recommendation
+        combined.update(suggested=True, recommendation=flat_recommendation(result.recommendation))
+        mapping = _source_mapping(out, out.meta.get('clip',{}).get('name'))
+        if mapping: combined['sourceVideo'] = mapping
+        return {**result.to_json(), "trackingQuality":out.meta["tracking_quality"], "forecast":combined}
     scenario=with_alternative_ball(out,result.forecast,result.recommendation)
     combined = to_play_json(scenario)
+    from .play_review import flat_recommendation
+    combined["recommendation"] = flat_recommendation(result.recommendation)
     if scenario.meta.get("alternative_ball"):
         combined.setdefault("provenance",{})["alternativeBall"]=scenario.meta["alternative_ball"]
         result.notes.append(ILLUSTRATIVE_BALL_NOTE)

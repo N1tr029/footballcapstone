@@ -108,6 +108,16 @@ namespace Hindsight.EditorTools
                     loader.Kind == PlayLoader.SourceKind.Video && loader.CurrentIndex == 1,
                     "Returning to actual changed the uploaded clip.");
 
+                await loader.OpenUploadedClipAsync("second");
+                video.PendingAlternative=new AwaitableCompletionSource<PlayData>();
+                var matched=loader.LoadSuggestedAsync("second");
+                var sameTarget=video.Play("second",true);
+                sameTarget.recommendation=new Recommendation {decision="target_was_reasonable",reason="No clear improvement"};
+                video.PendingAlternative.SetResult(sameTarget);await matched;video.PendingAlternative=null;
+                Require(loader.OriginalTargetSupported("second")&&!loader.HasSuggested("second")&&
+                    loader.CurrentSuggestedId==null&&loader.CurrentRecordedId=="second"&&!loader.CurrentPlay.simulated,
+                    "An unchanged video review must return to the same original and mark its suggestion as matching.");
+
                 await loader.OpenUploadedClipAsync("third");
                 PlayData unsupported = loader.CurrentPlay;
                 int reviews = video.AlternativeRequests;

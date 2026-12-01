@@ -53,6 +53,7 @@ namespace Hindsight.Data
         public string realPlayDescription;
         public Recommendation recommendation;
         public ReceiverReview receiverWhatIf;
+        public ScenarioInfo scenario;
 
         // Only on plays tracked from video (GET /video/clips/{name}/tracking). JsonUtility fills
         // a missing object with defaults, so check IsFilm rather than trackingQuality != null.
@@ -73,6 +74,19 @@ namespace Hindsight.Data
     }
 
     [Serializable] public class SourceVideo {public string url;public double snapSeconds;}
+    [Serializable] public class ScenarioInfo
+    {
+        public string author,kind,title,direction;
+        public long playerNflId;
+        public string[] assumptions;
+    }
+    [Serializable] public class ScenarioOptions
+    {
+        public bool available,passAvailable,runAvailable;
+        public string reason;
+        public PlayerInfo carrier;
+        public PlayerInfo[] receivers;
+    }
 
     /// <summary>How much of a video-tracked play was actually seen.</summary>
     [Serializable]

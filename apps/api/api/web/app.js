@@ -19,7 +19,8 @@ function bounds(play) {
   const fps = play.frameRate || 10;
   return {snap:Math.max(0,snap), fps, min:-Math.max(0,snap)/fps, max:(play.frames.length-1-Math.max(0,snap))/fps};
 }
-function writtenCall(entry){return ({suggest_pass_next_time:"Consider a pass next time",suggest_run_play:"Consider a run",suggest_punt:"Consider a punt",consider_alternative:"Consider another receiver"})[entry.decision]||"Model recommendation";}
+function writtenCall(entry){return ({suggest_pass_next_time:"Consider a pass next time",suggest_run_play:"Consider a run",suggest_punt:"Consider a punt",consider_alternative:"Consider another receiver",consider_earlier_pass:"Consider an earlier pass",consider_run_lane:"Consider another run lane",no_clear_spatial_improvement:"No clear change suggested"})[entry.decision]||"Model recommendation";}
+function writtenLabel(entry){return entry?.decision==="no_clear_spatial_improvement"?"Read model review":"Read suggested play";}
 function isAlternative(entry) { return entry.decision!=="target_was_reasonable"; }
 function comparisonStart(play) {
   let first=play.simulationStartFrameId>0?play.frames.findIndex(f=>f.frameId>=play.simulationStartFrameId):-1;
@@ -28,7 +29,7 @@ function comparisonStart(play) {
   const range=bounds(play);return first>=0?(first-range.snap)/range.fps:null;
 }
 function demoTitle(name){return ({nfl_sf_sea_auto:"49ers vs Seahawks · automatic tracking",nfl_sf_sea:"49ers vs Seahawks · reviewed example",nw_michigan_auto:"Michigan tracking demo",oregon_wsu_auto:"Oregon tracking demo"})[name]||name.replaceAll("_"," ");}
-function unavailableReason(play){const reasons=(play.analysisBlockers||[]).join(" ").toLowerCase();return reasons.includes("team")||reasons.includes("role")?"Team roles are unclear. You can still review the replay.":"We could not confirm a reliable throw and arrival. You can still review the replay.";}
+function unavailableReason(play){const reasons=(play.analysisBlockers||[]).join(" ").toLowerCase();if(reasons.includes("team")||reasons.includes("role")||reasons.includes("identity"))return "Team sides or player identities are unclear. You can still review the replay.";if(reasons.includes("carrier"))return "The ball carrier could not be tracked consistently. You can still review the replay.";if(reasons.includes("field")||reasons.includes("coordinate")||reasons.includes("registration"))return "The field view could not be measured reliably enough to compare space.";return "There is not enough reliable ball or carrier evidence for a suggestion. You can still review the replay.";}
 function sourceLabel(){return ({film:"VIDEO UPLOADS",demos:"EXAMPLE VIDEO",recorded:"DATA",receiver:"DATA"})[state.mode];}
 function uploadName(c){const id=c.sourceVideoId||c.clip.match(/^upload_([^_]+)_/)?.[1];return c.sourceFilename||(id?`Uploaded video ${id.slice(0,6).toUpperCase()}`:c.title||c.clip);}
 function renderChoices(selectId,previousId){
@@ -148,7 +149,7 @@ async function loadPlay() {
       $("evidence").textContent = state.reviewOnly ? writtenCall(state.reviewOnly)+". Its recommendation is available without an alternate replay." : state.originalSupported ? "Original target supported. The model reviewed this pass and found no clear receiver improvement." : state.reviewable ? "Compare a different receiver from the throw. Earlier frames are the original play." : "No supported pass comparison is available. This model reviews pass targets, not every play type.";
     }
   } catch(error) { if(version===state.request) $("evidence").textContent=error.message; }
-  if(version===state.request){$("review").disabled=!state.reviewable;$("review").textContent=state.reviewOnly?"Read suggested play":state.reviewable?"Show suggested play":state.originalSupported?"Suggested play matches actual play":"Suggested play unavailable";$("suggestion-status").textContent=state.reviewOnly?"Recommendation available":state.reviewable?"Ready for this play":state.originalSupported?"Original target supported":"Unavailable for this play";state.originalEvidence=$("evidence").textContent;await loadWhatIfOptions(item,version);}
+  if(version===state.request){$("review").disabled=!state.reviewable;$("review").textContent=state.reviewOnly?writtenLabel(state.reviewOnly):state.reviewable?"Show suggested play":state.originalSupported?"Suggested play matches actual play":"Suggested play unavailable";$("suggestion-status").textContent=state.reviewOnly?"Recommendation available":state.reviewable?"Ready for this play":state.originalSupported?"Original target supported":"Unavailable for this play";state.originalEvidence=$("evidence").textContent;await loadWhatIfOptions(item,version);}
 }
 function showReceiver(review) {
   const chosen=review.chosen, alt=review.alternative, gap=review.epa_gap, wp=review.win_prob_gap;
@@ -161,6 +162,12 @@ function setReviewNotes(notes) {
 }
 function showVideoReview(review) {
   const recommendation=review.recommendation||{},evidence=recommendation.evidence||{};
+  if(recommendation.method==="short_motion_spatial_review") {
+    $("evidence").textContent=[recommendation.reason||"The model reviewed player movement and open space.","Low confidence spatial comparison.",recommendation.caveat||"Defensive reactions and play outcomes are not predicted."].join("\n\n");
+    $("evidence").style.whiteSpace="pre-line";
+    setReviewNotes(review.notes||[]);
+    return;
+  }
   const kind=recommendation.call?.type;
   const option=state.play?.players.find(p=>p.nflId===(kind==="unchanged"?evidence.targeted_receiver_id:evidence.best_alternative_receiver_id));
   const label=option?.jerseyNumber>0&&option.jerseyNumberKnown!==false?`#${option.jerseyNumber}`:option?.trackId||option?.name;
@@ -180,7 +187,7 @@ async function compare() {
     $("evidence").textContent=writtenCall(state.reviewOnly)+".";
     setReviewNotes([state.reviewOnly.reason,state.reviewOnly.caveat,"No alternate replay was generated; the original play remains selected."].filter(Boolean));
     $("review-notes").open=true;$("suggestion-status").textContent="Recommendation available · no replay";
-    $("review").textContent="Read suggested play";notice("");return;
+    $("review").textContent=writtenLabel(state.reviewOnly);$("suggestion-status").textContent="Recommendation available · no replay";notice("");return;
   }
   if(!state.reviewable){notice("What-if unavailable for "+item.title+". "+$("evidence").textContent);return;}
   const version=state.request,comparison=state.comparisonRequest=(state.comparisonRequest||0)+1; $("review").disabled=true; notice("Loading model comparison…");
@@ -188,6 +195,16 @@ async function compare() {
     let result;
     if(state.mode==="film"||state.mode==="demos") {
       const review=await api(item.reviewUrl,{method:"POST"});
+      if(review.reviewOnly){
+        const recommendation=review.recommendation||{};
+        state.reviewOnly={decision:recommendation.decision,reason:recommendation.reason,caveat:recommendation.caveat};
+        state.reviewable=true;showVideoReview(review);
+        state.originalEvidence=$("evidence").textContent;
+        setReviewNotes([recommendation.reason,recommendation.caveat,...(review.notes||[])].filter(Boolean));
+        $("suggestion-status").textContent="Review available · no alternate replay";
+        $("review").textContent="Read model review";$("review").disabled=false;
+        notice("");return;
+      }
       result=review.forecast;
       if(version===state.request) showVideoReview(review);
     } else result=await api(`/plays/${escapePath(item.id)}/${state.mode==="receiver"?"receiver-whatif/simulated":"suggested"}`);
@@ -202,9 +219,10 @@ Suggested target: ${label(rec.targetNflId)}
 Player reactions are not modeled.`;
       setReviewNotes([rec.reason,rec.caveat,...(result.scenario?.assumptions||[])].filter(Boolean));
     }
-    displayComparison(result,"Suggested play","MODEL ESTIMATE");
+    const spatial=(result.recommendation?.method==="short_motion_spatial_review");
+    displayComparison(result,"Suggested play",spatial?"SPATIAL ESTIMATE":"MODEL ESTIMATE");
     $("review").textContent="Hide suggested play";$("suggestion-status").textContent="Showing model estimate";
-    notice(state.mode==="receiver" ? "Model alternative: only the ball is simulated. Players retain their recorded paths; a different throw could change their reactions." : "Comparison starts at the throw. Earlier frames match the original play; the right-hand continuation is a model estimate.");
+    notice(state.mode==="receiver" ? "Model alternative: only the ball is simulated. Players retain their recorded paths; a different throw could change their reactions." : spatial ? "Short movement and open-space estimate. Defensive reactions and the play outcome are not predicted." : "Comparison starts at the throw. Earlier frames match the original play; the right-hand continuation is a model estimate.");
     draw();
   } finally { if(version===state.request && comparison===state.comparisonRequest) $("review").disabled=!state.reviewable; }
 }
@@ -227,7 +245,7 @@ function displayComparison(result,title,badge){
 }
 function closeWhatIf(){
   state.comparisonRequest=(state.comparisonRequest||0)+1;state.alternative=null;document.body.classList.remove("compare");
-  $("review").textContent=state.reviewOnly?"Read suggested play":state.originalSupported?"Suggested play matches actual play":state.reviewable?"Show suggested play":"Suggested play unavailable";
+  $("review").textContent=state.reviewOnly?writtenLabel(state.reviewOnly):state.originalSupported?"Suggested play matches actual play":state.reviewable?"Show suggested play":"Suggested play unavailable";
   $("review").disabled=!state.reviewable;$("evidence").textContent=state.originalEvidence;setReviewNotes([]);
   $("suggestion-status").textContent=state.reviewOnly?"Recommendation available":state.originalSupported?"Original target supported":state.reviewable?"Ready for this play":"Unavailable for this play";
   $("what-if-close").hidden=true;$("what-if-notes").hidden=true;if(state.play)$("seek").max=bounds(state.play).max;notice("");draw();
@@ -242,7 +260,7 @@ async function customWhatIf(kind){
     displayComparison(result,"Your what-if","ILLUSTRATION");
     $("what-if-status").textContent=result.scenario.title;
     $("what-if-notes").hidden=false;$("what-if-notes-text").textContent=result.scenario.assumptions.join("\n\n");
-    $("review").textContent=state.reviewOnly?"Read suggested play":state.originalSupported?"Suggested play matches actual play":state.reviewable?"Show model suggestion":"Suggested play unavailable";
+    $("review").textContent=state.reviewOnly?writtenLabel(state.reviewOnly):state.originalSupported?"Suggested play matches actual play":state.reviewable?"Show model suggestion":"Suggested play unavailable";
     notice(result.scenario.title+" Illustration only; reactions and outcomes are not predicted.");
   }finally{if(version===state.request){$("what-if-pass").disabled=!state.scenarioOptions?.passAvailable;$("what-if-run").disabled=!state.scenarioOptions?.runAvailable;}}
 }
@@ -340,7 +358,7 @@ async function followJob(jobId) {
         const plays=job.result?.plays||(job.result?.clip?[job.result]:[]),usable=plays.find(p=>p.hasTrack),first=usable||plays[0];
         if(!first)throw new Error("No playable field shot could be tracked in this video.");
         $("library").value="film";await loadLibrary("film",first.clip);
-        notice(usable?(usable.analysisReady?"Upload complete. Replay and model review are ready.":"Upload complete. Replay ready; decision review needs more field or ball evidence."):"Source footage is available; field calibration did not produce a usable replay.");
+        notice(usable?(usable.analysisReady?"Upload complete. Replay and model review are ready.":"Upload complete. Replay ready; model review needs a clearer team or carrier view."):"Source footage is available; field calibration did not produce a usable replay.");
         history.replaceState(null,"","/demo");break;
       }
       notice(job.cancelRequested?"Stopping at the next analysis checkpoint…":job.progress?.message||"Automatic analysis queued or running…");

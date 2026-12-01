@@ -47,6 +47,8 @@ namespace Hindsight.Data
         // false/0/empty, on recorded plays.
         /// <summary>True when this is the model's suggested version of a play, not a recording.</summary>
         public bool suggested;
+        /// <summary>True when the model returned written review without an alternate replay.</summary>
+        public bool reviewOnly;
         /// <summary>First frameId that is the model's prediction; earlier frames are recorded.</summary>
         public int simulationStartFrameId;
         /// <summary>The recorded play's description (description holds the model's reason).</summary>
@@ -59,8 +61,10 @@ namespace Hindsight.Data
         // a missing object with defaults, so check IsFilm rather than trackingQuality != null.
         /// <summary>The clip's name in the video API; set by VideoPlaySource.</summary>
         public string clipName;
-        /// <summary>False until the clip has what the model needs (a reviewed pass, a full formation).</summary>
+        /// <summary>True when a pass or gated spatial review is available for this clip.</summary>
         public bool analysisReady;
+        /// <summary>pass or spatial: which automatic review is available for this clip.</summary>
+        public string analysisMode;
         /// <summary>Why the model can't review this clip yet, in plain English.</summary>
         public string[] analysisBlockers;
         public TrackingQuality trackingQuality;
@@ -119,6 +123,7 @@ namespace Hindsight.Data
         /// <summary>How much more open the recommended receiver was predicted to be, in yards.</summary>
         public float separationAdvantageYards;
         public string caveat;
+        public string method;
     }
 
     /// <summary>Plays the model has a suggested version of (GET /suggested).</summary>

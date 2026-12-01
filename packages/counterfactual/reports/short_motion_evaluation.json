@@ -1,0 +1,92 @@
+{
+  "method": "short_motion_residual",
+  "features": [
+    "x_los",
+    "y_mid",
+    "vx",
+    "vy",
+    "speed",
+    "offense",
+    "position",
+    "opp_dx",
+    "opp_dy",
+    "opp_distance",
+    "own_dx",
+    "own_dy",
+    "own_distance",
+    "t_snap",
+    "horizon"
+  ],
+  "trainGames": [
+    2022091101,
+    2022091102,
+    2022091103,
+    2022091104,
+    2022091106,
+    2022091107,
+    2022091108,
+    2022091109,
+    2022091111,
+    2022091112,
+    2022091113,
+    2022091200
+  ],
+  "heldOutGames": [
+    2022090800,
+    2022091100,
+    2022091105,
+    2022091110
+  ],
+  "trainRows": 356927,
+  "testRows": 129910,
+  "inputPositionNoiseYards": 0.2,
+  "horizonsSeconds": [
+    0.5,
+    1.0,
+    1.5
+  ],
+  "cohorts": {
+    "all": {
+      "rows": 129910,
+      "meanErrorYards": 1.7124991182056268,
+      "constantVelocityErrorYards": 2.033399892796949,
+      "medianErrorYards": 1.2750657905762826,
+      "p90ErrorYards": 3.6501859958171012,
+      "relativeImprovement": 0.15781488713954928
+    },
+    "run": {
+      "rows": 42834,
+      "meanErrorYards": 1.6353683260106076,
+      "constantVelocityErrorYards": 1.8847675246817548,
+      "medianErrorYards": 1.2299323533304518,
+      "p90ErrorYards": 3.4503058164089393,
+      "relativeImprovement": 0.13232358654591025
+    },
+    "scramble": {
+      "rows": 5742,
+      "meanErrorYards": 1.9013880815748845,
+      "constantVelocityErrorYards": 2.2654104754475375,
+      "medianErrorYards": 1.3982228473933245,
+      "p90ErrorYards": 4.089705842680883,
+      "relativeImprovement": 0.1606871680951062
+    },
+    "sack": {
+      "rows": 4774,
+      "meanErrorYards": 1.7412644834339666,
+      "constantVelocityErrorYards": 2.0179290248274926,
+      "medianErrorYards": 1.3086525518745806,
+      "p90ErrorYards": 3.722868360307264,
+      "relativeImprovement": 0.13710320729302028
+    },
+    "pass": {
+      "rows": 76560,
+      "meanErrorYards": 1.7396920919728038,
+      "constantVelocityErrorYards": 2.100121052853803,
+      "medianErrorYards": 1.29093496393113,
+      "p90ErrorYards": 3.7242444290813355,
+      "relativeImprovement": 0.1716229454446071
+    }
+  },
+  "scope": "factual player positions; no defensive reaction, catch or alternative outcome model",
+  "validated": true
+}

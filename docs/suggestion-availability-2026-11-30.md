@@ -21,17 +21,17 @@ the canonical recommendation already returned by `/recommendation`. Cache keys
 include that report. One malformed play or unavailable runtime dependency no
 longer hides other valid suggestions from the entire list.
 
-Current Data coverage is 72 recommendations: 67 with animated comparisons and
-five written recommendations. Decisions are 51 original-target-supported, 11
-different-receiver suggestions, five run considerations and five pass-next-time
-suggestions. These are retrospective heuristics; a failed run does not establish
-that a pass would have been better.
+At the time of this November 30 audit, Data coverage was 72 recommendations: 67
+with animated comparisons and five written recommendations. Decisions were 51
+original-target-supported, 11 different-receiver suggestions, five run
+considerations and five pass-next-time suggestions. These are retrospective
+heuristics; a failed run does not establish that a pass would have been better.
 
-The remaining **43 Data plays** (28 runs, six scrambles, nine sacks) have no model
-review. These need broader model support, not more buttons or invented matches.
-Michigan and Oregon clips also remain blocked where automatic ball/team/snap
-evidence is insufficient. The automatic SF–SEA example and accepted SF–SEA upload
-are reviewable. No tracking-quality threshold was relaxed to increase availability.
+The then-uncovered **43 Data plays** (28 runs, six scrambles, nine sacks) had no
+model review. The December 1 update below records the added spatial coverage.
+Michigan and Oregon clips remained blocked where automatic ball/team/snap
+evidence was insufficient. The automatic SF–SEA example and accepted SF–SEA upload
+were reviewable. No tracking-quality threshold was relaxed to increase availability.
 
 ## Validation
 
@@ -91,3 +91,38 @@ This experiment does **not** enable additional recommendations or change the
 published desktop app. Even a better factual EPA predictor would still need
 validation of call comparisons: observational selection depends on personnel,
 opponent and intent. This failed fallback cannot fill the 43 coverage gaps.
+
+## Update — December 1, 2026
+
+The 43 previously uncovered recorded plays now have an automatic review path.
+The current play index exposed 51 unsaved, real plays; the other eight had usable
+pass events and went through the existing pass model. The new short-movement
+review returned results for all 43 plays in the run/scramble/sack gap:
+
+- 29 run-lane comparisons and 3 earlier-pass-window comparisons, each with a
+  short illustrated continuation.
+- 11 written reviews where no alternative cleared the model's uncertainty
+  margin. These keep the original replay selected and do not create a fake
+  continuation.
+
+The short-movement model was trained on 12 games and held out four entire games,
+including the bundled demo game. With 0.2-yard input-position noise, its mean
+short-horizon position error was 1.71 yards versus 2.03 for constant velocity
+(15.8% lower overall; 13.2% on runs, 16.1% on scrambles and 13.7% on sacks).
+That validates short factual movement forecasts; it does not validate catches,
+defensive reactions, tackles, yards gained or the outcome of changing a play.
+
+The suggested-play list and per-play API now compute and cache missing reviews
+on demand. Upload readiness first uses pass-flight review when it can identify a
+pass; otherwise it tries the spatial review. Browser and Unity clients distinguish
+an illustrated estimate from a written-only review.
+
+The spatial upload path keeps the field, team-side and stable-carrier checks.
+The checked Michigan clip still fails athlete/official verification, and the
+Oregon clip still lacks a consistent carrier with its current roster. Those
+clips remain replayable and explain why model review is unavailable; their
+tracking gates were not weakened. The automatic SF–SEA pass clip remains ready.
+
+These source changes are not in the previously published Mac/Windows preview
+archives. The desktop binaries need to be rebuilt before this coverage reaches
+downloadable installs.

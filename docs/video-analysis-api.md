@@ -28,7 +28,7 @@ uvicorn api.main:app --app-dir apps/api --reload
 
 Install FFmpeg for browser previews (`brew install ffmpeg` on macOS).
 Open `http://localhost:8000/docs` for the API contract. Local frontend CORS is
-supported. The two coordinate model files are committed under
+supported. The coordinate and short-movement model files are committed under
 `packages/counterfactual/models`; no Kaggle download is required to run a review.
 
 Automatic field reading uses downloaded Qwen through MLX on Apple Silicon:
@@ -70,13 +70,17 @@ Poll the returned `analysisJobId`. A completed job has
 `result.plays[]`, each with `clip`, `hasTrack`, `analysisReady`, `analysisBlockers`,
 `trackingQuality` and `assets`. Fetch `assets.tracking` for replay JSON; call
 `POST /video/clips/{clip}/review` when that play has `analysisReady:true`.
+The response's `analysisMode` is `pass` or `spatial`.
 `progress.stage` and `progress.message` describe the current stage while running.
 Join returned asset paths to the API origin.
 
 If `state` is `failed`, display the job's `error`. A `done` job can still contain
 candidates with `hasTrack:false` and explanatory `problems` when field geometry
-cannot be established. A usable replay and a model-ready pass are separate
-outcomes; check `analysisReady` before requesting a review.
+cannot be established. A usable replay and a model-ready review are separate
+outcomes; check `analysisReady` before requesting a review. Pass mode needs a
+supported ball flight. Spatial mode reviews short player movement and space
+without a detected flight, but still needs reliable field coordinates, team
+sides, roster identities and a stable decision point.
 
 `POST /video/{videoId}/analyze` starts another automatic job for an existing upload.
 Use multipart `autoAnalyze=false` to upload without analysis and use the optional
@@ -340,11 +344,13 @@ identity configuration makes the old play endpoint return 409 until rerun.
 
 ## Unresolved footage and assisted passes
 
-Clips whose snap/pass cannot be inferred may have only a few sightings. They remain replayable but return
-`analysisReady:false` and actionable `analysisBlockers`. `/review` returns 422
-until the required ball/pass inputs exist. A completed processing job does not
-mean a model-ready play; check `hasTrack`, `analysisReady`, `analysisBlockers` and
-`trackingQuality` before starting the model.
+Clips whose snap/pass cannot be inferred may have only a few sightings. They
+remain replayable but return `analysisReady:false` and actionable
+`analysisBlockers` if neither pass-flight nor spatial review passes its gates.
+`/review` returns 422 with the remaining blocker. A completed processing job
+does not mean a model-ready play; check `hasTrack`, `analysisReady`,
+`analysisMode`, `analysisBlockers` and `trackingQuality` before starting the
+model.
 
 If a completed pass cannot be resolved automatically, review the film and POST:
 

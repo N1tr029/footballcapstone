@@ -76,9 +76,12 @@ def dynamic_review(store, play_id):
         return None
     stamp = path.stat()
     model_stamp = DEFAULT_MODEL.stat() if DEFAULT_MODEL.is_file() else None
+    from gridiron_counterfactual.motion import DEFAULT_MODEL as MOTION_MODEL
+    motion_stamp = MOTION_MODEL.stat() if MOTION_MODEL.is_file() else None
     saved_report = store.report(play_id)
     key = (str(path.resolve()), stamp.st_mtime_ns, stamp.st_size,
            str(DEFAULT_MODEL), model_stamp.st_mtime_ns if model_stamp else None,
+           str(MOTION_MODEL), motion_stamp.st_mtime_ns if motion_stamp else None,
            json.dumps(saved_report, sort_keys=True))
     with _lock:
         if key in _cache:
@@ -87,10 +90,17 @@ def dynamic_review(store, play_id):
         doc = json.loads(path.read_text())
         events = {e for f in doc.get("frames", []) for e in [f.get("event"), *(f.get("events") or [])]}
         result = None
-        if not doc.get("simulated") and events & {"pass_forward", "pass_shovel"}:
+        if not doc.get("simulated") and play_id not in store.suggested and saved_report is None:
             try:
-                result = generate(doc, saved_report) if saved_report else generate(doc)
-            except (ValueError, FileNotFoundError) as e:
+                if events & {"pass_forward", "pass_shovel"}:
+                    try:
+                        result = generate(doc)
+                    except (ValueError, FileNotFoundError) as e:
+                        log.info("Pass review for %s unavailable; trying spatial review: %s", play_id, e)
+                if result is None:
+                    from gridiron_counterfactual.spatial_review import review as spatial_review
+                    result = spatial_review(doc)
+            except (ValueError, FileNotFoundError, OSError, KeyError, TypeError) as e:
                 log.info("Play %s cannot be reviewed: %s", play_id, e)
         _cache[key] = result
         while len(_cache) > 128:
@@ -102,7 +112,7 @@ def suggested(store, play_id):
     if play_id in store.suggested:
         return store.suggested[play_id]
     result = dynamic_review(store, play_id)
-    return result[0] if result else None
+    return result[0] if result and not result[0].get("reviewOnly") else None
 
 
 def entries(store):
@@ -112,7 +122,10 @@ def entries(store):
     ids.update(p.id for game in store.games.values() for p in game.plays)
     for pid in sorted(ids):
         try:
-            play = suggested(store, pid)
+            play = store.suggested.get(pid)
+            if play is None:
+                result = dynamic_review(store, pid)
+                play = result[0] if result else None
         except (OSError, ValueError, KeyError, TypeError, ImportError) as error:
             log.warning("Skipping unavailable review for %s: %s", pid, error)
             continue
@@ -126,7 +139,8 @@ def summaries(store):
     for pid, play in entries(store):
         rec = play["recommendation"]
         result[pid] = {"playId":pid, "decision":rec["decision"], "targetNflId":rec["targetNflId"],
-                       "reason":rec["reason"], "caveat":rec.get("caveat"), "reviewOnly":False}
+                       "reason":rec["reason"], "caveat":rec.get("caveat"),
+                       "reviewOnly":bool(play.get("reviewOnly"))}
     for pid, report in store.reports.items():
         if pid in result or store.play_path(pid) is None:
             continue

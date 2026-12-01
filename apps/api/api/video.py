@@ -553,13 +553,16 @@ def _review_summary(name, example=False):
     spec=SPEC_DIR/f"{name}.json"
     try:
         stat=path.stat()
-        return _cached_review_summary(name,example,str(path),stat.st_mtime_ns,stat.st_size,spec.stat().st_mtime_ns if spec.is_file() else 0)
+        motion_model=REPO_ROOT/"packages/counterfactual/models/short_motion.joblib"
+        model_modified=motion_model.stat().st_mtime_ns if motion_model.is_file() else 0
+        return _cached_review_summary(name,example,str(path),stat.st_mtime_ns,stat.st_size,
+                                      spec.stat().st_mtime_ns if spec.is_file() else 0,model_modified)
     except OSError:
         return {"analysisReady":False,"analysisBlockers":["Tracking output is unavailable; retry analysis."]}
 
 
 @lru_cache(maxsize=128)
-def _cached_review_summary(name,example,path,modified,size,spec_modified):
+def _cached_review_summary(name,example,path,modified,size,spec_modified,model_modified):
     _tracking()
     try:
         if example:
@@ -567,7 +570,12 @@ def _cached_review_summary(name,example,path,modified,size,spec_modified):
             out, report = prepared(_example_track(name))
         else:
             out, report = _prepared(name)
-        return {"analysisReady": report.reviewable, "analysisBlockers": report.blockers,
+        mode, reason = _review_mode(out, report)
+        ready = mode is not None
+        blockers = [] if ready else [*report.blockers, *([reason] if reason else [])]
+        return {"analysisReady": ready, "analysisMode":mode, "analysisBlockers":blockers,
+                "analysisNote":("Spatial review uses short movement forecasts and does not predict defensive reactions or outcomes."
+                                if mode=="spatial" else None),
                 "rosterSize":len(out.roster), "perTeam":dict(Counter(p.team for p in out.roster.values()))}
     except (ValueError, HTTPException) as error:
         return {"analysisReady":False,"analysisBlockers":[str(error)]}
@@ -828,6 +836,7 @@ def _render_clip(name, spec_snapshot=None):
     readiness = _public_play(name) if res.track is not None and res.track.frames else {}
     return {"clip": name, "problems": problems, "sourceUrl": f"/video/clips/{name}/source",
             "analysisReady":readiness.get("analysisReady",False),
+            "analysisMode":readiness.get("analysisMode"),
             "analysisBlockers":readiness.get("analysisBlockers",["no tracking frames"]),
             "trackingQuality":readiness.get("trackingQuality"),
             "stages": dict(res.stages), "seconds": round(res.seconds, 1),
@@ -904,6 +913,11 @@ def _public_play(name):
     out, report = _prepared(name)
     from gridiron_tracking.video_play import document
     doc = document(out,report)
+    readiness = _review_summary(name)
+    doc["analysisReady"] = readiness.get("analysisReady",False)
+    doc["analysisBlockers"] = readiness.get("analysisBlockers",[])
+    doc["analysisMode"] = readiness.get("analysisMode")
+    doc["analysisNote"] = readiness.get("analysisNote")
     mapping=_source_mapping(out,name)
     if mapping:doc["sourceVideo"]=mapping
     return doc
@@ -1011,12 +1025,28 @@ def example_what_if(name: str, req: WhatIfRequest):
 
 
 def _review_play(out, report):
-    if not report.reviewable:
-        raise HTTPException(422,{"analysisReady":False,"analysisBlockers":report.blockers})
     import sys
     path = str(REPO_ROOT / "packages" / "counterfactual")
     if path not in sys.path:
         sys.path.insert(0,path)
+    mode, reason = _review_mode(out, report)
+    if mode is None:
+        raise HTTPException(422,{"analysisReady":False,
+            "analysisBlockers":[*report.blockers,*([reason] if reason else [])]})
+    if mode == "spatial":
+        from gridiron_counterfactual.spatial_review import video_review
+        try:
+            forecast, recommendation = video_review(out, report)
+        except (ValueError, FileNotFoundError, OSError) as error:
+            raise HTTPException(422,{"analysisReady":False,"analysisBlockers":[str(error)]}) from error
+        flat = forecast.get("recommendation") or {}
+        recommendation = {**recommendation, **flat}
+        mapping = _source_mapping(out, out.meta.get("clip",{}).get("name"))
+        if mapping: forecast["sourceVideo"] = mapping
+        return {"recommendation":recommendation,"trackingQuality":out.meta.get("tracking_quality",{}),
+                "notes":forecast.get("dataNotes",[]),"reviewOnly":bool(forecast.get("reviewOnly")),
+                "forecast":forecast}
+
     from gridiron_counterfactual.review import review_play
     from gridiron_counterfactual.forecast import with_alternative_ball, ILLUSTRATIVE_BALL_NOTE
     from gridiron_tracking.hindsight import to_play_json
@@ -1059,6 +1089,32 @@ def _review_play(out, report):
     return {**result.to_json(),"trackingQuality":{**out.meta["tracking_quality"],
             "notes":[*out.meta["tracking_quality"].get("notes",[]),*([ILLUSTRATIVE_BALL_NOTE] if scenario.meta.get("alternative_ball") else [])]},
             "forecast":combined}
+
+
+def _review_mode(out, report):
+    """Prefer the pass-flight review, then fall back to the gated space review."""
+    import sys
+    counterfactual_path=str(REPO_ROOT/"packages"/"counterfactual")
+    if counterfactual_path not in sys.path:
+        sys.path.insert(0,counterfactual_path)
+    if report.reviewable:
+        try:
+            from gridiron_counterfactual.review import review_play
+            result = review_play(out)
+            if result.recommendation and result.recommendation.call.type != "punt":
+                return "pass", None
+        except (ValueError, FileNotFoundError, OSError) as error:
+            pass_reason = str(error)
+        else:
+            pass_reason = "The pass model did not return a supported recommendation."
+    else:
+        pass_reason = None
+    try:
+        from gridiron_counterfactual.spatial_review import video_review
+        video_review(out, report)
+        return "spatial", None
+    except (ValueError, FileNotFoundError, OSError, KeyError, TypeError) as error:
+        return None, str(error) if pass_reason is None else f"{pass_reason} {error}"
 
 
 def _tracking_rows(name):

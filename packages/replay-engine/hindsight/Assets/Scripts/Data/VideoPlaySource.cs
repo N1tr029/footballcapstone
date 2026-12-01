@@ -16,9 +16,10 @@ namespace Hindsight.Data
     ///                                                  suggested play
     /// Clips have no quarter, drive or down, so the index puts them all in quarter 0, drive 0,
     /// which the navigator shows as "Film". The play id is the clip name, or "example:{name}".
-    /// The review runs the model, so it takes a few seconds and only works on clips the API has
-    /// run, including saved examples, when automatic pass evidence is sufficient
-    /// (analysisReady); otherwise the API's blockers are shown.
+    /// The review runs the model. It uses pass-flight review when supported and a separately
+    /// validated short-movement spatial review when ball-flight evidence is missing. The API
+    /// still gates both on trustworthy field coordinates, team sides and a stable decision point.
+    /// A spatial review can be written-only; that never fabricates an alternate replay.
     /// </summary>
     public class VideoPlaySource : IPlaySource
     {
@@ -129,7 +130,8 @@ namespace Hindsight.Data
             if (play == null || play.frames == null || play.frames.Length == 0)
                 throw new Exception("the review came back without a forecast.");
 
-            play.suggested = true;
+            play.reviewOnly = review.reviewOnly;
+            play.suggested = !review.reviewOnly;
             play.trackingQuality = review.trackingQuality;
             play.reviewNotes = review.notes;
             play.recommendation = ToRecommendation(review.recommendation);
@@ -162,6 +164,16 @@ namespace Hindsight.Data
         {
             if (r == null || r.evidence == null) return null;
             Evidence e = r.evidence;
+            if (r.method == "short_motion_spatial_review")
+                return new Recommendation
+                {
+                    decision = r.decision,
+                    targetNflId = r.targetNflId,
+                    targetedNflId = r.targetedNflId,
+                    reason = r.reason,
+                    caveat = r.caveat,
+                    method = r.method
+                };
             bool alternative = r.call?.type == "pass" && e.best_alternative_receiver_id != 0 && e.best_alternative_receiver_id != e.targeted_receiver_id;
             string reason = alternative
                 ? $"Another receiver was predicted {e.best_alternative_predicted_separation_yards:0.0} yd from the nearest defender " +
@@ -178,6 +190,7 @@ namespace Hindsight.Data
                 separationAdvantageYards = alternative ? e.alternative_separation_advantage_yards : 0f,
                 reason = r.call?.type=="run"?"The model found no open receiver window and suggests considering a run.":reason,
                 caveat = string.IsNullOrEmpty(r.confidence) ? null : $"{r.confidence} confidence, estimated from video",
+                method = r.method,
             };
         }
 
@@ -240,6 +253,7 @@ namespace Hindsight.Data
             public string[] notes;
             public TrackingQuality trackingQuality;
             public PlayData forecast;
+            public bool reviewOnly;
         }
 
         [Serializable]
@@ -248,6 +262,8 @@ namespace Hindsight.Data
             public ReviewCall call;
             public string confidence;
             public Evidence evidence;
+            public string decision,reason,caveat,method;
+            public long targetNflId,targetedNflId;
         }
         [Serializable] class ReviewCall {public string type;}
 

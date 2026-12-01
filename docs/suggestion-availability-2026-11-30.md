@@ -62,3 +62,12 @@ on the failing Michigan/Oregon cohorts before enabling model review. Re-run the
 same readiness checks after recovery, and retain the actual blocker if evidence
 is still missing. The accepted SF–SEA result does not establish coverage for
 these other camera angles or uniforms.
+
+## Download
+
+The [Mac and Windows preview](https://github.com/N1tr029/footballcapstone/releases/tag/v0.2.0-preview.20261130.3) contains the tested fix. Player and both local services were built from
+`a7bd4d05fec879c7afe7920ed9171505c74ce229`. Hosted sizes and SHA-256 digests matched the local
+archives before publication; both public downloads returned HTTP 200.
+
+- Hindsight-Mac-AppleSilicon-preview.zip: `59548616532ab9ca8dcd58ef2522f28a36bb6bb0580736b50fa2a71bbf942382`
+- Hindsight-Windows-x64-preview.zip: `2ad8a14eb77fa99fbd205d7b36096b863ba454f685b9f419b396cf911abec922`

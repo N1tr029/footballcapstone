@@ -230,9 +230,11 @@ async function customWhatIf(kind){
   try{
     const result=await api(whatIfRoute(item),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,playerNflId:Number($("what-if-receiver").value)||0,direction:$("what-if-direction").value})});
     if(version!==state.request||comparison!==state.comparisonRequest)return;
-    displayComparison(result,result.scenario.title,"YOUR WHAT-IF · ILLUSTRATION");
+    displayComparison(result,"Your what-if","ILLUSTRATION");
+    $("what-if-status").textContent=result.scenario.title;
+    $("what-if-notes").hidden=false;$("what-if-notes-text").textContent=result.scenario.assumptions.join("\n\n");
     $("review").textContent=state.originalSupported?"Suggested play matches actual play":state.reviewable?"Show model suggestion":"Suggested play unavailable";
-    notice(result.scenario.assumptions.join(" "));
+    notice(result.scenario.title+" Illustration only; reactions and outcomes are not predicted.");
   }finally{if(version===state.request){$("what-if-pass").disabled=!state.scenarioOptions?.passAvailable;$("what-if-run").disabled=!state.scenarioOptions?.runAvailable;}}
 }
 function sample(play,time) {

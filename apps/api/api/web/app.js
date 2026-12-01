@@ -97,7 +97,7 @@ async function loadPlay() {
   const version = ++state.request;
   state.playing=false;state.play=null;state.alternative=null;state.review=null;state.reviewable=false;state.originalSupported=false;state.sourceStarting=false;
   setReviewNotes([]);
-  $("what-if-pass").disabled=true;$("what-if-run").disabled=true;$("what-if-close").hidden=true;$("what-if-status").textContent="Checking choices…";
+  $("what-if-pass").disabled=true;$("what-if-run").disabled=true;$("what-if-close").hidden=true;$("what-if-notes").hidden=true;$("what-if-notes-text").textContent="";$("what-if-status").textContent="Checking choices…";
   $("workspace").hidden=true;$("source").pause();$("source").removeAttribute("src");$("source").load();
   $("reanalyze").hidden=!item.clip||!item.blocked;
   document.body.classList.remove("compare"); $("review").disabled = true;
@@ -191,7 +191,7 @@ async function compare() {
 Suggested target: ${label(rec.targetNflId)}
 
 Player reactions are not modeled.`;
-      setReviewNotes([rec.reason,rec.caveat].filter(Boolean));
+      setReviewNotes([rec.reason,rec.caveat,...(result.scenario?.assumptions||[])].filter(Boolean));
     }
     displayComparison(result,"Suggested play","MODEL ESTIMATE");
     $("review").textContent="Hide suggested play";$("suggestion-status").textContent="Showing model estimate";
@@ -221,7 +221,7 @@ function closeWhatIf(){
   $("review").textContent=state.originalSupported?"Suggested play matches actual play":state.reviewable?"Show suggested play":"Suggested play unavailable";
   $("review").disabled=!state.reviewable;$("evidence").textContent=state.originalEvidence;setReviewNotes([]);
   $("suggestion-status").textContent=state.originalSupported?"Original target supported":state.reviewable?"Ready for this play":"Unavailable for this play";
-  $("what-if-close").hidden=true;if(state.play)$("seek").max=bounds(state.play).max;notice("");draw();
+  $("what-if-close").hidden=true;$("what-if-notes").hidden=true;if(state.play)$("seek").max=bounds(state.play).max;notice("");draw();
 }
 async function customWhatIf(kind){
   const item=state.items.find(p=>p.id===$("plays").value);if(!item||!state.play)return;

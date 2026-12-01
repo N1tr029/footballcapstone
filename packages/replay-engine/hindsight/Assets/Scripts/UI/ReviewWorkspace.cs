@@ -15,7 +15,7 @@ namespace Hindsight.UI
         public Transform AppBar {get;private set;}
         public Transform ContextBar {get;private set;}
         PlayLoader loader;PlaybackController playback;CameraRig cameras;DesktopRuntime runtime;VideoUploadPanel uploader;SourcePreview preview;
-        RectTransform home,settings,content,whatIfNotice;TextMeshProUGUI connection,setupText,teamText,countText,reviewText,errorText,cameraHint;
+        RectTransform home,settings,content,whatIfNotice;TextMeshProUGUI connection,setupText,teamText,countText,reviewText,reviewHeading,errorText,cameraHint;
         public bool IsWhatIfNoticeOpen => whatIfNotice != null && whatIfNotice.gameObject.activeSelf;
         TextMeshProUGUI libraryTitle,libraryIntro,libraryContext,libraryContextDetail;
         Button uploadsTab,dataTab,headerUploads,headerData,closeLibrary,allPlays,suggestedPlays,uploadAction;Button[] cameraButtons;
@@ -41,7 +41,7 @@ namespace Hindsight.UI
             contextBar.anchorMin=new Vector2(0,1);contextBar.anchorMax=Vector2.one;
             contextBar.sizeDelta=new Vector2(-406,104);ContextBar=contextBar;
 
-            var panel=ReviewUi.Panel(transform,"Replay tools",0,88,350,838);
+            var panel=ReviewUi.Panel(transform,"Replay tools",0,88,350,798);
             panel.anchorMin=panel.anchorMax=panel.pivot=Vector2.one;panel.anchoredPosition=new Vector2(-18,-88);
             ReviewUi.Text(panel,"CAMERA VIEW",22,20,305,28,16,ReviewUi.Mint);
             cameraButtons=new[]{
@@ -52,16 +52,16 @@ namespace Hindsight.UI
             var follow=ReviewUi.Rect(panel,"Choose player",22,170,306,38);
             follow.gameObject.AddComponent<FollowPicker>().Init(playback,cameras,22);
             cameraHint=ReviewUi.Text(panel,"",22,220,305,46,17,UiStyle.TextMuted);
-            ReviewUi.Text(panel,"SUGGESTED PLAY",22,290,305,28,16,ReviewUi.Mint);
+            reviewHeading=ReviewUi.Text(panel,"SUGGESTED PLAY",22,290,305,28,16,ReviewUi.Mint);
             reviewText=ReviewUi.Text(panel,"Choose a play to see its suggestion status.",22,330,305,112,19,UiStyle.TextMuted);
             review=ReviewUi.Button(panel,"Show suggested play",22,454,306,48,ShowCurrentWhatIf,true);
             ReviewUi.Button(panel,"Explore other what-ifs",22,514,306,44,OpenExplore);
             sourceButton=ReviewUi.Button(panel,"Watch original video",22,570,306,40,()=>preview.Toggle());
-            ReviewUi.Text(panel,"PLAYERS",22,632,305,28,16,ReviewUi.Mint);
-            teamText=ReviewUi.Text(panel,"Choose a play to see its teams.",22,668,305,58,20);
-            countText=ReviewUi.Text(panel,"—",22,738,305,32,24);
-            ReviewUi.Text(panel,"observed now / tracked in this clip",22,776,305,24,15,UiStyle.TextMuted);
-            errorText=ReviewUi.Text(panel,"",22,804,305,30,13,new Color(1,.6f,.5f));
+            ReviewUi.Text(panel,"PLAYERS",22,620,305,28,16,ReviewUi.Mint);
+            teamText=ReviewUi.Text(panel,"Choose a play to see its teams.",22,652,305,52,20);
+            countText=ReviewUi.Text(panel,"—",22,710,305,32,24);
+            ReviewUi.Text(panel,"observed now / tracked in this clip",22,746,305,24,15,UiStyle.TextMuted);
+            errorText=ReviewUi.Text(panel,"",22,774,305,22,13,new Color(1,.6f,.5f));
             BuildHome();BuildSettings();
             var previewRoot=new GameObject("Source preview",typeof(RectTransform));previewRoot.transform.SetParent(transform,false);
             var rect=(RectTransform)previewRoot.transform;rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.sizeDelta=Vector2.zero;
@@ -391,6 +391,7 @@ namespace Hindsight.UI
             {
                 countText.text=timeline.VisiblePlayers(playback.CurrentFrame)+" / "+timeline.Players.Length;
                 bool available=loader.HasSuggested(loader.CurrentRecordedId);
+                reviewHeading.text=timeline.Play.scenario?.author=="user"?"YOUR WHAT-IF":"SUGGESTED PLAY";
                 review.interactable=!loader.IsLoading&&(available||loader.CurrentSuggestedId!=null);
                 bool supported=loader.OriginalTargetSupported(loader.CurrentRecordedId);
                 review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Preparing suggested play…":loader.CurrentSuggestedId!=null?"Back to original play":available?"Show suggested play":supported?"Suggested play matches actual play":"Suggested play unavailable";

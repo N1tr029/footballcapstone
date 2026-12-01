@@ -1,0 +1,34 @@
+# Suggested play availability
+
+The priority is actual recommendation coverage in Data and Video uploads.
+Manual what-if illustrations do not fill gaps in model coverage.
+
+The audit of the bundled 115 Data plays found 48 without an animated suggestion:
+33 runs, six scrambles and nine sacks. Five of the runs already had real saved
+recommendations (`suggest_pass_next_time`) that the clients hid because no
+alternate tracking replay existed. The clients now expose these as **Read
+suggested play**, with the actual recommendation, evidence and caveat. The
+original remains selected; no alternative trajectory is fabricated.
+
+`GET /suggested` adds `reviewOnly` and `caveat`. `reviewOnly: true` means a written
+verdict is available through `/plays/{id}/recommendation` and has no animated
+`/suggested` replay. Clients must not equate absence of animation with absence of
+a recommendation. The five restored plays are 933, 1736, 2506, 2839 and 3362.
+
+Generating a missing animation also preserves an existing saved verdict. The
+runtime coordinate model may supply a continuation, but must not silently change
+the canonical recommendation already returned by `/recommendation`. Cache keys
+include that report. One malformed play or unavailable runtime dependency no
+longer hides other valid suggestions from the entire list.
+
+Current Data coverage is 72 recommendations: 67 with animated comparisons and
+five written recommendations. Decisions are 51 original-target-supported, 11
+different-receiver suggestions, five run considerations and five pass-next-time
+suggestions. These are retrospective heuristics; a failed run does not establish
+that a pass would have been better.
+
+The remaining **43 Data plays** (28 runs, six scrambles, nine sacks) have no model
+review. These need broader model support, not more buttons or invented matches.
+Michigan and Oregon clips also remain blocked where automatic ball/team/snap
+evidence is insufficient. The automatic SF–SEA example and accepted SF–SEA upload
+are reviewable. No tracking-quality threshold was relaxed to increase availability.

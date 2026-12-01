@@ -33,15 +33,20 @@ def flat_recommendation(rec):
             "evidence":evidence}
 
 
-def generate(doc):
+def generate(doc, saved_report=None):
     from gridiron_tracking.hindsight import read_play, to_play_json
     from gridiron_counterfactual.review import review_play
     from gridiron_counterfactual.forecast import with_alternative_ball
     track = read_play(copy.deepcopy(doc))
     result = review_play(track)
+    if saved_report:
+        from gridiron_counterfactual.recommendation import from_report
+        result.recommendation = from_report(saved_report)
     if result.recommendation is None:
         raise ValueError("No supported receiver decision was found for this play.")
     rec = flat_recommendation(result.recommendation)
+    if saved_report and saved_report.get("recommendation_reason"):
+        rec["reason"] = saved_report["recommendation_reason"]
     if rec["decision"] == "suggest_punt":
         raise ValueError("The model suggests a punt; punt trajectories are not supported.")
     if rec["decision"] == "suggest_run_play":
@@ -59,7 +64,8 @@ def generate(doc):
     for key in ("players", "possessionTeam", "defensiveTeam", "homeTeam", "visitorTeam", "quarter", "gameClock", "driveNumber", "down", "yardsToGo", "sourceVideo"):
         if key in doc:
             combined[key] = copy.deepcopy(doc[key])
-    combined.setdefault("provenance", {})["modelReview"] = {"method":"coordinate_model_runtime", "retrospective":True}
+    combined.setdefault("provenance", {})["modelReview"] = {"method":"coordinate_model_runtime", "retrospective":True,
+        "verdictSource":"saved_decision_report" if saved_report else "coordinate_model_runtime"}
     return combined, result.recommendation.to_json()
 
 
@@ -70,8 +76,10 @@ def dynamic_review(store, play_id):
         return None
     stamp = path.stat()
     model_stamp = DEFAULT_MODEL.stat() if DEFAULT_MODEL.is_file() else None
+    saved_report = store.report(play_id)
     key = (str(path.resolve()), stamp.st_mtime_ns, stamp.st_size,
-           str(DEFAULT_MODEL), model_stamp.st_mtime_ns if model_stamp else None)
+           str(DEFAULT_MODEL), model_stamp.st_mtime_ns if model_stamp else None,
+           json.dumps(saved_report, sort_keys=True))
     with _lock:
         if key in _cache:
             _cache.move_to_end(key)
@@ -81,7 +89,7 @@ def dynamic_review(store, play_id):
         result = None
         if not doc.get("simulated") and events & {"pass_forward", "pass_shovel"}:
             try:
-                result = generate(doc)
+                result = generate(doc, saved_report) if saved_report else generate(doc)
             except (ValueError, FileNotFoundError) as e:
                 log.info("Play %s cannot be reviewed: %s", play_id, e)
         _cache[key] = result
@@ -103,6 +111,28 @@ def entries(store):
     ids = set(store.suggested)
     ids.update(p.id for game in store.games.values() for p in game.plays)
     for pid in sorted(ids):
-        play = suggested(store, pid)
+        try:
+            play = suggested(store, pid)
+        except (OSError, ValueError, KeyError, TypeError, ImportError) as error:
+            log.warning("Skipping unavailable review for %s: %s", pid, error)
+            continue
         if play:
             yield pid, play
+
+
+def summaries(store):
+    """A model verdict remains available even when it has no animated version."""
+    result = {}
+    for pid, play in entries(store):
+        rec = play["recommendation"]
+        result[pid] = {"playId":pid, "decision":rec["decision"], "targetNflId":rec["targetNflId"],
+                       "reason":rec["reason"], "caveat":rec.get("caveat"), "reviewOnly":False}
+    for pid, report in store.reports.items():
+        if pid in result or store.play_path(pid) is None:
+            continue
+        from gridiron_counterfactual.recommendation import from_report
+        rec = flat_recommendation(from_report(report))
+        result[pid] = {"playId":pid, "decision":report["decision"], "targetNflId":rec["targetNflId"],
+                       "reason":report.get("recommendation_reason") or rec["reason"],
+                       "caveat":report.get("caveat") or rec["caveat"], "reviewOnly":True}
+    return [result[pid] for pid in sorted(result)]

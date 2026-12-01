@@ -170,7 +170,7 @@ namespace Hindsight.UI
                 int index=i;var entry=loader.Plays[i];string title=entry.description??entry.id;
                 string searchText=title+" "+entry.sourceName+" "+entry.clipLabel+" "+entry.playId+" "+loader.CurrentCollection;
                 if(!string.IsNullOrEmpty(filter)&&searchText.IndexOf(filter,StringComparison.OrdinalIgnoreCase)<0)continue;
-                if(data&&suggestedOnly&&!loader.HasSuggested(entry.id))continue;
+                if(data&&suggestedOnly&&!loader.HasSuggested(entry.id)&&loader.ReviewWithoutReplay(entry.id)==null)continue;
                 if(!data&&(entry.sourceId??entry.sourceName)!=lastSource)
                 {
                     lastSource=entry.sourceId??entry.sourceName;ReviewUi.Text(content,ReviewUi.Safe(entry.sourceName??"Video"),16,y+10,866,30,20,ReviewUi.Mint);y+=52;
@@ -181,7 +181,7 @@ namespace Hindsight.UI
                 string detail=data?title:example?"Example video · Reconstructed replay":"Uploaded video · Reconstructed replay";
                 ReviewUi.Text(button.transform,ReviewUi.Safe(heading),16,8,628,28,21);
                 ReviewUi.Text(button.transform,ReviewUi.Safe(detail),16,42,628,27,16,UiStyle.TextMuted);
-                ReviewUi.Text(button.transform,loader.HasSuggested(entry.id)?"Suggested ready":loader.OriginalTargetSupported(entry.id)?"Original supported":"Replay available",664,24,204,32,16,loader.HasSuggested(entry.id)?ReviewUi.Mint:UiStyle.TextMuted);
+                ReviewUi.Text(button.transform,loader.HasSuggested(entry.id)?"Suggested ready":loader.ReviewWithoutReplay(entry.id)!=null?"Suggestion ready":loader.OriginalTargetSupported(entry.id)?"Original supported":"Replay available",664,24,204,32,16,loader.HasSuggested(entry.id)||loader.ReviewWithoutReplay(entry.id)!=null?ReviewUi.Mint:UiStyle.TextMuted);
                 y+=90;shown++;
             }
             if(uploads)foreach(var clip in repairs)
@@ -259,6 +259,8 @@ namespace Hindsight.UI
         public void ShowCurrentWhatIf()
         {
             if(loader.IsLoading||loader.CurrentPlay==null)return;
+            var report=loader.CurrentSuggestedId==null?loader.ReviewWithoutReplay(loader.CurrentRecordedId):null;
+            if(report!=null){ShowWrittenSuggestion(report);return;}
             if(loader.TryToggleCurrentWhatIf())return;
             if(loader.OriginalTargetSupported(loader.CurrentRecordedId))return;
             if(whatIfNotice!=null)Destroy(whatIfNotice.gameObject);
@@ -277,6 +279,28 @@ namespace Hindsight.UI
             whatIfNotice.SetAsLastSibling();
         }
         void CloseWhatIfNotice(){if(whatIfNotice!=null)whatIfNotice.gameObject.SetActive(false);}
+        static string WrittenCall(SuggestedEntry report)=>report.decision switch {
+            "suggest_pass_next_time"=>"Consider a pass next time",
+            "suggest_run_play"=>"Consider a run",
+            "suggest_punt"=>"Consider a punt",
+            "consider_alternative"=>"Consider another receiver",
+            _=>"Model recommendation"};
+
+        void ShowWrittenSuggestion(SuggestedEntry report)
+        {
+            if(playback.Timeline!=null)playback.Scrub(playback.CurrentFrame);
+            if(whatIfNotice!=null)Destroy(whatIfNotice.gameObject);
+            whatIfNotice=ReviewUi.Panel(transform,"Suggested play",0,0,1920,1080,new Color(0,0,0,.78f));
+            whatIfNotice.anchorMin=Vector2.zero;whatIfNotice.anchorMax=Vector2.one;whatIfNotice.offsetMin=whatIfNotice.offsetMax=Vector2.zero;
+            var box=ReviewUi.Panel(whatIfNotice,"Recommendation without replay",0,0,800,570);
+            box.anchorMin=box.anchorMax=box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
+            ReviewUi.Text(box,"SUGGESTED PLAY",30,26,740,38,27,ReviewUi.Mint);
+            ReviewUi.Text(box,ReviewUi.Safe(loader.CurrentCollection+" · "+loader.CurrentSelection),30,82,740,46,23);
+            ReviewUi.Text(box,WrittenCall(report),30,144,740,40,26);
+            ReviewUi.Text(box,ReviewUi.Safe(report.reason),30,202,740,90,22);
+            ReviewUi.Text(box,"Recommendation available; no alternate replay was generated.\n\n"+ReviewUi.Safe(report.caveat),30,310,740,160,20,UiStyle.TextMuted);
+            ReviewUi.Button(box,"Back to this play",30,494,740,48,CloseWhatIfNotice,true);
+        }
 
         async void OpenExplore()
         {
@@ -394,12 +418,13 @@ namespace Hindsight.UI
                 bool illustrated=timeline.Play.simulated&&(timeline.Play.simulationStartFrameId<=0||timeline.Play.frames[at].frameId>=timeline.Play.simulationStartFrameId);
                 countHint.text=illustrated?"shown / roster · illustrated positions":"observed now / tracked in this clip";
                 if(illustrated){int shown=0;for(int p=0;p<timeline.Players.Length;p++)if(timeline.PlayerVisible(p,playback.CurrentFrame))shown++;countText.text=shown+" / "+timeline.Players.Length;}
-                bool available=loader.HasSuggested(loader.CurrentRecordedId);
+                var report=loader.CurrentSuggestedId==null?loader.ReviewWithoutReplay(loader.CurrentRecordedId):null;
+                bool available=loader.HasSuggested(loader.CurrentRecordedId)||report!=null;
                 reviewHeading.text=timeline.Play.scenario?.author=="user"?"YOUR WHAT-IF":"SUGGESTED PLAY";
                 review.interactable=!loader.IsLoading&&(available||loader.CurrentSuggestedId!=null);
                 bool supported=loader.OriginalTargetSupported(loader.CurrentRecordedId);
-                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Preparing suggested play…":loader.CurrentSuggestedId!=null?"Back to original play":available?"Show suggested play":supported?"Suggested play matches actual play":"Suggested play unavailable";
-                reviewText.text=loader.CurrentSuggestedId!=null?SuggestionSummary(timeline):supported?"Original target supported.\nThe model reviewed this pass and found no clear receiver improvement.":timeline.Play.IsFilm?Blocker(timeline.Play):available?"Compare a different receiver from the throw. Earlier frames are the original play.":"No supported pass comparison is available. This model reviews pass targets, not every play type.";
+                review.GetComponentInChildren<TextMeshProUGUI>().text=loader.IsLoading?"Preparing suggested play…":loader.CurrentSuggestedId!=null?"Back to original play":report!=null?"Read suggested play":available?"Show suggested play":supported?"Suggested play matches actual play":"Suggested play unavailable";
+                reviewText.text=loader.CurrentSuggestedId!=null?SuggestionSummary(timeline):report!=null?WrittenCall(report)+".\nRead its recommendation and evidence. No alternate replay was generated.":supported?"Original target supported.\nThe model reviewed this pass and found no clear receiver improvement.":timeline.Play.IsFilm?Blocker(timeline.Play):available?"Compare a different receiver from the throw. Earlier frames are the original play.":"No supported pass comparison is available. This model reviews pass targets, not every play type.";
                 var receiver=timeline.Play.receiverWhatIf;
                 if(loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf && receiver?.HasEstimate==true)
                     reviewText.text=$"MODEL ESTIMATE\n{ReviewUi.Safe(receiver.chosen.name)} → {ReviewUi.Safe(receiver.alternative.name)}\nCompletion {receiver.chosen.p_complete:P0} → {receiver.alternative.p_complete:P0}\nExpected points gain {receiver.epa_gap.expected:+0.00;-0.00;0.00}";

@@ -26,6 +26,8 @@ namespace Hindsight.EditorTools
                 Require(await loader.InitializeAsync(), "Initial source failed.");
                 Require(loader.OriginalTargetSupported("third") && !loader.HasSuggested("third") && loader.Suggested.Count == 2,
                     "An unchanged-target review was advertised as an alternative.");
+                Require(loader.ReviewWithoutReplay("written")?.reason=="backend"&&!loader.HasSuggested("written"),
+                    "A real model verdict without animation was hidden or advertised as an animated replay.");
 
                 backend.PendingPlays["second"] = new AwaitableCompletionSource<PlayData>();
                 backend.PendingPlays["third"] = new AwaitableCompletionSource<PlayData>();
@@ -45,6 +47,7 @@ namespace Hindsight.EditorTools
                 await oldSwitch;
                 Require(loader.Kind == PlayLoader.SourceKind.ReceiverWhatIf && loader.CurrentPlay.description == "receiver:same",
                     "An old source switch replaced the current source.");
+                Require(loader.ReviewWithoutReplay("written")?.reason=="receiver", "A written recommendation leaked across sources.");
                 Require(!loader.OriginalTargetSupported("third"), "An old source's supported-target status leaked into another library.");
                 video.PendingIndex = null;
 
@@ -149,6 +152,7 @@ namespace Hindsight.EditorTools
                 Require(cleared && loader.CurrentPlay == null && loader.CurrentIndex == -1 && loader.Plays.Count == 0 &&
                     loader.Suggested.Count == 0 && loader.CurrentSourceLabel == "Video uploads",
                     "Empty My videos retained a sample replay or fell back into demo data.");
+                Require(loader.ReviewWithoutReplay("written")==null,"Empty uploads retained an old written recommendation.");
                 Debug.Log("[Hindsight] Async loader verification passed: stale switches, initialization, cache, selection, retry and same-clip what-if.");
             }
             finally { UnityEngine.Object.DestroyImmediate(go); }

@@ -136,6 +136,8 @@ namespace Hindsight.Data
         public string decision;
         public long targetNflId;
         public string reason;
+        public string caveat;
+        public bool reviewOnly;
     }
 
     [Serializable]

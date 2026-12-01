@@ -70,6 +70,7 @@ namespace Hindsight.Data
         readonly Dictionary<string, PlayData> cache = new();
         readonly List<SuggestedEntry> suggested = new();
         readonly Dictionary<string, string> originalTargetReviews = new();
+        readonly Dictionary<string, SuggestedEntry> reviewOnly = new();
         int requestVersion;
         int sourceVersion;
         SourceKind? pendingSource;
@@ -154,12 +155,13 @@ namespace Hindsight.Data
                     throw new Exception($"Play {selectedId} has no compatible tracking frames.");
 
                 source = kind; playSource = candidate; index = loaded;
-                cache.Clear(); suggested.Clear(); originalTargetReviews.Clear();
+                cache.Clear(); suggested.Clear(); originalTargetReviews.Clear(); reviewOnly.Clear();
                 if (!emptyUploads) cache[selectedId] = initialPlay;
                 if (!emptyUploads && alternatives?.plays != null)
                     foreach (var entry in alternatives.plays)
                     {
                         if (entry.decision == "target_was_reasonable") originalTargetReviews[entry.playId] = entry.reason;
+                        else if(entry.reviewOnly)reviewOnly[entry.playId]=entry;
                         else suggested.Add(entry);
                     }
                 CurrentIndex = selected; CurrentSuggestedId = null; CurrentPlay = initialPlay;
@@ -196,6 +198,7 @@ namespace Hindsight.Data
 
         public bool HasSuggested(string playId) => suggested.Exists(s => s.playId == playId);
         public bool OriginalTargetSupported(string playId) => playId != null && originalTargetReviews.ContainsKey(playId);
+        public SuggestedEntry ReviewWithoutReplay(string playId) => playId!=null&&reviewOnly.TryGetValue(playId,out var review)?review:null;
 
         /// <summary>Compare only the selected recording. Unavailable reviews leave its
         /// source, index and identity untouched; example libraries require explicit navigation.</summary>

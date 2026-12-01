@@ -78,6 +78,10 @@ def main():
             dynamic=request('/plays/2022090800_1657/suggested')
             assert dynamic['suggested'] and dynamic['playId']==1657
             assert dynamic['provenance']['modelReview']['method']=='coordinate_model_runtime'
+            listed=request('/suggested')['plays']
+            run_review=next(p for p in listed if p['playId']=='2022090800_933')
+            assert run_review['reviewOnly'] and run_review['decision']=='suggest_pass_next_time'
+            assert request('/plays/2022090800_933/recommendation')['call']['type']=='pass'
             for prefix in ('/plays/2022090800_56','/video/examples/nfl_sf_sea_auto'):
                 choices=request(prefix+'/what-if/options')
                 assert choices['available'] and choices['passAvailable'] and choices['runAvailable']

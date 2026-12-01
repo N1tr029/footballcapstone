@@ -214,15 +214,7 @@ def get_suggested(play_id: str):
 
 @app.get("/suggested", summary="Plays that have a suggested play, with the model's reason")
 def list_suggested():
-    return {"plays": [
-        {
-            "playId": pid,
-            "decision": p["recommendation"]["decision"],
-            "targetNflId": p["recommendation"]["targetNflId"],
-            "reason": p["recommendation"]["reason"],
-        }
-        for pid, p in play_review.entries(store)
-    ]}
+    return {"plays": play_review.summaries(store)}
 
 
 @app.get("/plays/{play_id}/compare", summary="The real play and the model's versions, in one response")

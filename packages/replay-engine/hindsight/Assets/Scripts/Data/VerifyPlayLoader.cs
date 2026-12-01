@@ -28,7 +28,8 @@ namespace Hindsight.EditorTools
         public SuggestedList Suggestions => new() { plays = new[] {
             new SuggestedEntry { playId = ReviewableId, reason = Name },
             new SuggestedEntry { playId = "outside", reason = Name },
-            new SuggestedEntry { playId = IncludeSupportedReview ? "third" : "supported-outside", decision = "target_was_reasonable", reason = "No clear improvement" } } };
+            new SuggestedEntry { playId = IncludeSupportedReview ? "third" : "supported-outside", decision = "target_was_reasonable", reason = "No clear improvement" },
+            new SuggestedEntry { playId = "written", decision = "suggest_pass_next_time",reason = Name,reviewOnly=true } } };
         public PlayData Play(string id, bool alternative = false) => new() {
             schemaVersion = 1, homeTeam=alternative?null:"LA",visitorTeam=alternative?null:"BUF", description = Name + ":" + id + (alternative ? ":alternative" : ""),
             frameRate = 10, players = Array.Empty<PlayerInfo>(), frames = new[] { new FrameData { frameId = 1, players = Array.Empty<PlayerState>() } } };

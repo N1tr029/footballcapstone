@@ -269,6 +269,11 @@ namespace Hindsight.UI
             scrubber.wholeNumbers = false;
             scrubber.onValueChanged.AddListener(OnScrub);
 
+            // The whole height of the bar takes clicks, not just the 4 px track. Slider already jumps
+            // to a click away from the thumb (and keeps dragging from there); it just needs a hit area.
+            var hitArea = root.AddComponent<Image>();
+            hitArea.color = Color.clear;
+
             // A thin rounded track with a filled part and a small round handle.
             var background = (RectTransform)root.transform.Find("Background");
             StyleBar(background, UiStyle.Track);
@@ -281,14 +286,26 @@ namespace Hindsight.UI
             fill.GetComponent<Image>().type = Image.Type.Sliced;
             fill.GetComponent<Image>().color = UiStyle.TrackFill;
 
+            // Track, fill and thumb share the same inset, so the fill ends at the thumb's center and the
+            // thumb never pokes past the bar at either end.
+            const float inset = ThumbSize / 2f + 2f;
             var slideArea = (RectTransform)root.transform.Find("Handle Slide Area");
+            slideArea.offsetMin = new Vector2(inset, 0f);
+            slideArea.offsetMax = new Vector2(-inset, 0f);
+            fillArea.offsetMin = new Vector2(inset, fillArea.offsetMin.y);
+            fillArea.offsetMax = new Vector2(-inset, fillArea.offsetMax.y);
+            fill.sizeDelta = new Vector2(0f, fill.sizeDelta.y);
+
+            // Slider stretches its handle to the full height of the slide area (it rewrites the y
+            // anchors every update), which turned a round sprite into a blurry, clipped oval. So the
+            // handle is an invisible grab area, and the visible thumb is a fixed-size child circle.
             var handle = (RectTransform)slideArea.Find("Handle");
-            handle.anchorMin = new Vector2(0f, 0.5f);
-            handle.anchorMax = new Vector2(0f, 0.5f);
-            handle.sizeDelta = new Vector2(12f, 12f);
+            handle.sizeDelta = new Vector2(ThumbSize + 8f, 0f);
             var handleImage = handle.GetComponent<Image>();
-            handleImage.sprite = UiStyle.Rounded(6);
-            handleImage.color = Color.white;
+            handleImage.sprite = null;
+            handleImage.color = Color.clear;
+            AddThumbLayer(handle, "ThumbShadow", ThumbSize + 4f, new Color(0f, 0f, 0f, 0.35f));
+            AddThumbLayer(handle, "Thumb", ThumbSize, Color.white);
 
             // Shares the handle's slide area, so its x matches the handle's at the same frame.
             predictionMarker = new GameObject("PredictionStart", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -304,8 +321,22 @@ namespace Hindsight.UI
 
             var cell = root.AddComponent<NavCell>();
             cell.Hovered = on => hoverChanged?.Invoke(on
-                ? "Drag to scrub. On a suggested play, the gold tick is where the model's prediction starts."
+                ? "Click or drag to scrub. On a suggested play, the gold tick is where the model's prediction starts."
                 : null);
+        }
+
+        const float ThumbSize = 14f;
+
+        static void AddThumbLayer(RectTransform handle, string name, float size, Color color)
+        {
+            var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            rect.SetParent(handle, false);
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(size, size);
+            var image = rect.gameObject.AddComponent<Image>();
+            image.sprite = UiStyle.Circle();
+            image.color = color;
+            image.raycastTarget = false;
         }
 
         static void StyleBar(RectTransform rect, Color color)

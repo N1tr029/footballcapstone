@@ -28,7 +28,7 @@ namespace Hindsight.UI
         public void Init(PlayLoader l,PlaybackController p,CameraRig rig,VideoUploadPanel upload)
         {
             loader=l;playback=p;cameras=rig;uploader=upload;runtime=l.GetComponent<DesktopRuntime>()??l.gameObject.AddComponent<DesktopRuntime>();
-            foreach(var camera in new[]{cameras.TopDown,cameras.Broadcast,cameras.Follow})camera.rect=new Rect(0,.21f,.8f,.60f);
+            foreach(var camera in new[]{cameras.TopDown,cameras.Broadcast,cameras.Follow})camera.rect=new Rect(0,.21f,.8f,.60f); // height is refit to the UI by PlaybackHud.LateUpdate
             var bar=ReviewUi.Panel(transform,"Application navigation",0,0,1920,72,ReviewUi.Ink);
             AppBar=bar;bar.anchorMin=new Vector2(0,1);bar.anchorMax=Vector2.one;bar.sizeDelta=new Vector2(0,72);
             ReviewUi.Text(bar,"HINDSIGHT",26,19,190,36,25,ReviewUi.Mint);
@@ -37,9 +37,9 @@ namespace Hindsight.UI
             connection=ReviewUi.Text(bar,"Connecting…",600,25,280,28,15,UiStyle.TextMuted);
             uploadAction=ReviewUi.Button(bar,"Upload video",0,14,180,44,OpenUpload,true);Right(uploadAction,210);
             Right(ReviewUi.Button(bar,"Settings & help",0,14,170,44,OpenHelp),24);
-            var contextBar=ReviewUi.Panel(transform,"Current game and clip",18,86,1494,104);
+            var contextBar=ReviewUi.Panel(transform,"Current game and clip",18,86,1494,84);
             contextBar.anchorMin=new Vector2(0,1);contextBar.anchorMax=Vector2.one;
-            contextBar.sizeDelta=new Vector2(-406,104);ContextBar=contextBar;
+            contextBar.sizeDelta=new Vector2(-406,84);ContextBar=contextBar;
 
             var panel=ReviewUi.Panel(transform,"Replay tools",0,88,350,798);
             panel.anchorMin=panel.anchorMax=panel.pivot=Vector2.one;panel.anchoredPosition=new Vector2(-18,-88);

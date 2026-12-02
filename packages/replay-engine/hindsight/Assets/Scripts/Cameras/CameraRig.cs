@@ -89,6 +89,7 @@ namespace Hindsight.Cameras
             playback = playbackController;
             playback.PlayChanged += OnPlayChanged;
 
+            CreateBackdrop();
             TopDown = CreateCamera("TopDownCamera");
             TopDown.orthographic = true;
             TopDown.transform.SetPositionAndRotation(
@@ -291,6 +292,26 @@ namespace Hindsight.Cameras
         }
 
         float ClampX(float x) => Mathf.Clamp(x, minFollowX, maxFollowX);
+
+        /// <summary>
+        /// Clears the whole window to the background color before the view cameras draw.
+        /// The review workspace shrinks the view cameras to part of the screen (camera.rect),
+        /// and Unity only clears the area a camera covers, so without this the margins are never
+        /// wiped: HUD text drawn there (status, hover text) piles up frame after frame.
+        /// Renders nothing (empty culling mask), first (lowest depth), and isn't tagged
+        /// MainCamera so Camera.main stays the active view.
+        /// </summary>
+        void CreateBackdrop()
+        {
+            var go = new GameObject("BackdropCamera");
+            go.transform.SetParent(transform, false);
+            var cam = go.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = background;
+            cam.cullingMask = 0;
+            cam.depth = -100f;
+            cam.rect = new Rect(0f, 0f, 1f, 1f);
+        }
 
         Camera CreateCamera(string cameraName)
         {

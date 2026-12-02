@@ -47,6 +47,8 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
+import platform
 from dataclasses import dataclass, field as dc_field
 from typing import Any, Literal
 
@@ -55,7 +57,7 @@ import numpy as np
 from .. import field as fieldmod
 from .local import DEFAULT_MODEL
 
-MODEL = f"mlx:{DEFAULT_MODEL}"
+MODEL = f"mlx:{DEFAULT_MODEL}" if sys.platform == 'darwin' and platform.machine().lower() in ('arm64','aarch64') else "ollama:qwen3.5:9b"
 GEMINI_MODEL = "gemini-flash-latest"
 QWEN_MODEL = "qwen3-vl-plus"
 QWEN_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
@@ -118,7 +120,7 @@ endpoint at the same time and un-jittered backoff keeps them in lockstep."""
 # tuning a prompt is the model.
 def backend_for(model: str) -> str:
     m = (model or "").lower()
-    if m.startswith("mlx:"):
+    if m.startswith(("mlx:","ollama:")):
         return "mlx"
     if m.startswith(("gemini", "models/gemini")):
         return "gemini"

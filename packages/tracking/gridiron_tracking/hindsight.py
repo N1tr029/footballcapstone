@@ -36,6 +36,8 @@ and ``snapFrameId`` says which one is the snap, so contract time is
 from __future__ import annotations
 
 import json
+import math
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -291,7 +293,10 @@ def to_play_json(
             ],
         }
         if f.ball is not None:
-            frame["ball"] = {"x": round(f.ball.x, 2), "y": round(f.ball.y, 2), "s": 0.0}
+            frame["ball"] = {"x": round(f.ball.x, 2), "y": round(f.ball.y, 2)}
+            neighbour = track.frames[i+1] if i+1 < len(track.frames) else track.frames[i-1] if i else None
+            if neighbour is not None and neighbour.ball is not None and neighbour.t != f.t:
+                frame["ball"]["s"] = round(math.hypot(neighbour.ball.x-f.ball.x, neighbour.ball.y-f.ball.y) / abs(neighbour.t-f.t), 2)
             if f.ball.source is not None:
                 # Same reasoning as oSource above, and the same field the API uses
                 # for a ball it got from the play model, so a client has one place
@@ -363,13 +368,24 @@ def write_index(
     The client requires plays grouped contiguously by quarter and drive, which
     holds when they are sorted by ``playId``, so they are.
     """
+    out = Path(out_dir)
+    path = out / "index.json"
+    previous = {}
+    if path.is_file():
+        try:
+            previous = {p["id"]: p for p in json.loads(path.read_text()).get("plays", [])}
+        except json.JSONDecodeError:
+            # A damaged old index must not prevent regenerating it from tracks.
+            previous = {}
     rows = []
     for t in sorted(tracks, key=lambda t: _maybe_int(t.meta.get("play_id")) or 0):
         gid = _maybe_int(t.meta.get("game_id")) or 0
         pid = _maybe_int(t.meta.get("play_id")) or 0
-        row = {"id": f"{gid}_{pid}", "gameId": gid, "playId": pid}
+        row = dict(previous.get(f"{gid}_{pid}", {}))
+        row.update(id=f"{gid}_{pid}", gameId=gid, playId=pid)
         for key in ("quarter", "gameClock", "driveNumber", "possessionTeam",
-                    "down", "yardsToGo", "passResult", "description"):
+                    "down", "yardsToGo", "passResult", "description", "playType",
+                    "yardsGained", "touchdown"):
             if t.meta.get(key) is not None:
                 row[key] = t.meta[key]
         rows.append(row)
@@ -381,10 +397,15 @@ def write_index(
         "visitorTeam": visitor_team,
         "plays": rows,
     }
-    out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / "index.json"
-    path.write_text(json.dumps(doc))
+    with tempfile.NamedTemporaryFile(mode="w", dir=out, prefix=".index-", suffix=".tmp", delete=False) as stream:
+        pending = Path(stream.name)
+        try:
+            json.dump(doc, stream)
+            stream.close()
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
     return path
 
 

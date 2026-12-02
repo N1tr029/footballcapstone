@@ -25,6 +25,7 @@ pipeline that is meant to work on any upload ever gets there.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field as dc_field
@@ -41,7 +42,8 @@ from .clips import RUN_DIR, ClipSpec
 from .contract import Ball, PlayTrack
 from .detect import Detection
 from .pipeline import PipelineConfig, run as run_pipeline
-from .video import VideoSource
+from .video import VideoSource, VideoFrames
+from .storage import atomic_json
 
 TEAM_COLORS = {"teamA": (242, 169, 59), "teamB": (79, 208, 242), "other": (150, 150, 150)}
 
@@ -120,15 +122,18 @@ class RenderResult:
 # --------------------------------------------------------------------- stages
 
 
-def _decode(spec: ClipSpec, log) -> tuple[dict[int, np.ndarray], float, int]:
+def _decode(spec: ClipSpec, log) -> tuple[VideoFrames, float, int]:
+    budget = int(os.environ.get("FOOTBALL_FRAME_CACHE_MB", "256")) * 1024 * 1024
     src = VideoSource(spec.video)
-    fps = spec.fps or src.info.fps
-    start, stop = spec.window(src.info.n_frames)
-    frames: dict[int, np.ndarray] = {}
-    for i, img in src.frames(start, stop, spec.step):
-        frames[i] = img
-    src.close()
-    log(f"    decoded {len(frames)} frames [{start}:{stop}:{spec.step}] at {fps:.2f} fps")
+    try:
+        fps = spec.fps or src.info.fps
+        start, stop = spec.window(src.info.n_frames)
+        frames = VideoFrames(src, start, stop, spec.step, max_bytes=budget)
+        frames.discover_available()
+    except BaseException:
+        src.close()
+        raise
+    log(f"    reading {len(frames)} frames [{start}:{stop}:{spec.step}] at {fps:.2f} fps with a bounded decoded-frame cache")
     return frames, fps, src.info.n_frames
 
 
@@ -155,17 +160,17 @@ def _detect(spec: ClipSpec, frames: dict[int, np.ndarray], out_dir: Path, force:
     )
     boxes: dict[int, list[Detection]] = {}
     t0 = time.time()
-    for n, (i, img) in enumerate(sorted(frames.items())):
-        boxes[i] = det.detect(i, img)
+    for n, i in enumerate(sorted(frames)):
+        boxes[i] = det.detect(i, frames[i])
         if n and n % 25 == 0:
             log(f"      {n}/{len(frames)} frames, {sum(len(v) for v in boxes.values())} boxes, "
                 f"{(time.time() - t0) / n:.2f}s/frame")
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({
+    atomic_json(cache,{
         str(k): [{"x1": d.x1, "y1": d.y1, "x2": d.x2, "y2": d.y2, "score": d.score, "kind": d.kind}
                  for d in v]
         for k, v in boxes.items()
-    }))
+    })
     log(f"    detections: {sum(len(v) for v in boxes.values())} boxes in {time.time() - t0:.0f}s")
     return boxes, "computed"
 
@@ -208,9 +213,11 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
         horizon_frac=spec.register.horizon_frac,
         mask_boxes=mask,
     )
+    log("    camera motion: following field geometry across the clip")
     rep = prop.build(_FrameBag(frames), ordered[0], ordered[-1] + 1, spec.step)
     log(f"    propagation: {rep.summary()}")
     if spec.register.resnap:
+        log("    field marks: rechecking geometry against visible yard markings")
         prop.resnap(frames, field_spec, log=log)
     if rep.coverage < 0.9:
         problems.append(f"camera motion only solved on {rep.coverage * 100:.0f}% of frames")
@@ -311,12 +318,12 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log,b
     score, auto, fi = best
     spec.register.frame=fi
     cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps({
+    atomic_json(cache,{
         "H": auto.homography.H.tolist(), "level": auto.reading.level,
         "frame": fi, "paint": score, "problems": auto.problems,
         "correspondences": len(auto.correspondences),
         "automaticEvidence":getattr(auto,"evidence",None),
-    }))
+    })
     log(f"    anchor: fitted on frame {fi} — {auto.summary()}")
     return auto.homography, auto.spec, "computed", list(auto.problems)
 
@@ -643,6 +650,7 @@ def _merge_ball(track: PlayTrack, ball, log) -> None:
     written = 0
     for f in track.frames:
         s = ball.at(f.t)
+        f.ball = None
         if s is None or s.source == "none":
             continue
         f.ball = Ball(x=float(s.x), y=float(s.y), source=s.source)
@@ -670,6 +678,7 @@ def _merge_ball(track: PlayTrack, ball, log) -> None:
         "measured_fraction": round(measured / total, 3),
         "travelled_yards": round(span, 2),
         "method": ball.method or "learned detector and/or carrier attribution",
+        "consistency": ball.consistency,
         "image_observations": {str(k): v for k, v in ball.image_observations.items()},
         "visible_source_frames": len(ball.image_observations),
         "flight_projection": "ground-plane projection of image sightings; altitude is not recovered",
@@ -731,7 +740,8 @@ def _ball(spec: ClipSpec, track: PlayTrack, frames, reg, fps, offset: int, log,
     if spec.track.ball_motion:
         from .ball_motion import detect
 
-        flights = detect(frames, rects or {}, reg, fps)
+        motion_audit = {}
+        flights = detect(frames, rects or {}, reg, fps, audit=motion_audit)
         observations = {p.frame: p.to_json() for flight in flights for p in flight}
         log(f"    motion ball: {len(flights)} flights, {len(observations)} visible source frames")
         # A confirmed flight's own pixels take precedence over an unvalidated
@@ -750,14 +760,20 @@ def _ball(spec: ClipSpec, track: PlayTrack, frames, reg, fps, offset: int, log,
                     bt.samples.append(ballmod.BallSample(f.t,x,y,"carrier"))
                 else:
                     bt.samples.append(ballmod.BallSample(f.t, float("nan"), float("nan"), "none"))
-            log(f"    {bt.summary()}")
-            return bt
+            checked = ballmod.reconcile([f.t for f in track.frames], bt.samples, max_speed=40.)
+            checked.image_observations = observations
+            checked.method = bt.method
+            checked.consistency["imageMotion"] = motion_audit
+            log(f"    ball consistency: {len(checked.consistency['rejectedObservations'])} grid guesses rejected; {checked.consistency['interpolatedFrames']} gaps revised")
+            log(f"    {checked.summary()}")
+            return checked
 
     if not cand and not carrier_xy:
         return None
 
     bt = ballmod.track_ball([round(f.t, 3) for f in track.frames], cand,
                             players_by_t=players, carrier_by_t=carrier_xy)
+    log(f"    ball consistency: {len(bt.consistency['rejectedObservations'])} guesses rejected; {bt.consistency['interpolatedFrames']} gaps revised")
     log(f"    {bt.summary()}")
     return bt
 
@@ -883,6 +899,14 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
         return res
 
     frames, fps, n_src = _decode(spec, log)
+    try:
+        return _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log)
+    finally:
+        if hasattr(frames, "close"):
+            frames.close()
+
+
+def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
     res.n_frames = len(frames)
     if not frames:
         res.problems.append("no frames decoded — check the window")
@@ -936,6 +960,7 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
     res.n_boxes = sum(len(v) for v in boxes.values())
 
     if spec.track.pre_teams:
+        log("    uniforms: separating team colors")
         _label_kits(spec, frames, boxes, log)
 
     automatic_identity = spec.track.identity_mode == "sam2" and spec.track.full_roster_frame is None
@@ -1123,7 +1148,7 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
     if paint_audit:
         out.track.meta["registration"]["paint_alignment_samples"] = paint_audit
     out.track.meta["verification"] = {"agreement": res.report.agreement} if hasattr(res.report, "agreement") else {}
-    (out_dir / "track.json").write_text(json.dumps(out.track.to_json()))
+    atomic_json(out_dir / "track.json",out.track.to_json())
     from . import bdb
     bdb.write_play(out_dir, out.track)
     report_txt = res.report.table()
@@ -1134,7 +1159,7 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
     if out.track.meta.get("automatic_pass"):
         report_txt += "\n\nAutomatic ball ground path (not detections): " + str(out.track.meta["ball"]["by_source"])
     (out_dir / "report.txt").write_text(report_txt + "\n")
-    (out_dir / "spec.json").write_text(json.dumps(spec.to_json(), indent=2) + "\n")
+    atomic_json(out_dir / "spec.json",spec.to_json(),indent=2)
     res.seconds = time.time() - t0
     return res
 

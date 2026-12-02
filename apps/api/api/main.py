@@ -9,17 +9,22 @@ Run from apps/api:   uvicorn api.main:app --reload
 Interactive docs:    http://localhost:8000/docs
 """
 import json
+from contextlib import asynccontextmanager
 import sys
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 
 from .schema import SCHEMA_VERSION, GameList, GameSummary, PlayDetail, PlayIndex
 from .store import REPO_ROOT, PlayStore
-from .video import router as video_router
+from .video import router as video_router, video_jobs
+from .demo import router as demo_router
+from .desktop import router as desktop_router
+from .desktop_guard import DesktopGuard
 
 # The repo's packages aren't installed during development (see pytest.ini), so make
 # the play model importable from a bare checkout. recommendation.py is pure Python.
@@ -29,15 +34,65 @@ except ImportError:
     sys.path.insert(0, str(REPO_ROOT / "packages" / "counterfactual"))
     from gridiron_counterfactual.recommendation import from_report
 
-app = FastAPI(title="Football Capstone API", version="0.1.0")
+sys.path.insert(0, str(REPO_ROOT / "packages" / "tracking"))
+from gridiron_counterfactual.receiver.api import router as receiver_router
+
+@asynccontextmanager
+async def lifespan(app):
+    video_jobs(create=False)
+    try:
+        yield
+    finally:
+        queue = video_jobs(create=False)
+        if queue is not None:
+            queue.close()
+
+
+app = FastAPI(title="Football Capstone API", version="0.1.0", lifespan=lifespan)
 # WebGL builds run in a browser on another origin, so they need CORS.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
                    allow_headers=["*"], expose_headers=["X-Frame", "X-Width", "X-Height"])
 # Play files are large and repetitive; gzip shrinks them several-fold.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.add_middleware(DesktopGuard)
+
 app.include_router(video_router)
+app.include_router(receiver_router)
+app.include_router(demo_router)
+app.include_router(desktop_router)
 
 store = PlayStore()
+
+from . import play_review, scenarios
+
+
+class ScenarioRequest(BaseModel):
+    kind: str
+    playerNflId: int = Field(default=0, ge=0)
+    direction: str = "middle"
+
+
+def scenario_response(doc, req):
+    try:
+        return scenarios.create(doc, req.kind, req.playerNflId, req.direction)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@app.get("/plays/{play_id}/what-if/options", summary="Available choices for this original play")
+def scenario_options(play_id: str):
+    path = store.play_path(_strip_json(play_id))
+    if path is None:
+        raise HTTPException(404, "Play not found")
+    return scenarios.options(_read(path))
+
+
+@app.post("/plays/{play_id}/what-if", summary="Illustrate your chosen pass or carrier run")
+def create_scenario(play_id: str, req: ScenarioRequest):
+    path = store.play_path(_strip_json(play_id))
+    if path is None:
+        raise HTTPException(404, "Play not found")
+    return scenario_response(_read(path), req)
 
 
 def _index(game_id: Optional[int]) -> PlayIndex:
@@ -87,15 +142,20 @@ def get_recommendation(play_id: str):
     """The decision_engine report for this play, in the roles.md Recommendation
     shape (via gridiron_counterfactual.recommendation.from_report). Unset fields
     are explained in `assumptions`."""
+    play_id = _strip_json(play_id)
     report = store.report(play_id)
     if report is None:
+        result = play_review.dynamic_review(store, _strip_json(play_id))
+        if result:
+            return result[1]
         raise HTTPException(404, f"No model review for play '{play_id}'. Reviewed plays: GET /recommendations")
     return from_report(report).to_json()
 
 
 @app.get("/recommendations", summary="Plays the model has reviewed")
 def list_recommendations():
-    return {"plays": sorted(store.reports)}
+    return {"plays": sorted(set(store.reports) | {pid for pid in store.play_files
+        if pid not in store.reports and play_review.dynamic_review(store, pid) is not None})}
 
 
 def _strip_json(play_id: str) -> str:
@@ -142,7 +202,7 @@ def get_suggested(play_id: str):
 
     Fields beyond schemaVersion 1 are ignored by Unity until PlayData declares them."""
     play_id = _strip_json(play_id)
-    play = store.suggested.get(play_id)
+    play = play_review.suggested(store, play_id)
     if play is None:
         raise HTTPException(
             404,
@@ -154,15 +214,7 @@ def get_suggested(play_id: str):
 
 @app.get("/suggested", summary="Plays that have a suggested play, with the model's reason")
 def list_suggested():
-    return {"plays": [
-        {
-            "playId": pid,
-            "decision": p["recommendation"]["decision"],
-            "targetNflId": p["recommendation"]["targetNflId"],
-            "reason": p["recommendation"]["reason"],
-        }
-        for pid, p in sorted(store.suggested.items())
-    ]}
+    return {"plays": play_review.summaries(store)}
 
 
 @app.get("/plays/{play_id}/compare", summary="The real play and the model's versions, in one response")
@@ -179,7 +231,7 @@ def compare(play_id: str):
     play_id = _strip_json(play_id)
     current = store.play_path(play_id)
     optimal = store.optimal_path(play_id)
-    suggested = store.suggested.get(play_id)
+    suggested = play_review.suggested(store, play_id)
     report = store.report(play_id)
     if current is None and suggested is None:
         raise HTTPException(404, f"Play '{play_id}' not found")
@@ -191,7 +243,8 @@ def compare(play_id: str):
         "current": _read(current) if current else None,
         "suggested": suggested,
         "optimal": _read(optimal) if optimal else None,
-        "recommendation": from_report(report).to_json() if report else None,
+        "recommendation": from_report(report).to_json() if report else
+            (play_review.dynamic_review(store, play_id) or (None, None))[1],
     }
 
 

@@ -37,7 +37,8 @@ def test_sparse_video_is_replayable_but_not_model_ready():
     doc = play_json(video_track())
     assert doc["schemaVersion"] == 1 and "roster" not in doc
     assert not doc["analysisReady"] and doc["analysisBlockers"]
-    assert sum("ball" in f for f in doc["frames"]) == 1
+    assert sum("ball" in f for f in doc["frames"]) == 0
+    assert doc["provenance"]["ball"]["consistency"]["rejectedObservations"][0]["t"] == .7
     assert not any("pass_forward" in f["events"] for f in doc["frames"])
     assert {p["side"] for p in doc["players"]} == {"offense","defense"}
     assert {p["club"] for p in doc["players"]} == {"SF","SEA"}

@@ -6,6 +6,7 @@ A single confident digit from a folded jersey is not an identity observation.
 from __future__ import annotations
 
 from collections import defaultdict
+import os
 import csv
 import io
 import shutil
@@ -36,6 +37,8 @@ def consensus(readings, minimum_frames=3):
 
 
 def native_binary(cache_dir):
+    bundled=os.environ.get("HINDSIGHT_JERSEY_OCR")
+    if bundled and Path(bundled).is_file():return Path(bundled)
     if sys.platform!="darwin" or not shutil.which("swiftc"):
         return None
     source=Path(__file__).with_name("ocr")/"JerseyOCR.swift"

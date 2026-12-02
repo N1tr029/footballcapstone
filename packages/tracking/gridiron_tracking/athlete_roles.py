@@ -4,14 +4,17 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
+from .storage import atomic_json
 
 
 def classify(image,detections,*,cache_dir,model=None):
     import cv2
     import numpy as np
     from .registration.local import DEFAULT_MODEL,generate_json
-    model=(model or DEFAULT_MODEL).removeprefix("mlx:")
+    from .registration.vision import MODEL
+    model=(model or os.environ.get("FOOTBALL_VISION_MODEL") or MODEL).removeprefix("mlx:")
     boxes=[[d.x1,d.y1,d.x2,d.y2] for d in detections]
     key=hashlib.sha256(json.dumps({"version":1,"boxes":boxes,"model":model}).encode()+cv2.resize(image,(160,90)).tobytes()).hexdigest()[:16]
     cache=Path(cache_dir);cache.mkdir(parents=True,exist_ok=True);target=cache/f"roles-{key}.json"
@@ -37,7 +40,7 @@ def classify(image,detections,*,cache_dir,model=None):
     answer=json.loads(text);roles={int(r['id']):r['role'] for r in answer['roles']}
     if set(roles)!=set(range(len(boxes))):raise ValueError("formation role reader omitted or duplicated a crop")
     result={"roles":[roles[i] for i in range(len(boxes))],"model":model,"source":"local uniform-role check"}
-    target.write_text(json.dumps(result));return result
+    atomic_json(target,result);return result
 
 
 def refine(image,detections,registration,frame,*,cache_dir,detector_spec=None,model=None,capacity=11,field_cuts=None,log=lambda *a:None):

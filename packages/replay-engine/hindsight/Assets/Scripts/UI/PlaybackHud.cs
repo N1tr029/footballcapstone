@@ -1,3 +1,4 @@
+using Hindsight.Cameras;
 using Hindsight.Data;
 using Hindsight.Playback;
 using TMPro;
@@ -10,27 +11,41 @@ namespace Hindsight.UI
 {
     /// <summary>
     /// Minimal screen overlay built in code: play context at the top, the play navigator bar
-    /// at the bottom, and playback state just above it.
+    /// at the bottom, the control bar above it, and playback state above that.
     /// </summary>
     public class PlaybackHud : MonoBehaviour
     {
         [SerializeField] float fontSize = 22f;
         [SerializeField] float navigatorHeight = 116f;
+        [SerializeField] float followPickerWidth = 360f;
+        [SerializeField] float controlBarHeight = 52f;
 
         const float Margin = 16f;
 
         PlaybackController playback;
         PlayLoader loader;
+        CameraRig cameras;
         TextMeshProUGUI header;
         TextMeshProUGUI status;
+        Canvas hudCanvas;
+        RectTransform controlBarRect;
+        Vector2Int fittedScreen;
+        /// <summary>The status block in the context bar: the time/ball line plus the hover line under it.</summary>
+        const float StatusWidth = 560f, StatusHeight = 70f; // in an 84-tall bar: status line + two hint lines
+        /// <summary>Space between the field and the UI above and below it, in canvas units.</summary>
+        const float FieldGap = 6f;
         TextMeshProUGUI simulatedBadge;
+        ShortcutsModal shortcuts;
+        VideoUploadPanel uploader;
+        ReviewWorkspace workspace;
         string loadError;
         string hoverText;
 
-        public void Init(PlaybackController playbackController, PlayLoader playLoader)
+        public void Init(PlaybackController playbackController, PlayLoader playLoader, CameraRig cameraRig)
         {
             playback = playbackController;
             loader = playLoader;
+            cameras = cameraRig;
             BuildCanvas();
             playback.PlayChanged += OnPlayChanged;
             loader.LoadFailed += message => loadError = message;
@@ -43,44 +58,51 @@ namespace Hindsight.UI
 
         void OnPlayChanged(PlayTimeline timeline)
         {
-            loadError = null;
-            PlayData p = timeline.Play;
-            string matchup = p.possessionTeam == p.homeTeam
-                ? $"{p.visitorTeam} @ <b>{p.homeTeam}</b>"
-                : $"<b>{p.visitorTeam}</b> @ {p.homeTeam}";
-            header.text =
-                $"{matchup}   Q{p.quarter} {p.gameClock}   {Ordinal(p.down)} & {p.yardsToGo}   " +
-                $"<size=80%>drive {p.driveNumber}, play {loader.CurrentIndex + 1}/{loader.Plays.Count}</size>\n" +
-                $"<size=80%>{p.description}</size>";
-
-            // A simulated play must never draw like a measured one. The description
-            // says so too, but a description is read once and a badge is on every
-            // frame — which is the standard docs/roles.md sets: "The simulation is
-            // never presented as fact. Every simulated frame is labelled."
-            ShowSimulated(p.simulated || AnyOrientationInferred(p));
-        }
-
-        static bool AnyOrientationInferred(PlayData play)
-        {
-            // Not only fully simulated plays: a track from video has every body angle
-            // inferred from its own velocity, and a viewer reading a player's facing
-            // off the screen deserves to know that nothing measured it.
-            if (play.frames == null) return false;
-            foreach (var frame in play.frames)
-            {
-                if (frame.players == null) continue;
-                foreach (var p in frame.players)
-                {
-                    if (!p.OrientationMeasured) return true;
-                }
-            }
-            return false;
+            loadError=null;
+            if(timeline==null){header.text="<b>Video uploads</b>\n<size=70%>Choose a video and a clip to begin.</size>";ShowSimulated(false);return;}
+            var p=timeline.Play;ShowSimulated(true);
+            bool suggested=p.simulated||p.suggested;
+            simulatedBadge.text=p.scenario?.author=="user"?"YOUR WHAT-IF\n<size=70%>ILLUSTRATION</size>":suggested?"SUGGESTED PLAY\n<size=70%>MODEL ESTIMATE</size>":"ORIGINAL PLAY";
+            simulatedBadge.color=suggested?new Color32(255,205,106,255):ReviewUi.Mint;
+            var original=loader.CurrentOriginalPlay??p;
+            float duration=Mathf.Max(0,(original.frames?.Length??1)-1)/(float)Mathf.Max(1,original.frameRate);
+            string detail=p.IsFilm?$"{loader.CurrentSelection} · {duration:0.0}s · Reconstructed from video":$"{loader.CurrentSelection} · Q{original.quarter} {original.gameClock} · {Ordinal(original.down)} & {original.yardsToGo}";
+            header.text=$"<size=60%><color=#A9BBC3>{ReviewUi.Safe(loader.CurrentSourceLabel.ToUpperInvariant())} / {ReviewUi.Safe(detail)}</color></size>\n<b>{ReviewUi.Safe(loader.CurrentCollection)}</b>";
         }
 
         void ShowSimulated(bool on)
         {
             if (simulatedBadge == null) return;
-            simulatedBadge.gameObject.SetActive(on);
+            simulatedBadge.transform.parent.gameObject.SetActive(on);
+        }
+
+        /// <summary>
+        /// Fit the field cameras between the context bar and the control bar. The review workspace
+        /// gives them a fixed share of the screen (camera.rect), but the UI is sized in canvas units
+        /// that scale differently, so at some window shapes the text ended up over the field. Their
+        /// left edge and width stay as the workspace set them. Only redone when the window resizes.
+        /// </summary>
+        void LateUpdate()
+        {
+            if (workspace == null || cameras == null || controlBarRect == null || hudCanvas == null) return;
+            var size = new Vector2Int(Screen.width, Screen.height);
+            if (size == fittedScreen || size.y <= 0) return;
+            fittedScreen = size;
+
+            var corners = new Vector3[4]; // screen pixels for a Screen Space Overlay canvas
+            float gap = FieldGap * hudCanvas.scaleFactor;
+            ((RectTransform)workspace.ContextBar).GetWorldCorners(corners);
+            float top = corners[0].y - gap;
+            controlBarRect.GetWorldCorners(corners);
+            float bottom = corners[1].y + gap;
+            if (top - bottom < 20f) return; // window too small to fit anything sensibly
+
+            foreach (Camera cam in new[] { cameras.TopDown, cameras.Broadcast, cameras.Follow })
+            {
+                if (cam == null) continue;
+                Rect r = cam.rect;
+                cam.rect = new Rect(r.x, bottom / size.y, r.width, (top - bottom) / size.y);
+            }
         }
 
         void Update()
@@ -88,23 +110,25 @@ namespace Hindsight.UI
             if (status == null) return;
             if (loadError != null)
             {
-                status.text = $"<color=#FF6B6B>{loadError}</color>";
+                status.text = "<color=#FF6B6B>Could not open this replay. Choose it again from Data or Video uploads.</color>";
                 return;
             }
             PlayTimeline t = playback.Timeline;
             if (t == null)
             {
-                status.text = "Loading...";
+                status.text = loader.IsLoading?"Opening replay…":"Choose a video to begin.";
                 return;
             }
+            // Play state, speed and camera are on the control bar, so this line is only what it can't show.
             float frame = playback.CurrentFrame;
-            string state = playback.IsPlaying ? "PLAYING" : "PAUSED";
-            string evt = t.EventAt(frame) ?? "-";
-            status.text =
-                $"{state}  {playback.Speed:0.##}x   frame {t.FrameIdAt(frame)}/{t.Play.frames[t.FrameCount - 1].frameId}" +
-                $"   {(frame - t.SnapIndex) / t.FrameRate:+0.0;-0.0}s from snap   {evt}" +
-                (loader.IsLoading ? "   loading..." : "") +
-                $"\n<size=75%><color=#AAB4C0>{hoverText ?? PlaybackInput.Help}</color></size>";
+            string evt = t.EventAt(frame);
+            int at=Mathf.Clamp(Mathf.RoundToInt(frame),0,t.FrameCount-1);
+            string origin=t.Play.frames[at].ball?.dataOrigin;
+            bool illustrated=t.Play.simulated&&(t.Play.simulationStartFrameId<=0||t.Play.frames[at].frameId>=t.Play.simulationStartFrameId);
+            string ball=!t.BallVisible(frame)?"Ball not located":illustrated?"Illustrated ball path":origin=="detected"?"Ball seen in video":t.Play.IsFilm?"Ball position estimated":"Ball from sample data";
+            status.text=$"{frame/t.FrameRate:0.0}s / {t.Duration:0.0}s   ·   {ball}"+
+                (loader.IsLoading?"   ·   Opening replay…":"")+
+                (hoverText!=null?$"\n<size=75%>{hoverText}</size>":"");
         }
 
         static string Ordinal(int n) => n switch { 1 => "1st", 2 => "2nd", 3 => "3rd", _ => $"{n}th" };
@@ -114,6 +138,7 @@ namespace Hindsight.UI
             var canvasGo = new GameObject("HUD", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.GetComponent<Canvas>();
+            hudCanvas = canvas;
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -121,8 +146,21 @@ namespace Hindsight.UI
             scaler.matchWidthOrHeight = 0.5f;
 
             header = CreateText(canvas.transform, "Header", top: true);
+            var controlsRect = new GameObject("ControlBar", typeof(RectTransform)).GetComponent<RectTransform>();
+            controlBarRect = controlsRect;
+            controlsRect.SetParent(canvas.transform, false);
+            controlsRect.anchorMin = Vector2.zero;
+            controlsRect.anchorMax = new Vector2(1f, 0f);
+            controlsRect.pivot = new Vector2(0.5f, 0f);
+            controlsRect.anchoredPosition = new Vector2(0f, Margin + navigatorHeight + 6f);
+            controlsRect.sizeDelta = new Vector2(-2f * Margin, controlBarHeight);
+            controlsRect.gameObject.AddComponent<ControlBar>()
+                .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), fontSize);
+
             status = CreateText(canvas.transform, "Status", top: false);
-            ((RectTransform)status.transform).anchoredPosition = new Vector2(0f, Margin + navigatorHeight + 6f);
+            ((RectTransform)status.transform).anchoredPosition =
+                new Vector2(0f, Margin + navigatorHeight + 6f + controlBarHeight + 6f);
+            // (Moved into the context bar below, once the workspace exists.)
 
             var navRect = new GameObject("PlayNavigator", typeof(RectTransform)).GetComponent<RectTransform>();
             navRect.SetParent(canvas.transform, false);
@@ -134,7 +172,41 @@ namespace Hindsight.UI
             navRect.gameObject.AddComponent<PlayNavigator>().Init(loader, text => hoverText = text);
 
             simulatedBadge = BuildSimulatedBadge(canvas.transform);
-            simulatedBadge.gameObject.SetActive(false);
+            ShowSimulated(false);
+            // Last, so it draws over everything else.
+            var shortcutsRect = new GameObject("ShortcutsModal", typeof(RectTransform)).GetComponent<RectTransform>();
+            shortcutsRect.SetParent(canvas.transform, false);
+            shortcutsRect.anchorMin = Vector2.zero;
+            shortcutsRect.anchorMax = Vector2.one;
+            shortcutsRect.offsetMin = shortcutsRect.offsetMax = Vector2.zero;
+            shortcuts = shortcutsRect.gameObject.AddComponent<ShortcutsModal>();
+            shortcuts.Init(fontSize);
+
+            var uploadRect = new GameObject("VideoUpload", typeof(RectTransform)).GetComponent<RectTransform>();
+            uploadRect.SetParent(canvas.transform, false);
+            uploadRect.anchorMin = Vector2.zero; uploadRect.anchorMax = Vector2.one;
+            uploadRect.offsetMin = uploadRect.offsetMax = Vector2.zero;
+            uploader = uploadRect.gameObject.AddComponent<VideoUploadPanel>();
+            uploader.Init(loader);
+            var workspaceGo=new GameObject("Review workspace",typeof(RectTransform));workspaceGo.transform.SetParent(canvas.transform,false);
+            var workspaceRect=(RectTransform)workspaceGo.transform;workspaceRect.anchorMin=Vector2.zero;workspaceRect.anchorMax=Vector2.one;workspaceRect.offsetMin=workspaceRect.offsetMax=Vector2.zero;
+            workspace=workspaceGo.AddComponent<ReviewWorkspace>();workspace.Init(loader,playback,cameras,uploader);
+            var headerRect=header.rectTransform;headerRect.SetParent(workspace.ContextBar,false);
+            headerRect.anchorMin=headerRect.pivot=new Vector2(0,1);headerRect.anchorMax=Vector2.one;
+            headerRect.anchoredPosition=new Vector2(22,-10);headerRect.sizeDelta=new Vector2(-342-StatusWidth-20,66);header.fontSize=28;
+            // The time / ball line and the hover hint sit in the context bar with the play's title,
+            // between it and the badge, instead of in a strip of their own above the control bar.
+            // Top-aligned and right-aligned in a fixed box: the hover line appearing never moves the
+            // first line. Text wraps (the hover hint gets two lines) and only what still doesn't fit
+            // is cut with "…".
+            var statusRect=status.rectTransform;statusRect.SetParent(workspace.ContextBar,false);
+            statusRect.anchorMin=statusRect.anchorMax=statusRect.pivot=Vector2.one;
+            statusRect.anchoredPosition=new Vector2(-20-280-20,-8);statusRect.sizeDelta=new Vector2(StatusWidth,StatusHeight);
+            status.fontSize=20;status.alignment=TextAlignmentOptions.TopRight;
+            status.textWrappingMode=TextWrappingModes.Normal;status.overflowMode=TextOverflowModes.Ellipsis;
+            var badgeRect=(RectTransform)simulatedBadge.transform.parent;badgeRect.SetParent(workspace.ContextBar,false);
+            badgeRect.anchorMin=badgeRect.anchorMax=badgeRect.pivot=Vector2.one;
+            badgeRect.anchoredPosition=new Vector2(-20,-15);badgeRect.sizeDelta=new Vector2(280,54);
 
             // Clicks need an EventSystem; the Input System module picks up its default UI actions.
             if (EventSystem.current == null && FindAnyObjectByType<EventSystem>() == null)
@@ -154,11 +226,12 @@ namespace Hindsight.UI
             rt.anchorMin = new Vector2(0.5f, 1f);
             rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = new Vector2(0f, -Margin);
-            rt.sizeDelta = new Vector2(760f, 64f);
+            rt.anchoredPosition = new Vector2(-100f, -18f);
+            rt.sizeDelta = new Vector2(380f, 34f);
 
             var background = go.AddComponent<Image>();
-            background.color = new Color(0.72f, 0.12f, 0.12f, 0.88f);
+            background.sprite=UiStyle.Rounded(10);background.type=Image.Type.Sliced;
+            background.color = new Color(.12f,.23f,.3f,.95f);
             background.raycastTarget = false;
 
             var labelGo = new GameObject("Label", typeof(RectTransform));
@@ -170,7 +243,7 @@ namespace Hindsight.UI
 
             var label = labelGo.AddComponent<TextMeshProUGUI>();
             label.text = "SIMULATED — THIS DID NOT HAPPEN";
-            label.fontSize = fontSize * 1.1f;
+            label.fontSize = 17f;label.enableAutoSizing=true;label.fontSizeMin=13;label.fontSizeMax=17;
             label.fontStyle = FontStyles.Bold;
             label.color = Color.white;
             label.alignment = TextAlignmentOptions.Center;

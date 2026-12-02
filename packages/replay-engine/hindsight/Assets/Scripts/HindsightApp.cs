@@ -19,6 +19,9 @@ namespace Hindsight
         [SerializeField] Material unlitMaterial;
         [SerializeField] PlayerView playerPrefab;
         [SerializeField] BallView ballPrefab;
+        [Tooltip("Optional: placed on both end lines.")]
+        [SerializeField] GameObject goalPostPrefab;
+        [SerializeField] GameObject stadiumPrefab;
 
         PlayLoader loader;
         PlaybackController playback;
@@ -39,11 +42,14 @@ namespace Hindsight
             field = GetComponent<FieldBuilder>();
             cameras = GetComponent<CameraRig>();
 
-            field.Build(unlitMaterial);
-            cameras.Build();
+            Application.targetFrameRate=60;
+            if(stadiumPrefab!=null)Instantiate(stadiumPrefab,transform);
+
+            field.Build(unlitMaterial, goalPostPrefab);
+            cameras.Build(playback);
             playback.Configure(playerPrefab, ballPrefab);
             GetComponent<PlaybackInput>().Init(playback, loader, cameras);
-            GetComponent<PlaybackHud>().Init(playback, loader);
+            GetComponent<PlaybackHud>().Init(playback, loader, cameras);
 
             loader.PlayLoaded += OnPlayLoaded;
         }
@@ -51,24 +57,9 @@ namespace Hindsight
         async void Start()
         {
             if (!enabled) return;
-            await loader.InitializeAsync();
-        }
-
-        /// <summary>Whose view to offer first: the quarterback, else the first player.
-        ///
-        /// Position is the only hint in the play file that survives for a vision track as
-        /// well as a release one, and on a vision track there is none — so this falls back
-        /// rather than insisting.</summary>
-        Transform PickPovTarget(PlayData play)
-        {
-            var players = playback.Players;
-            if (players == null || players.Count == 0) return null;
-
-            foreach (var view in players)
-            {
-                if (view.Info != null && view.Info.position == "QB") return view.transform;
-            }
-            return players[0].transform;
+            var runtime=GetComponent<DesktopRuntime>()??gameObject.AddComponent<DesktopRuntime>();
+            if(await runtime.EnsureAsync(loader.ApiBaseUrl))
+                if(loader.Index==null&&!loader.IsLoading)await loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
         }
 
         void OnDestroy()
@@ -78,14 +69,12 @@ namespace Hindsight
 
         void OnPlayLoaded(PlayData play)
         {
+            if (play == null) { playback.Clear(); field.SetMarkers(0,0); return; }
             playback.SetPlay(play);
+            if(FindAnyObjectByType<ReviewWorkspace>()?.IsNavigationOpen==true)playback.Scrub(playback.CurrentFrame);
             field.SetMarkers(play.lineOfScrimmage, play.firstDownLine);
             cameras.SetTarget(playback.Ball.transform);
 
-            // Pre-select whose helmet V rides, so the player view is one keypress away
-            // rather than needing a player chosen first. The passer is the useful default
-            // on a pass: he is the man whose decision the review is about.
-            cameras.SetPovTarget(PickPovTarget(play));
         }
     }
 }

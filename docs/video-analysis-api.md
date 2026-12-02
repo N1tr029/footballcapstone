@@ -28,7 +28,7 @@ uvicorn api.main:app --app-dir apps/api --reload
 
 Install FFmpeg for browser previews (`brew install ffmpeg` on macOS).
 Open `http://localhost:8000/docs` for the API contract. Local frontend CORS is
-supported. The two coordinate model files are committed under
+supported. The coordinate and short-movement model files are committed under
 `packages/counterfactual/models`; no Kaggle download is required to run a review.
 
 Automatic field reading uses downloaded Qwen through MLX on Apple Silicon:
@@ -70,13 +70,17 @@ Poll the returned `analysisJobId`. A completed job has
 `result.plays[]`, each with `clip`, `hasTrack`, `analysisReady`, `analysisBlockers`,
 `trackingQuality` and `assets`. Fetch `assets.tracking` for replay JSON; call
 `POST /video/clips/{clip}/review` when that play has `analysisReady:true`.
+The response's `analysisMode` is `pass` or `spatial`.
 `progress.stage` and `progress.message` describe the current stage while running.
 Join returned asset paths to the API origin.
 
 If `state` is `failed`, display the job's `error`. A `done` job can still contain
 candidates with `hasTrack:false` and explanatory `problems` when field geometry
-cannot be established. A usable replay and a model-ready pass are separate
-outcomes; check `analysisReady` before requesting a review.
+cannot be established. A usable replay and a model-ready review are separate
+outcomes; check `analysisReady` before requesting a review. Pass mode needs a
+supported ball flight. Spatial mode reviews short player movement and space
+without a detected flight, but still needs reliable field coordinates, team
+sides, roster identities and a stable decision point.
 
 `POST /video/{videoId}/analyze` starts another automatic job for an existing upload.
 Use multipart `autoAnalyze=false` to upload without analysis and use the optional
@@ -187,13 +191,18 @@ The committed [automatic play JSON](examples/nfl_sf_sea_auto.play.json) and
 - Eight backward checks: seven matched their earlier seams, one abstained.
   This sample required no swap/gap edits from those checks; it does not establish
   identity accuracy for other footage.
+- Thirteen individual recovery checks accepted eleven reverse traces, restoring
+  36 missing source samples and correcting ten drifted ones. The defender behind
+  the QB (`p16`) reconnects; four torso-only samples stay estimated because their
+  feet are not visible. The latest replay has 1,381 observed and 753 estimated
+  player samples.
 - No jersey numbers passed temporal consensus on this broadcast. They remain
   unknown instead of being assigned guesses.
 - The real play model runs on 13 recently observed players at release and returns
   a low-confidence video recommendation. Missing defenders still affect it.
 
 These are results on one clip, not a broad accuracy benchmark. Detector agreement
-is about 97.5% after exclusive body matching and individual recovery (previously 81.5%); that measures
+is about 97.1% after exclusive body matching and individual recovery (previously 81.5%); that measures
 geometry overlap, not identity correctness. A fixed roster
 does not establish 22 continuously accurate trajectories.
 
@@ -212,9 +221,10 @@ The [raw track](examples/nw_michigan_auto.track.json) and
 [play JSON](examples/nw_michigan_auto.play.json) are genuine automatic outputs.
 
 `/video/examples/oregon_wsu_auto/tracking` provides another automatic result:
-19 stable IDs on 62 replay frames, six accepted individual reverse checks,
-20 missing source samples recovered and one drifted sample corrected. It also
+19 stable IDs on 62 replay frames, five of six individual reverse checks accepted,
+16 missing source samples recovered and one drifted sample corrected. It also
 withholds pass review because no ball flight is established. See the
+[latest functionality checks](functionality-fixes-2026-11-29.md) and the earlier
 [multi-clip validation report](video-upload-validation.md) for test conditions,
 observed versus estimated sample counts and remaining limits.
 
@@ -255,7 +265,12 @@ low-confidence demonstration, not validated football advice.
 | Upload | `POST /video/uploads`, multipart `file` | `videoId`, `analysisJobId`, source URL and media metadata; `autoAnalyze=false` opts out |
 | Analyze automatically | `POST /video/{videoId}/analyze` | Job ticket; no annotations required |
 | Find plays | `POST /video/{videoId}/scan` | Job ticket with candidate windows |
-| Poll | `GET /video/jobs/{jobId}` | `running`, `done`, `failed`; result/error |
+| Poll | `GET /video/jobs/{jobId}` | `queued`, `running`, `done`, `failed`, `cancelled`; persisted progress/result/error |
+| Recent jobs | `GET /video/jobs?limit=50` | Saved tickets and results, newest first |
+| Retry | `POST /video/jobs/{jobId}/retry` | Reuse a failed/cancelled ticket and valid caches; an active duplicate returns its existing ticket |
+| Cancel | `POST /video/jobs/{jobId}/cancel` | Cancel queued work immediately; running work stops at an analysis checkpoint |
+| List clips | `GET /video/clips` | Clip entries include `sourceVideoId`, `sourceFilename` and `displayTitle`; group uploads by `sourceVideoId`, not filename |
+| Source footage | `GET /video/clips/{name}/source` | Original video, including clips without trustworthy field calibration |
 | Create clip | `POST /video/clips` | Named clip spec |
 | Inspect image | `GET /video/clips/{name}/frame?f={sourceFrame}` | JPEG with original pixel dimensions in headers |
 | Auto-calibrate | `POST /video/clips/{name}/register` | Registration result; may need clicked points |
@@ -329,11 +344,13 @@ identity configuration makes the old play endpoint return 409 until rerun.
 
 ## Unresolved footage and assisted passes
 
-Clips whose snap/pass cannot be inferred may have only a few sightings. They remain replayable but return
-`analysisReady:false` and actionable `analysisBlockers`. `/review` returns 422
-until the required ball/pass inputs exist. A completed processing job does not
-mean a model-ready play; check `hasTrack`, `analysisReady`, `analysisBlockers` and
-`trackingQuality` before starting the model.
+Clips whose snap/pass cannot be inferred may have only a few sightings. They
+remain replayable but return `analysisReady:false` and actionable
+`analysisBlockers` if neither pass-flight nor spatial review passes its gates.
+`/review` returns 422 with the remaining blocker. A completed processing job
+does not mean a model-ready play; check `hasTrack`, `analysisReady`,
+`analysisMode`, `analysisBlockers` and `trackingQuality` before starting the
+model.
 
 If a completed pass cannot be resolved automatically, review the film and POST:
 
@@ -400,6 +417,7 @@ not synchronized ground-truth tracking.
 - `provenance.identity.reacquisitionChecks` records each single-player backward
   pass: player ID, earlier/later source frames, supporting later sightings, seam
   agreement, recovered/corrected frames and any rejection reason. The
+  `partialBodyFrames` list identifies torso-only masks withheld as foot observations.
   `trackingQuality.reacquisitionChecks` count is separate from paired crossing
   checks. This recovers observations from video rather than merely filling a
   display path between two points.

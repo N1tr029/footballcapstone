@@ -56,7 +56,7 @@ def _finished(client, job_id):
         response = client.get(f"/video/jobs/{job_id}")
         assert response.status_code == 200
         state = response.json()
-        if state["state"] != "running":
+        if state["state"] not in ("queued", "running"):
             return state
         time.sleep(.01)
     pytest.fail("analysis job did not finish")
@@ -73,10 +73,98 @@ def test_upload_metadata_source_and_motion_tracking_defaults(client, source_vide
     assert client.get("/video/clips").json()["clips"][0]["hasTrack"] is False
 
 
+def test_uploaded_filename_survives_into_the_replay_library(client, source_video):
+    request, uploaded = _clip(client, source_video)
+    spec = ClipSpec.load("play", video.SPEC_DIR)
+    spec.title = "Uploaded play 1"
+    spec.save(video.SPEC_DIR)
+    row = client.get("/video/clips").json()["clips"][0]
+    assert row["sourceFilename"] == "play.mp4"
+    assert row["sourceVideoId"] == uploaded["videoId"]
+    assert row["displayTitle"] == "play.mp4 · Play 1"
+    assert row["title"] == "Uploaded play 1", "existing API titles must remain compatible"
+    request["name"] = "second_clip"
+    assert client.post("/video/clips", json=request).status_code == 200
+    rows = client.get("/video/clips").json()["clips"]
+    assert len(rows) == 2
+    assert {clip["sourceVideoId"] for clip in rows} == {uploaded["videoId"]}, "Clips must remain grouped under their original upload"
+
+
+def test_reupload_reuses_the_source_and_inference_cache_location(client, source_video):
+    contents = source_video.read_bytes()
+    first = client.post("/video/uploads", files={"file": ("first.mp4", contents)}, data={"autoAnalyze": "false"}).json()
+    second = client.post("/video/uploads", files={"file": ("renamed.mp4", contents)}, data={"autoAnalyze": "false"}).json()
+    assert second["videoId"] == first["videoId"]
+    assert second["sourceUrl"] == first["sourceUrl"]
+    assert len(list(video.UPLOADS.iterdir())) == 1
+
+
+def test_duplicate_upload_does_not_queue_another_gpu_analysis(client, source_video, monkeypatch):
+    from threading import Event
+
+    started, release = Event(), Event()
+
+    def analyze(vid):
+        started.set()
+        release.wait(10)
+        return {"videoId": vid, "plays": []}
+
+    monkeypatch.setattr(video, "_analyze_video", analyze)
+    try:
+        first = client.post("/video/uploads", files={"file": ("first.mp4", source_video.read_bytes())}).json()
+        assert started.wait(5)
+        second = client.post("/video/uploads", files={"file": ("again.mp4", source_video.read_bytes())}).json()
+        assert second["analysisJobId"] == first["analysisJobId"]
+    finally:
+        release.set()
+    assert _finished(client, first["analysisJobId"])["state"] == "done"
+
+
+def test_upload_is_not_published_until_validated_even_during_concurrent_reupload(client, source_video, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, Lock
+
+    copied, release, lock = Event(), Event(), Lock()
+    original_copy = video.shutil.copyfileobj
+    first_copy = True
+
+    def pause_first_copy(source, target):
+        nonlocal first_copy
+        with lock:
+            pause = first_copy
+            first_copy = False
+        original_copy(source, target)
+        target.flush()
+        if pause:
+            copied.set()
+            assert release.wait(5)
+
+    monkeypatch.setattr(video.shutil, "copyfileobj", pause_first_copy)
+    contents = source_video.read_bytes()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(client.post, "/video/uploads", files={"file": ("first.mp4", contents)},
+                              data={"autoAnalyze": "false"})
+        try:
+            assert copied.wait(5)
+            assert client.get("/video/uploads").json()["videos"] == []
+            second = client.post("/video/uploads", files={"file": ("again.mp4", contents)},
+                                 data={"autoAnalyze": "false"})
+            assert second.status_code == 200
+        finally:
+            release.set()
+        first = pending.result(timeout=5)
+    assert first.status_code == 200
+    assert first.json()["videoId"] == second.json()["videoId"]
+    assert client.get(second.json()["sourceUrl"]).content == contents
+    assert len(list(video.UPLOADS.iterdir())) == 1
+    assert not list(video.UPLOADS.parent.glob(".*.uploading*"))
+
+
 def test_invalid_video_is_refused_and_removed(client):
     response = client.post("/video/uploads", files={"file": ("bad.mp4", b"not a video", "video/mp4")})
     assert response.status_code == 400
     assert list(video.UPLOADS.iterdir()) == []
+    assert not list(video.UPLOADS.parent.glob(".*.uploading*"))
 
 
 @pytest.mark.parametrize("change", [{"name": "../escape"}, {"stopFrame": 0},
@@ -311,6 +399,34 @@ def test_incomplete_video_review_returns_actionable_blockers(client):
     assert response.json()["detail"]["analysisBlockers"] == doc["analysisBlockers"]
 
 
+def test_saved_upload_revises_impossible_ball_guesses_without_annotation_or_raw_rewrite(client):
+    raw, path = _checked_track(client)
+    raw["meta"].pop("reviewed_pass")
+    raw["meta"].pop("automatic_pass", None)
+    raw["meta"]["ball"] = {}
+    for i, frame in enumerate(raw["frames"]):
+        frame["events"] = [e for e in frame["events"] if not e.startswith("pass_")]
+        frame["ball"] = {"x": 40+i*.2, "y": 20., "source": "carrier"}
+    raw["frames"][10]["ball"] = {"x": 80., "y": 45., "source": "carrier"}
+    (path/"track.json").write_text(json.dumps(raw))
+    response = client.get("/video/clips/checked/tracking")
+    assert response.status_code == 200
+    doc = response.json()
+    audit = doc["provenance"]["ball"]["consistency"]
+    assert len(audit["rejectedObservations"]) == 1
+    assert doc["frames"][10]["ball"]["dataOrigin"] == "interpolated"
+    assert not doc["analysisReady"], "repairing a carrier guess must not invent a supported pass"
+    assert client.get("/video/clips/checked/track/raw").json() == raw
+    rows = client.get("/video/clips/checked/tracking/rows").json()
+    ball = next(row for row in rows if row["frameId"] == 11 and row["club"] == "football")
+    # BDB retains source field direction; replay JSON may normalize it.
+    assert ball["x"] == pytest.approx(42.) and ball["y"] == pytest.approx(20.)
+    manifest = client.get("/video/clips/checked/tracking/metadata").json()
+    assert manifest["ballSourcesByFrame"]["11"] == "interpolated"
+    assert len(manifest["ballConsistency"]["rejectedObservations"]) == 1
+    assert client.get("/video/clips/checked/track/raw").json() == raw
+
+
 def test_pass_annotation_is_validated_before_save_and_returns_replay_json(client):
     raw,_ = _checked_track(client)
     spec = ClipSpec(name="checked",video="unused.mp4",start=1575,stop=1865,snap_frame=1672)
@@ -333,6 +449,11 @@ def test_identity_update_requires_rerun_before_serving_stale_results(client):
     assert response.status_code == 200 and response.json()["rerunRequired"]
     response = client.get("/video/clips/checked/tracking")
     assert response.status_code == 409 and "rerun" in response.json()["detail"]
+    before = (video.SPEC_DIR / "checked.json").read_bytes()
+    review = {"throwFrame":1769,"catchFrame":1780,"passerId":"p02","receiverId":"p07","centerId":"p18"}
+    response = client.post("/video/clips/checked/pass-review", json=review)
+    assert response.status_code == 409
+    assert (video.SPEC_DIR / "checked.json").read_bytes() == before
 
 
 def test_upload_defaults_to_a_pollable_automatic_job(client,source_video,monkeypatch):
@@ -377,6 +498,37 @@ def test_no_field_shot_is_a_visible_automatic_failure(client,source_video,monkey
     assert job["state"]=="failed" and "no playable field shot" in job["error"]
 
 
+def test_unreliable_registration_is_source_only_and_cannot_be_exported_as_yards(client, source_video):
+    _clip(client, source_video)
+    path = video.RUNS / "play" / "track.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"meta": {"registration": {"trustworthy": False}}, "frames": []}))
+    row = client.get("/video/clips").json()["clips"][0]
+    assert row["hasRawTrack"] and not row["hasTrack"] and row["problems"]
+    assert client.get(row["sourceUrl"]).content == source_video.read_bytes()
+    for route in ("tracking", "tracking.csv", "review"):
+        response = client.post(f"/video/clips/play/{route}") if route == "review" else client.get(f"/video/clips/play/{route}")
+        assert response.status_code == 422
+        assert "calibration" in json.dumps(response.json()).lower()
+
+
+def test_failed_job_can_be_retried_through_the_api_without_losing_its_ticket(client, source_video, monkeypatch):
+    calls = []
+    def analyze(vid):
+        calls.append(vid)
+        if len(calls) == 1:
+            raise RuntimeError("temporary inference failure")
+        return {"videoId": vid, "plays": []}
+    monkeypatch.setattr(video, "_analyze_video", analyze)
+    ticket = client.post("/video/uploads", files={"file": ("play.mp4", source_video.read_bytes())}).json()
+    jid = ticket["analysisJobId"]
+    assert _finished(client, jid)["state"] == "failed"
+    retry = client.post(f"/video/jobs/{jid}/retry")
+    assert retry.status_code == 200 and retry.json()["id"] == jid
+    assert _finished(client, jid)["state"] == "done"
+    assert jid in [job["id"] for job in client.get("/video/jobs").json()["jobs"]]
+
+
 def test_automatic_example_is_replay_ready_with_explicit_unknown_jerseys(client):
     response=client.get("/video/examples/nfl_sf_sea_auto/tracking")
     assert response.status_code==200
@@ -402,3 +554,20 @@ def test_real_browser_transcode_is_readable(source_video, tmp_path):
     ok, image = cap.read()
     cap.release()
     assert ok and image.shape[:2] == (180, 320)
+
+
+@pytest.mark.skipif(shutil.which('ffmpeg') is None,reason='FFmpeg is required for native preview normalization')
+def test_native_preview_is_h264_cached_range_readable_and_snap_aligned(client,source_video):
+    _clip(client,source_video)
+    mapping=video._source_mapping(SimpleNamespace(meta={'clip':{'snap_source_frame':6},'fps_in':30}),'play')
+    assert mapping=={'url':'/video/clips/play/source-preview.mp4','snapSeconds':.2}
+    response=client.get(mapping['url'])
+    assert response.status_code==200 and response.headers['content-type']=='video/mp4'
+    path=video.RUNS/'play/source-preview.mp4';before=path.stat().st_mtime_ns
+    import cv2
+    cap=cv2.VideoCapture(str(path));fourcc=int(cap.get(cv2.CAP_PROP_FOURCC));ok,frame=cap.read();cap.release()
+    assert ok and ''.join(chr((fourcc>>(8*i))&255) for i in range(4))in {'avc1','h264'}
+    assert client.get(mapping['url'],headers={'Range':'bytes=0-31'}).status_code==206
+    assert client.head(mapping['url']).status_code==200
+    assert path.stat().st_mtime_ns==before
+    assert not list(path.parent.glob('tmp*.mp4'))

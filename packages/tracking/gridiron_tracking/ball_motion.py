@@ -62,7 +62,7 @@ def candidates(image, boxes, homography, frame):
     return out
 
 
-def link(candidates_by_frame, fps, min_sightings=6):
+def link(candidates_by_frame, fps, min_sightings=6, audit=None):
     """Keep sustained flights, rejecting stationary stains and single-frame noise."""
     tracks = []
     for frame, observations in sorted(candidates_by_frame.items()):
@@ -92,7 +92,18 @@ def link(candidates_by_frame, fps, min_sightings=6):
                 used.add(j)
         tracks.extend([point] for j, point in enumerate(observations) if j not in used)
     flights = []
+    revisions = []
     for history in tracks:
+        if len(history) < min_sightings:
+            continue
+        from .ball import BallSample, reconcile
+        checked = reconcile([p.frame/fps for p in history],
+                            [BallSample(p.frame/fps, *p.field, "detected", p.confidence) for p in history],
+                            max_speed=40., max_gap=max(.2, 3/fps), extrapolate=False)
+        accepted = {round(s.t*fps) for s in checked.samples if s.source == "detected"}
+        revisions.extend({**point, "sourceFrame": round(point["t"]*fps)}
+                         for point in checked.consistency["rejectedObservations"])
+        history = [p for p in history if p.frame in accepted]
         if len(history) < min_sightings:
             continue
         xy = np.array([p.field for p in history])
@@ -106,16 +117,20 @@ def link(candidates_by_frame, fps, min_sightings=6):
         if span / max(length, 1e-6) < .85:
             continue
         flights.append(history)
+    if audit is not None:
+        audit.update(candidateSightings=sum(len(points) for points in candidates_by_frame.values()),
+                     confirmedFlights=len(flights), rejectedObservations=revisions,
+                     method="sustained motion with retrospective candidate consistency")
     return flights
 
 
-def detect(frames, boxes_by_frame, registration, fps):
+def detect(frames, boxes_by_frame, registration, fps, audit=None):
     pool = {}
     for frame, image in frames.items():
         homography = registration.at(frame)
         if homography is not None:
             pool[frame] = candidates(image, boxes_by_frame.get(frame, []), homography, frame)
-    return link(pool, fps)
+    return link(pool, fps, audit=audit)
 
 
 def write_preview(path, frames, observations, registration, fps, slow_factor=.2):

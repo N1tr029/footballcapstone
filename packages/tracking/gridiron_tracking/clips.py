@@ -310,7 +310,8 @@ class ClipSpec:
     def save(self, spec_dir: Path = SPEC_DIR) -> Path:
         p = Path(spec_dir) / f"{self.name}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(self.to_json(), indent=2) + "\n")
+        from .storage import atomic_json
+        atomic_json(p,self.to_json(),indent=2)
         return p
 
     # --------------------------------------------------------------- windows

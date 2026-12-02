@@ -21,7 +21,8 @@ namespace Hindsight.Data
         /// <summary>1-based drive within the game (derived from possession changes).</summary>
         public int driveNumber;
         public int down;
-        public int yardsToGo;
+        /// <summary>A float because the video pipeline writes 10.0; it's only ever displayed.</summary>
+        public float yardsToGo;
         public string possessionTeam;
         public string defensiveTeam;
         /// <summary>Normalized field x of the line of scrimmage (offense moves toward +x).</summary>
@@ -41,6 +42,107 @@ namespace Hindsight.Data
         public bool simulated;
         public PlayerInfo[] players;
         public FrameData[] frames;
+
+        // Only on the model's suggested plays (GET /plays/{id}/suggested); absent, so
+        // false/0/empty, on recorded plays.
+        /// <summary>True when this is the model's suggested version of a play, not a recording.</summary>
+        public bool suggested;
+        /// <summary>True when the model returned written review without an alternate replay.</summary>
+        public bool reviewOnly;
+        /// <summary>First frameId that is the model's prediction; earlier frames are recorded.</summary>
+        public int simulationStartFrameId;
+        /// <summary>The recorded play's description (description holds the model's reason).</summary>
+        public string realPlayDescription;
+        public Recommendation recommendation;
+        public ReceiverReview receiverWhatIf;
+        public ScenarioInfo scenario;
+
+        // Only on plays tracked from video (GET /video/clips/{name}/tracking). JsonUtility fills
+        // a missing object with defaults, so check IsFilm rather than trackingQuality != null.
+        /// <summary>The clip's name in the video API; set by VideoPlaySource.</summary>
+        public string clipName;
+        /// <summary>True when a pass or gated spatial review is available for this clip.</summary>
+        public bool analysisReady;
+        /// <summary>pass or spatial: which automatic review is available for this clip.</summary>
+        public string analysisMode;
+        /// <summary>Why the model can't review this clip yet, in plain English.</summary>
+        public string[] analysisBlockers;
+        public TrackingQuality trackingQuality;
+        public SourceVideo sourceVideo;
+        /// <summary>The model's caveats on a film review (POST /video/clips/{name}/review).</summary>
+        public string[] reviewNotes;
+
+        /// <summary>True for a play estimated from video rather than recorded by NGS. Players and
+        /// the ball can be missing from frames (off camera); the timeline hides them there.</summary>
+        public bool IsFilm => !string.IsNullOrEmpty(clipName) || (trackingQuality != null && trackingQuality.rosterSize > 0);
+    }
+
+    [Serializable] public class SourceVideo {public string url;public double snapSeconds;}
+    [Serializable] public class ScenarioInfo
+    {
+        public string author,kind,title,direction;
+        public long playerNflId;
+        public string[] assumptions;
+    }
+    [Serializable] public class ScenarioOptions
+    {
+        public bool available,passAvailable,runAvailable;
+        public string reason;
+        public PlayerInfo carrier;
+        public PlayerInfo[] receivers;
+    }
+
+    /// <summary>How much of a video-tracked play was actually seen.</summary>
+    [Serializable]
+    public class TrackingQuality
+    {
+        public int rosterSize;
+        public float meanObservedPlayers;
+        public int ballFrames;
+        public int totalFrames;
+        /// <summary>True when the throw and catch were reviewed from film by a person.</summary>
+        public bool assisted;
+        public string identity;
+        public string[] notes;
+        public string[] missingAtThrow;
+        public string[] missingAtArrival;
+    }
+
+    /// <summary>The model's verdict on a suggested play.</summary>
+    [Serializable]
+    public class Recommendation
+    {
+        /// <summary>e.g. "consider_alternative".</summary>
+        public string decision;
+        /// <summary>The receiver the model recommends throwing to.</summary>
+        public long targetNflId;
+        /// <summary>The receiver the ball actually went to.</summary>
+        public long targetedNflId;
+        /// <summary>The model's explanation in plain English.</summary>
+        public string reason;
+        /// <summary>How much more open the recommended receiver was predicted to be, in yards.</summary>
+        public float separationAdvantageYards;
+        public string caveat;
+        public string method;
+    }
+
+    /// <summary>Plays the model has a suggested version of (GET /suggested).</summary>
+    [Serializable]
+    public class SuggestedList
+    {
+        public SuggestedEntry[] plays;
+    }
+
+    [Serializable]
+    public class SuggestedEntry
+    {
+        /// <summary>"{gameId}_{playId}", used to fetch the suggested play.</summary>
+        public string playId;
+        public string decision;
+        public long targetNflId;
+        public string reason;
+        public string caveat;
+        public bool reviewOnly;
     }
 
     [Serializable]
@@ -53,9 +155,15 @@ namespace Hindsight.Data
         public string position;
         /// <summary>"offense" or "defense".</summary>
         public string side;
-        /// <summary>The track this player came from, when the play was built by the
-        /// vision pipeline and the nflId is a synthetic one. Empty otherwise.</summary>
+        /// <summary>Video plays only: the tracker's ID (p00..p21), as Hassan's review files use.</summary>
         public string trackId;
+
+        /// <summary>"#17", else the position (suggested plays), else the name (video plays have
+        /// neither numbers nor positions; their name is the tracker ID).</summary>
+        public string NumberLabel => jerseyNumber > 0 ? $"#{jerseyNumber}" : !string.IsNullOrEmpty(position) ? position : name;
+
+        /// <summary>The text floating over the player: the bare number, or NumberLabel without one.</summary>
+        public string OverheadLabel => jerseyNumber > 0 ? jerseyNumber.ToString() : NumberLabel;
     }
 
     [Serializable]
@@ -66,6 +174,9 @@ namespace Hindsight.Data
         public string frameType;
         /// <summary>Tracking event tagged on this frame (e.g. ball_snap, pass_forward), or null.</summary>
         public string @event;
+        /// <summary>Every event on this frame (video plays can have two, e.g. pass_arrived and
+        /// pass_outcome_caught); @event is the first.</summary>
+        public string[] events;
         public BallState ball;
         public PlayerState[] players;
     }
@@ -90,6 +201,11 @@ namespace Hindsight.Data
         /// angle inferred from a forecast velocity draws exactly as smoothly as one
         /// the league's tracking system measured, and only this says which it is.</summary>
         public string oSource;
+        // Optional on legacy NGS files; a status distinguishes an estimate from a sighting.
+        public bool observed;
+        public string trackingStatus;
+        public float positionAgeSeconds;
+        public bool PositionObserved => string.IsNullOrEmpty(trackingStatus) || observed;
 
         public bool OrientationMeasured =>
             string.IsNullOrEmpty(oSource) || oSource == "measured";
@@ -101,6 +217,10 @@ namespace Hindsight.Data
         public float x;
         public float y;
         public float s;
+        /// <summary>Video plays only: detected, carrier, coasted or interpolated. Empty on NGS data.</summary>
+        public string dataOrigin;
+        /// <summary>Video plays only: who has the ball on this frame, when known; 0 otherwise.</summary>
+        public long carrierNflId;
     }
 
     /// <summary>A game's plays in order (index.json / GET /plays).</summary>
@@ -113,6 +233,23 @@ namespace Hindsight.Data
         public string visitorTeam;
         /// <summary>Ordered by playId (chronological).</summary>
         public PlayIndexEntry[] plays;
+    }
+
+    /// <summary>Games the backend has loaded (GET /games).</summary>
+    [Serializable]
+    public class GameList
+    {
+        public int schemaVersion;
+        public GameSummary[] games;
+    }
+
+    [Serializable]
+    public class GameSummary
+    {
+        public long gameId;
+        public string homeTeam;
+        public string visitorTeam;
+        public int playCount;
     }
 
     [Serializable]
@@ -134,5 +271,9 @@ namespace Hindsight.Data
         public int yardsGained;
         public bool touchdown;
         public string description;
+        public string whatIfLabel;
+        public string sourceName;
+        public string sourceId;
+        public string clipLabel;
     }
 }

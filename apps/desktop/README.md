@@ -1,15 +1,20 @@
-# apps/desktop — not started
+# Desktop application integration
 
 Stream 5 of [docs/roles.md](../../docs/roles.md): the app shell, the moment browser,
-the What-If view, and the demo path. Nobody owns it yet.
+the What-If view, onboarding and distribution.
 
-It is **not** the Unity replay app. That is
-[`packages/replay-engine/hindsight`](../../packages/replay-engine/hindsight) — stream 1
-— merged in from `hindsight-frontend`, which is a Unity 6.6 project rather than a web
-frontend despite the name. It already has a play navigator and a playback HUD, so the
-honest question for stream 5 is whether this directory should exist at all or whether
-the app simply *is* the Unity build. That is a decision for whoever picks the stream
-up; nothing here presumes it.
+The current desktop shell is the Unity app in
+[`packages/replay-engine/hindsight`](../../packages/replay-engine/hindsight), with
+recorded/video/receiver libraries and native Mac upload picking. A companion local
+browser review desk is served by `apps/api/api/demo.py`. There is no second app
+implementation in this directory. Launch instructions are in
+[running the demo](../../docs/running-the-demo.md).
+
+The Mac development app builds and runs. It still needs the local Python API and
+models; onboarding, managed backend/model setup and Mac/Windows distribution are
+unfinished. The [project audit](../../docs/project-audit-2026-11-29.md) gives the
+release gates and implementation order. The application reviews video; graphical
+improvements do not add playable football.
 
 ## What it would consume
 
@@ -44,6 +49,8 @@ play says the time after which nothing happened. A viewer scrubbing across that 
 has no other way to know.
 
 **Do not render an absent number as a zero.** `expected_value` and `win_prob_delta`
-are `null` today — there is no win-probability model in this repository — and
-`assumptions[]` says so in words. Plotting `null` as zero turns "we did not model
+are `null` in the call-outcome review, and `assumptions[]` says so in words. The
+separate receiver review supplies its own estimated completion, expected-points
+and win-probability results; do not substitute them for absent call-review values.
+Plotting `null` as zero turns "we did not model
 this" into "we modelled this as no change", which is a different and much worse claim.

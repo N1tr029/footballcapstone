@@ -119,3 +119,7 @@ InitTestScene*.unity*
 .DS_Store
 __pycache__/
 *.pyc
+
+# Generated native picker binary; scripts/build_demo.sh rebuilds it from Native/FilePicker.m.
+/Assets/Plugins/macOS/HindsightFilePicker.bundle/
+/Assets/Plugins/macOS/HindsightFilePicker.bundle.meta

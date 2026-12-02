@@ -71,6 +71,10 @@ def reconcile_window(forward,backward,start,stop,pids,minimum_iou=.3):
     rows,cols=linear_sum_assignment(1-overlap)
     if min(overlap[rows,cols])<minimum_iou:
         return {"accepted":False,"reason":"later observations do not match the earlier identity seam"}
+    for row, col in zip(rows,cols):
+        competing = max((overlap[row,j] for j in range(len(pids)) if j!=col),default=0.)
+        if competing >= overlap[row,col]-.1 and competing > .2:
+            return {"accepted":False,"reason":"earlier identity seam is ambiguous between teammates"}
     mapping={pids[i]:pids[j] for i,j in zip(rows,cols)}
     corrected=[];recovered=[]
     for frame in sorted(forward):
@@ -203,7 +207,7 @@ def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
     if backward:
         from .reacquisition import recover
         reacquisitions=recover(tracked,original_masks,boxes,frames,fps=fps,weights=weights,
-            cache_dir=cache_dir,log=log)
+            cache_dir=cache_dir,log=log,registration=registration)
     out=PlayTrack(roster=roster,frames=resample(roster,tracked,registration,fps=fps,snap=snap,
         first=min(frames),last=max(frames)),meta={"source":"vision","rate":10,"fps_in":fps,
         "identity":{"method":"automatic detector-seeded SAM 2 with backward crossing and single-player reacquisition checks",

@@ -1,0 +1,168 @@
+# Run Hindsight locally
+
+## Packaged desktop preview
+
+Download the [Suggested play preview for Mac and Windows](https://github.com/N1tr029/footballcapstone/releases/tag/v0.2.0-preview.20261130.3).
+
+The built previews are `runs/demo/Hindsight-Mac-AppleSilicon-preview.zip` and
+`runs/demo/Hindsight-Windows-x64-preview.zip`. Extract the complete archive before opening.
+The Mac application is `runs/demo/Hindsight Desktop.app` (Apple Silicon). Open it
+normally: its bundled backend starts on localhost without a repository terminal.
+The app has two sections: **Data** for dataset games/plays and **Video uploads** for
+uploaded files and their clips. It starts in Video uploads. The current-selection card
+always shows the game or video and its play/clip; opening a model alternative retains
+that identity. **Settings & help** contains model setup and an explicit example-video action.
+
+The native **Camera view** panel offers **Overhead**, **Sideline**, **Player POV** and
+**Follow player** directly. The player picker appears in the latter two views.
+**Show suggested play** reviews the selected play; **Back to original play** returns to it.
+**Read suggested play** opens a saved written recommendation when no alternate animation exists.
+Unavailable suggestions show the missing evidence beside a disabled action. **Watch original
+video** opens synchronized footage for video clips.
+
+**Explore other what-ifs** offers a receiver choice or an existing-carrier run to the
+left, upfield or right. These are labeled **Your what-if / Illustration** and stay
+separate from the model's suggestion. Other players retain their original paths;
+defensive reactions, catches, tackles and outcomes are not predicted. Supported Data
+passes missing saved exports are reviewed automatically. See [play choices](play-choices-2026-11-30.md)
+for the illustration API. See [Suggested play availability](suggestion-availability-2026-11-30.md)
+for current recommendation coverage: 72 of 115 Data plays have reviews; 43 runs,
+scrambles and sacks still lack model support. Video clips may also lack sufficient
+automatic evidence. A written recommendation does not provide an alternate replay.
+
+Ball tracking checks the complete clip before publishing positions. Later evidence
+can reject an earlier detection or carrier guess, choose another available candidate,
+and revise a short gap using both ends. Replacements remain labeled estimates;
+unsupported gaps remain unknown. Existing saved uploads receive the same correction
+when opened through replay JSON or Big Data Bowl exports. The audit is available in
+`provenance.ball.consistency` and the tracking metadata's `ballConsistency` field.
+
+The backend contains Python, FFmpeg, detector/recovery weights and the fitted play model.
+The larger Qwen weights are reused when available or downloaded through **Settings & help**.
+Uploads, jobs, caches and model downloads live in the application's per-user data directory.
+Installed desktop requests are limited to localhost and the application's own browser origin.
+
+Build and package the preview:
+
+```bash
+./scripts/build_demo.sh
+.venv/bin/python scripts/package_desktop.py "runs/demo/Hindsight Desktop.app"
+.venv/bin/python scripts/smoke_desktop_backend.py "runs/demo/Hindsight Desktop.app/Contents/Resources/Backend/HindsightBackend"
+```
+
+The Windows player builds with `./scripts/build_windows.sh` after installing the matching
+Windows Mono build module. Its native picker is implemented. Build its Python backend on
+Windows with `scripts/package_desktop.py runs/demo/Windows/Hindsight.exe`; the Windows
+local-analysis workflow produces a backend artifact and smoke-tests its API/model.
+Windows first-run vision setup uses the local Ollama runtime and Qwen3.5:9b.
+The Windows GUI still needs a real Windows launch test. Distribution previews are unsigned
+by a publisher; Developer ID signing/notarization and Windows signing remain release work.
+
+## Repository launch
+
+Double-click **Run Hindsight.command** in the repository root. It starts the API on
+`127.0.0.1:8000`, opens [the review desk](http://127.0.0.1:8000/demo), and opens the
+Mac app if it has been built. Without a Mac build, it opens the Unity project too.
+The browser review desk works without a Unity account.
+
+The browser uses the same **Data** and **Video uploads** navigation. Game/Play selectors
+identify dataset recordings; Video/Clip selectors group clips by their uploaded file.
+New uploads retain filenames; older uploads retain a source identifier. Hollow player
+circles mark estimates, filled circles mark observations, and the football is brown.
+
+**Show suggested play** opens labeled original/model views for the same play. Completion
+and expected-points estimates are distinct from actual results. Model alternatives do
+not establish a catch outcome or predict everyone's reaction to another throw.
+The browser is explicitly labeled a **2D replay viewer**. Use the native app for 3D and POV.
+
+**Upload video** sends footage to `POST /video/uploads` with `autoAnalyze=true`.
+The page polls `/video/jobs/{id}` and opens the first usable replay when it is ready.
+Jobs and results survive API restarts. The native app remembers an accepted ticket
+when closed. Its **Analysis progress** button returns to the filename, current stage,
+frame counts and elapsed time; active clips also offer **View progress** in the library.
+The browser resumes a saved `?job=` URL. Retry/resume and cancellation
+controls are available; running cancellation waits for an analysis checkpoint.
+An upload may produce several plays. Other processed plays are in **Video uploads**.
+If the camera or ball evidence is insufficient, the replay explains why model review is
+unavailable. Failed field calibration leaves the original footage available in the
+browser without inventing field coordinates. Valid video replays synchronize their
+source footage with the replay controls.
+
+Use short, elevated field-view clips first. Analysis uses the local Qwen model and GPU;
+leave the Mac awake and plugged in. The worker currently selects at most ten field
+shots from an upload; it does not process every play in a full game.
+
+## Unity
+
+The project is `packages/replay-engine/hindsight`, using **6000.6.3f1 Apple Silicon**.
+The matching editor and Unity Hub are installed on this Mac, with an active license.
+Other developers need their own eligible Unity license before compiling or entering
+Play mode. Unity owns the account, eligibility and license terms.
+
+After activation, from the repository root:
+
+```bash
+./scripts/build_demo.sh
+```
+
+The script compiles the Mac native file chooser from `Native/FilePicker.m`, imports
+TextMeshPro essential resources, generates and saves `Assets/Scenes/Hindsight.unity`,
+runs the actual Unity JSON/timeline checks, and builds `runs/demo/Hindsight Desktop.app`.
+It writes `runs/demo/unity-build.log`. Build output and generated native binaries are
+ignored by git. Set `UNITY_EDITOR` or `HINDSIGHT_BUILD_PATH` to override their paths.
+
+In the editor, **Hindsight → Prepare Demo** generates the scene. Press Play with the
+API running. The app bar offers **Data**, **Video uploads**, **Upload video** and
+**Settings & help**. The control bar contains replay transport and speed;
+the sidebar contains direct camera buttons and the same-play Suggested action. **S** toggles
+the selected play's comparison; it never selects the examples library. In video replays,
+`~` after a player label marks an estimated position. The observed count excludes those
+estimates while keeping the roster visible. Desktop upload picking supports macOS and Windows.
+**L** opens the library, **U** opens upload, **H** opens help, and **Esc** closes a panel.
+Opening the library or help pauses playback; playback shortcuts do not act behind those screens.
+
+The November 29 Mac build succeeds and runs as a standalone app. Interactive checks
+cover recorded replay, camera changes, video examples, receiver alternatives and the
+native upload chooser. A fresh packaged-native Oregon upload completed automatically and resumed across an app
+restart: 19 retained players across all 62 frames, 16 missing samples recovered and one
+corrected. This cold pipeline run took 23 minutes on the M3 Pro; analysis speed remains
+a release concern. See the [application report](application-readiness-2026-11-29.md) for
+evidence and remaining release work. The unbundled Unity player needs the repository API. Packaging adds the local service;
+first-run model setup and publisher signing are separate release checks.
+
+## API and dependencies
+
+Interactive API documentation: [localhost:8000/docs](http://127.0.0.1:8000/docs).
+The receiver what-if router now runs in the same API as video analysis and recorded plays.
+The project still serves Hindsight `schemaVersion: 1` JSON through `to_play_json`.
+
+To start only the API:
+
+```bash
+.venv/bin/python -m uvicorn api.main:app --app-dir apps/api --host 127.0.0.1 --port 8000
+```
+
+The existing `.venv` has the project dependencies on this Mac. For a fresh checkout,
+create a Python 3.11 environment, install `apps/api/requirements.txt` and
+`packages/counterfactual/requirements.txt`, and install the tracking package with
+`pip install -e "packages/tracking[video,detect,local-vision]"`. Local model paths and video prerequisites are described in
+[video-analysis-api.md](video-analysis-api.md). Recorded plays and example replays do
+not require loading the vision models.
+
+The launcher leaves the local API running. Its log is `runs/demo/api.log`; its PID is
+`runs/demo/api.pid`. Stop the matching process when finished. The service binds only
+to localhost; this is a local demo launcher, not a production deployment.
+
+## Verification
+
+- The [functionality fixes](functionality-fixes-2026-11-29.md) record the latest
+  regression, restart, native upload and recovery checks.
+- Browser checked: recorded playback, receiver selection, synchronized comparison and
+  video replay provenance labels.
+- Native picker compiled for Apple Silicon and Intel. The Mac standalone build passes
+  actual Unity compilation and the JSON/timeline checks in `DemoVerify.cs`.
+- Both Unity targets compile. The Windows GUI has not been exercised on a Windows computer.
+
+The automated data/timeline verification lives in `DemoVerify.cs` and runs during the
+Mac build. It checks legacy tracking, all-frame roster presence and observation labels
+on three automatic video examples, plus the receiver simulation label and review data.

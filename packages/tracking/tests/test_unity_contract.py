@@ -126,7 +126,10 @@ def test_every_player_frame_field_the_client_reads_is_present():
 
     # Everything PlayerState declares must actually arrive, or the client gets a
     # silent zero — a player at (0, 0) facing downfield, drawn with total confidence.
-    missing = classes["PlayerState"] - set(sample)
+    # Old NGS exports omit video-only observation metadata. The client treats an
+    # absent trackingStatus as measured, preserving those recorded replays.
+    optional_video_fields = {"observed", "trackingStatus", "positionAgeSeconds"}
+    missing = classes["PlayerState"] - set(sample) - optional_video_fields
     assert not missing, f"PlayerState declares {sorted(missing)} and the file has none"
 
 

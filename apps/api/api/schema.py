@@ -98,6 +98,11 @@ class PlayerInfo(_Loose):
     side: str
 
 
+class SourceVideo(BaseModel):
+    url: str
+    snapSeconds: float
+
+
 class PlayDetail(_Loose):
     schemaVersion: int
     gameId: int
@@ -117,6 +122,7 @@ class PlayDetail(_Loose):
     passResult: Optional[str] = None
     frameRate: int
     snapFrameId: int
+    sourceVideo: Optional[SourceVideo] = None
     players: List[PlayerInfo]
     frames: List[Frame]
 

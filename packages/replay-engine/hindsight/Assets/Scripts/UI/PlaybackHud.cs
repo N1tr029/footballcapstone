@@ -27,6 +27,13 @@ namespace Hindsight.UI
         CameraRig cameras;
         TextMeshProUGUI header;
         TextMeshProUGUI status;
+        Canvas hudCanvas;
+        RectTransform controlBarRect;
+        Vector2Int fittedScreen;
+        /// <summary>The status block in the context bar: the time/ball line plus the hover line under it.</summary>
+        const float StatusWidth = 560f, StatusHeight = 70f; // in an 84-tall bar: status line + two hint lines
+        /// <summary>Space between the field and the UI above and below it, in canvas units.</summary>
+        const float FieldGap = 6f;
         TextMeshProUGUI simulatedBadge;
         ShortcutsModal shortcuts;
         VideoUploadPanel uploader;
@@ -69,6 +76,35 @@ namespace Hindsight.UI
             simulatedBadge.transform.parent.gameObject.SetActive(on);
         }
 
+        /// <summary>
+        /// Fit the field cameras between the context bar and the control bar. The review workspace
+        /// gives them a fixed share of the screen (camera.rect), but the UI is sized in canvas units
+        /// that scale differently, so at some window shapes the text ended up over the field. Their
+        /// left edge and width stay as the workspace set them. Only redone when the window resizes.
+        /// </summary>
+        void LateUpdate()
+        {
+            if (workspace == null || cameras == null || controlBarRect == null || hudCanvas == null) return;
+            var size = new Vector2Int(Screen.width, Screen.height);
+            if (size == fittedScreen || size.y <= 0) return;
+            fittedScreen = size;
+
+            var corners = new Vector3[4]; // screen pixels for a Screen Space Overlay canvas
+            float gap = FieldGap * hudCanvas.scaleFactor;
+            ((RectTransform)workspace.ContextBar).GetWorldCorners(corners);
+            float top = corners[0].y - gap;
+            controlBarRect.GetWorldCorners(corners);
+            float bottom = corners[1].y + gap;
+            if (top - bottom < 20f) return; // window too small to fit anything sensibly
+
+            foreach (Camera cam in new[] { cameras.TopDown, cameras.Broadcast, cameras.Follow })
+            {
+                if (cam == null) continue;
+                Rect r = cam.rect;
+                cam.rect = new Rect(r.x, bottom / size.y, r.width, (top - bottom) / size.y);
+            }
+        }
+
         void Update()
         {
             if (status == null) return;
@@ -102,6 +138,7 @@ namespace Hindsight.UI
             var canvasGo = new GameObject("HUD", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.GetComponent<Canvas>();
+            hudCanvas = canvas;
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
@@ -110,6 +147,7 @@ namespace Hindsight.UI
 
             header = CreateText(canvas.transform, "Header", top: true);
             var controlsRect = new GameObject("ControlBar", typeof(RectTransform)).GetComponent<RectTransform>();
+            controlBarRect = controlsRect;
             controlsRect.SetParent(canvas.transform, false);
             controlsRect.anchorMin = Vector2.zero;
             controlsRect.anchorMax = new Vector2(1f, 0f);
@@ -122,6 +160,7 @@ namespace Hindsight.UI
             status = CreateText(canvas.transform, "Status", top: false);
             ((RectTransform)status.transform).anchoredPosition =
                 new Vector2(0f, Margin + navigatorHeight + 6f + controlBarHeight + 6f);
+            // (Moved into the context bar below, once the workspace exists.)
 
             var navRect = new GameObject("PlayNavigator", typeof(RectTransform)).GetComponent<RectTransform>();
             navRect.SetParent(canvas.transform, false);
@@ -154,10 +193,20 @@ namespace Hindsight.UI
             workspace=workspaceGo.AddComponent<ReviewWorkspace>();workspace.Init(loader,playback,cameras,uploader);
             var headerRect=header.rectTransform;headerRect.SetParent(workspace.ContextBar,false);
             headerRect.anchorMin=headerRect.pivot=new Vector2(0,1);headerRect.anchorMax=Vector2.one;
-            headerRect.anchoredPosition=new Vector2(22,-14);headerRect.sizeDelta=new Vector2(-342,80);header.fontSize=28;
+            headerRect.anchoredPosition=new Vector2(22,-10);headerRect.sizeDelta=new Vector2(-342-StatusWidth-20,66);header.fontSize=28;
+            // The time / ball line and the hover hint sit in the context bar with the play's title,
+            // between it and the badge, instead of in a strip of their own above the control bar.
+            // Top-aligned and right-aligned in a fixed box: the hover line appearing never moves the
+            // first line. Text wraps (the hover hint gets two lines) and only what still doesn't fit
+            // is cut with "…".
+            var statusRect=status.rectTransform;statusRect.SetParent(workspace.ContextBar,false);
+            statusRect.anchorMin=statusRect.anchorMax=statusRect.pivot=Vector2.one;
+            statusRect.anchoredPosition=new Vector2(-20-280-20,-8);statusRect.sizeDelta=new Vector2(StatusWidth,StatusHeight);
+            status.fontSize=20;status.alignment=TextAlignmentOptions.TopRight;
+            status.textWrappingMode=TextWrappingModes.Normal;status.overflowMode=TextOverflowModes.Ellipsis;
             var badgeRect=(RectTransform)simulatedBadge.transform.parent;badgeRect.SetParent(workspace.ContextBar,false);
             badgeRect.anchorMin=badgeRect.anchorMax=badgeRect.pivot=Vector2.one;
-            badgeRect.anchoredPosition=new Vector2(-20,-22);badgeRect.sizeDelta=new Vector2(280,58);
+            badgeRect.anchoredPosition=new Vector2(-20,-15);badgeRect.sizeDelta=new Vector2(280,54);
 
             // Clicks need an EventSystem; the Input System module picks up its default UI actions.
             if (EventSystem.current == null && FindAnyObjectByType<EventSystem>() == null)

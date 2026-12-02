@@ -40,6 +40,16 @@ namespace Hindsight.UI
                 SpriteMeshType.FullRect, new Vector4(radius, radius, radius, radius));
         });
 
+        /// <summary>A filled, antialiased circle drawn at 32 px; use with Image.Type.Simple at a
+        /// square size (the scrubber's thumb). About 2x its on-screen size, so it stays smooth.</summary>
+        public static Sprite Circle() => Cached("circle", () =>
+        {
+            const int size = 32;
+            var c = new Vector2(size / 2f, size / 2f);
+            Texture2D tex = Draw(size, p => (p - c).magnitude - (size / 2f - 1f));
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        });
+
         public static Sprite Icon(Glyph glyph) => Cached(glyph.ToString(), () =>
         {
             Texture2D tex = Draw(IconPixels, glyph switch

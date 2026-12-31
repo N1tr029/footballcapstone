@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Player studio · Hindsight</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="player.css">
+  <script type="module" src="player.js"></script>
+  <style>
+    h1{font-size:clamp(32px,3.2vw,50px)}
+    .heading{margin:26px 0 22px}
+    .actions a{padding:9px 14px;border:1px solid var(--edge);border-radius:8px;font-weight:600}
+    .actions a:hover,.actions a:focus-visible{background:var(--paper);border-color:var(--muted)}
+    .actions a:last-child{background:var(--lime);color:#18200a}
+    .stage{position:relative;isolation:isolate;aspect-ratio:3/2}
+    #model,.stage img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;touch-action:none;cursor:grab}
+    #model:active{cursor:grabbing}
+    #model:focus-visible{outline-offset:-4px}
+    .stage .tag{display:flex;align-items:center;gap:7px;position:absolute;top:14px;left:14px;background:#0b131ad9;color:#fff;border:0;padding:6px 9px;pointer-events:none}
+    .stage .tag:before{content:"";background:var(--lime);width:7px;height:7px;border-radius:50%}
+    .stage button{position:absolute;top:14px;right:14px;font-size:13px;padding:6px 11px;background:#0b131ad9;border:none}
+    .stage button:hover{background:#0b131a}
+    .transport{gap:9px}
+    .transport select{font-size:13px;padding:5px;width:auto;flex:none}
+    .transport output{white-space:nowrap}
+    .transport button{border-radius:6px}
+    .transport button:hover{background:#344040}
+    .grid{display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+    .grid.two{grid-template-columns:1fr 1fr}
+    .grid button{padding:9px 4px;font-size:14px}
+    button[aria-pressed=true]{color:var(--lime);border-color:#7b953f;background:#263121}
+    .kit{display:flex;align-items:center;gap:10px}
+    .kit input{width:72px;margin-left:auto;padding:6px 9px}
+    .kit button{height:36px;min-width:36px;border-radius:50%;border:3px solid var(--paper);background:linear-gradient(135deg,var(--jersey) 0% 66%,var(--trim) 66%);outline:1px solid #546067}
+    .kit button[aria-pressed=true]{outline:2px solid var(--lime)}
+    .kit button:focus-visible{outline:2px dashed white}
+    .section{margin-top:20px;padding-top:16px;border-top:1px solid var(--edge)}
+    .caption{font-size:13px;font-weight:600;display:flex;justify-content:space-between;align-items:center;margin-bottom:9px}
+    .caption span{font-weight:400;color:var(--muted)}
+    .readout{display:grid;grid-template-columns:repeat(3,1fr);margin:20px 0 3px}
+    .readout span{display:block;color:var(--muted);font-size:13px}
+    .readout b{font-size:22px;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+    .readout em{display:inline;font-size:12px;color:var(--muted);font-style:normal}
+    #focus{min-height:42px;margin:10px 0 14px}
+    .imageNote{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:13px 0 0;font-size:13px;color:var(--muted)}
+    .imageNote a{color:var(--white);font-weight:600}
+    #warn{padding:16px 22px;color:var(--muted)}
+    #warn a{color:var(--lime)}
+    .panel.player{border-radius:12px}
+    @media(max-width:1060px){.transport{gap:4px}.grid button{font-size:13px}}
+    @media(max-width:540px){.stage{aspect-ratio:1/1.1}.transport button.step{display:none}.transport{gap:8px}.heading .actions a{font-size:14px;padding:7px 10px}.imageNote{gap:6px}.grid button{font-size:14px}}
+    @media(max-width:350px){.layout{grid-template-columns:minmax(0,1fr)}.kit{gap:6px}.transport input{width:0}.transport{gap:5px}.heading .actions{gap:7px}.actions a{white-space:nowrap}.kit input{width:62px}}
+  </style>
+</head>
+<body>
+<header><div class="bar">
+  <a href="Player.html" class="brand" aria-label="Player studio"><svg viewBox="0 0 34 32" aria-hidden="true"><path d="M9 2h7l-3 10h8L24 2h7l-8 28h-7l3-11h-8L8 30H1zM0 2h6L4 9zM34 30h-6l2-7z"/></svg>HINDSIGHT</a>
+  <nav aria-label="Tools"><a href="Player.html" aria-current="page">Player studio</a></nav>
+  <span class="local">WebGL 2</span>
+</div></header>
+<main>
+  <div class="heading"><div><small>Player studio</small><h1>The outside plant</h1></div>
+    <div class="actions"><a href="Cut.png">Open rendered still ↗</a></div>
+  </div>
+  <div class="layout">
+    <div>
+      <div class="panel player">
+        <div class="stage">
+          <img id="poster" src="Cut.png" alt="Runner in blue and gold driving away from the plant">
+          <canvas id="model" tabindex="0" aria-label="3D player. Drag to orbit, use arrow keys to rotate, plus and minus to zoom."></canvas>
+          <span class="tag" id="state">Loading player</span>
+          <button id="reset" hidden>Reset view</button>
+        </div>
+        <div id="warn" hidden>Live 3D is unavailable on this device. <a href="Cut.png">View the rendered still ↗</a></div>
+        <div class="transport" id="transport" hidden>
+          <button id="play" aria-label="Play drill">▶</button>
+          <button id="back" class="step" aria-label="Previous frame">‹</button>
+          <input type="range" id="frame" min="1" max="72" value="37" step="1" aria-label="Drill frame">
+          <button id="next" class="step" aria-label="Next frame">›</button>
+          <output id="out">37 / 72</output>
+          <select id="speed" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5" selected>½×</option><option value="1">1×</option></select>
+        </div>
+      </div>
+      <div class="imageNote"><span>Drag to orbit &nbsp;·&nbsp; Scroll or pinch to zoom</span><a href="README.md">Rig and motion notes ↗</a></div>
+    </div>
+    <aside class="panel" id="controls" hidden>
+      <small>59° cut &nbsp; / &nbsp; 48 Hz</small>
+      <h2 id="phase">Right foot planted</h2>
+      <p id="focus"></p>
+      <div class="grid" id="marks"><button data-at="8">Approach</button><button data-at="37">Plant</button><button data-at="46">Drive</button></div>
+      <div class="readout">
+        <div><span>Speed</span><b id="velocity"></b> <em>yd/s</em></div>
+        <div><span>Hip height</span><b id="hip"></b> <em>yd</em></div>
+        <div><span>Heading</span><b id="bearing"></b></div>
+      </div>
+      <div class="section"><div class="caption">Camera</div>
+        <div class="grid" id="views"><button data-mode="body">Full body</button><button data-mode="kit">Gear</button><button data-mode="boot">Footwork</button></div>
+      </div>
+      <div class="section"><div class="caption">Light <span id="elevation"></span></div>
+        <div class="grid two" id="lights"><button>Daylight</button><button>Low sun</button></div>
+      </div>
+      <div class="section"><div class="caption"><label for="number">Uniform</label><span>Jersey number</span></div>
+        <div class="kit" id="kits">
+          <button aria-label="Navy and gold" style="--jersey:#0a4188;--trim:#ffc02f"></button>
+          <button aria-label="Crimson and white" style="--jersey:#b31632;--trim:#fffcf1"></button>
+          <button aria-label="Pine and cream" style="--jersey:#065449;--trim:#ffefbf"></button>
+          <button aria-label="White and blue" style="--jersey:#f7fafc;--trim:#123e8a"></button>
+          <input id="number" type="number" min="0" max="99" value="15" aria-label="Jersey number">
+        </div>
+      </div>
+    </aside>
+  </div>
+  <p class="foot">Controlled drill with an original Hindsight player. The motion solver estimates joint positions and cleat contact. The stadium and lighting are rendered in the browser.</p>
+</main>
+</body>
+</html>

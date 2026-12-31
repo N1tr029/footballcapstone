@@ -42,8 +42,13 @@ if [[ "${1:-}" == "--api-only" ]]; then
   exit 0
 fi
 open "http://127.0.0.1:8000/demo"
-if [[ -d "runs/demo/Hindsight Desktop.app" ]]; then
-  open "$repo_dir/runs/demo/Hindsight Desktop.app"
+desktop="$repo_dir/runs/demo/Hindsight Desktop.app"
+varsity="$repo_dir/runs/varsity-desktop/Hindsight Desktop.app"
+if [[ -x "$varsity/Contents/MacOS/Hindsight" && "$varsity" -nt "$desktop" ]]; then
+  desktop="$varsity"
+fi
+if [[ -d "$desktop" ]]; then
+  open "$desktop"
 else
   echo "Browser review desk opened. Unity opens too; activate its license before the first build."
   open -a '/Applications/Unity/Hub/Editor/6000.6.3f1/Unity.app' \

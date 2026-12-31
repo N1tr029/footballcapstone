@@ -90,7 +90,9 @@ can have a timing offset, so verify key moments against the source.
 4. Click a player in **Sideline** or **Overhead** to see their recent path.
    Click again to clear it. **Labels** displays identities when available.
    **C** cycles through the available angles. **Player POV** and **Follow player**
-   let you select a subject.
+   let you select a subject. In **Follow player**, use the left and right arrows
+   in Camera view to orbit the player, and up and down to adjust the height.
+   Zoom in for footwork or a catch. Select **Follow player** again to reset the angle.
 5. Choose **Draw** to freeze the frame and mark either side of the screen. Use
    **Undo** or **Clear** to revise. These marks are temporary and clear when you
    change the viewing layout, camera or play.
@@ -166,9 +168,10 @@ timestamps, the detected snap and the platform video decoder.
 The app estimates jersey, pants, helmet and trim colors from several players
 across early frames of an uploaded play. Team A and Team B identify the two
 groups. Yellow and blue are fallbacks when the video lacks enough clear,
-distinct samples. The players share an animated rig with variations in pad
-width. The models illustrate posture and movement. Use the original film
-to check technique.
+distinct samples. The Varsity models share a rig with variations in pad width.
+Cuts, foot plants, catches and tackle poses are reconstructed from the tracks.
+Check the original film for precise foot contact, hand placement and technique.
+Unidentified players have blank jerseys until a number is available.
 
 Pause at a clear number. In **Sideline** or **Overhead**, click the player
 in the original reconstruction, enter a number from 0 to 99, and choose

@@ -6,8 +6,12 @@ The current Unity player opens the video library. Choose **Upload video** to
 review the original while tracking runs. Open the reconstructed clip when ready
 for synchronized film and 3D. See [film review and controls](film-review.md).
 Quit any earlier copy of Hindsight, then open
-`runs/situation-film/Hindsight Desktop.app` for the local Apple Silicon
-build with [scoreboard and defensive reads](film-review.md#review-the-game-situation).
+`runs/varsity-desktop/Hindsight Desktop.app` for the local Apple Silicon
+build with the Varsity athletes and [scoreboard and defensive reads](film-review.md#review-the-game-situation).
+The previous desktop build remains at `runs/situation-film/Hindsight Desktop.app`.
+On Windows extract the entire local `runs/varsity-desktop/Hindsight-Desktop-Windows-x64.zip`
+and open `Hindsight Desktop/Hindsight.exe`. Keep the adjacent data folder with the executable.
+These local builds are separate from the published November preview.
 The [situational review check](film-situations.md) covers fresh uploads,
 the earlier saved film set and manual fallback.
 

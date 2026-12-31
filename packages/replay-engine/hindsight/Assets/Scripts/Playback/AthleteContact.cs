@@ -1,0 +1,172 @@
+using System;
+using System.Numerics;
+
+namespace Hindsight.Playback
+{
+    // Projection in field space, followed by limb IK in player space.
+    // Rebuilt per sample so frame stepping and slow motion are deterministic.
+    internal sealed class AthleteContact
+    {
+        const int Shapes = 5;
+        readonly PlayTimeline play;
+        readonly AthleteMotion[] players;
+        readonly Vector3[] center, offset, shape;
+        readonly Quaternion[] yaw;
+        readonly float[] radius, mobility;
+        readonly int[] pairs;
+        int used;
+
+        public AthleteContact(PlayTimeline timeline, AthleteMotion[] motions)
+        {
+            play=timeline;
+            players=motions;
+            int n=players.Length;
+            center=new Vector3[n];
+            offset=new Vector3[n];
+            yaw=new Quaternion[n];
+            shape=new Vector3[n*Shapes];
+            radius=new float[n*Shapes];
+            mobility=new float[n];
+            pairs=new int[n*(n-1)];
+            for(int p=0;p<n;p++)
+            {
+                int k=p*Shapes;
+                bool heavy=AthleteTrack.IsLine(play.Players[p].position);
+                // Relative effective mass. Linemen resist displacement more.
+                mobility[p]=heavy ? .72f:1f;
+                radius[k]=heavy ? .195f:.181f;
+                radius[k+1]=heavy ? .218f:.193f;
+                radius[k+2]=radius[k+3]=heavy ? .161f:.144f;
+                radius[k+4]=heavy ? .207f:.184f;
+            }
+        }
+
+        Vector3 World(int p,Vector3 local)
+        {
+            if(mobility[p]<1) local*=new Vector3(1.165f,1,1.13f);
+            return center[p]+Vector3.Transform(local,yaw[p]);
+        }
+
+        Vector3 Local(int p,Vector3 delta)
+        {
+            var v=Vector3.Transform(delta,Quaternion.Conjugate(yaw[p]));
+            if(mobility[p]<1) v/=new Vector3(1.165f,1,1.13f);
+            return v;
+        }
+
+        public void Sample(float frame)
+        {
+            used=0;
+            for(int p=0;p<players.Length;p++)
+            {
+                var xy=play.PlayerPosition(p,frame);
+                center[p]=new Vector3(xy.x,0,xy.y);
+                yaw[p]=Quaternion.CreateFromAxisAngle(Vector3.UnitY,play.PlayerOrientation(p,frame)*((float)Math.PI/180));
+                offset[p]=Vector3.Zero;
+                players[p].Solve(frame);
+                var pose=players[p].Pose;
+                int k=p*Shapes;
+                shape[k]=World(p,pose[2].At(new Vector3(0,.175f,.055f)));
+                shape[k+1]=World(p,pose[1].At(Vector3.UnitY*.396f));
+                shape[k+2]=World(p,pose[6].Point);
+                shape[k+3]=World(p,pose[12].Point);
+                shape[k+4]=World(p,pose[0].Point);
+                for(int j=0;j<p;j++)
+                {
+                    if(Vector3.DistanceSquared(center[p],center[j])>4.84f) continue;
+                    pairs[used++]=p;
+                    pairs[used++]=j;
+                }
+            }
+        }
+
+        // A fixed tracked root and a bounded, mobile upper body. Project the
+        // deepest penetration per pair, with extra passes for crowded lines.
+        float Overlap(int a,int b,out Vector3 normal)
+        {
+            Vector3 baseline=center[b]-center[a];
+            baseline.Y=0;
+            float len=baseline.Length();
+            baseline=len>.001f ? baseline/len : Vector3.UnitX;
+            normal=baseline;
+            float depth=0;
+            for(int i=a*Shapes;i<(a+1)*Shapes;i++)
+            for(int j=b*Shapes;j<(b+1)*Shapes;j++)
+            {
+                Vector3 delta=shape[j]+offset[b]-shape[i]-offset[a];
+                float r=radius[i]+radius[j];
+                if(delta.LengthSquared()>=r*r) continue;
+                float horizontal=(float)Math.Sqrt(Math.Max(0,r*r-delta.Y*delta.Y));
+                delta.Y=0;
+                // Do not push crossed helmets further through one another.
+                var axis=delta+baseline*(.11f+Math.Max(0,-Vector3.Dot(delta,baseline)));
+                axis=Vector3.Normalize(axis);
+                float along=Vector3.Dot(delta,axis);
+                float d=(float)Math.Sqrt(Math.Max(0,horizontal*horizontal-delta.LengthSquared()+along*along))-along;
+                if(d>depth) {depth=d; normal=axis;}
+            }
+            return depth;
+        }
+
+        public float TotalOverlap()
+        {
+            float total=0;
+            for(int i=0;i<used;i+=2) total+=Overlap(pairs[i],pairs[i+1],out _);
+            return total;
+        }
+
+        Vector3 Limit(int p,Vector3 value)
+        {
+            // If separation would overextend a planted leg, sink the pelvis
+            // rather than dragging the shoe across the turf.
+            value.Y=0;
+            value/=Math.Max(1,value.Length()/.235f);
+            var local=Local(p,value);
+            var pose=players[p].Pose;
+            for(int i=3;i<=9;i+=6)
+            {
+                if(pose[i+2].Point.Y>.11f) continue;
+                var leg=pose[i].Point+local-pose[i+2].Point;
+                float y=(float)Math.Sqrt(Math.Max(0,.9178f*.9178f-leg.X*leg.X-leg.Z*leg.Z));
+                value.Y=Math.Min(value.Y,y-leg.Y);
+            }
+            return value;
+        }
+
+        public void Resolve()
+        {
+            for(int pass=0;pass<4;pass++)
+            {
+                for(int i=0;i<used;i+=2)
+                {
+                    int a=pairs[i],b=pairs[i+1];
+                    float d=Overlap(a,b,out var axis);
+                    if(d<.0005f) continue;
+                    Vector3 push=axis*(.93f*d/(mobility[a]+mobility[b]));
+                    offset[a]=Limit(a,offset[a]-push*mobility[a]);
+                    offset[b]=Limit(b,offset[b]+push*mobility[b]);
+                }
+            }
+            for(int p=0;p<players.Length;p++)
+            {
+                float strongest=0;
+                Vector3 target=Vector3.Zero;
+                for(int i=0;i<used;i+=2)
+                {
+                    int j=pairs[i]==p ? pairs[i+1] : pairs[i+1]==p ? pairs[i] : -1;
+                    if(j<0 || play.Players[j].club==play.Players[p].club) continue;
+                    var delta=shape[j*Shapes+1]+offset[j]-shape[p*Shapes+1]-offset[p];
+                    var front=Local(p,delta);
+                    float distance=delta.Length();
+                    if(distance<.001f || distance>1.01f || front.Z<=0) continue;
+                    float weight=Math.Min(1,(1.01f-distance)/.32f)*Math.Min(1,front.Z/distance*1.6f);
+                    if(weight<=strongest) continue;
+                    strongest=weight;
+                    var surface=shape[j*Shapes+1]+offset[j]-delta*((radius[j*Shapes+1]+.095f)/distance);
+                    target=Local(p,surface-center[p]);
+                }
+                players[p].Brace(Local(p,offset[p]),target,strongest,play.Players[p].side=="offense");
+            }
+        }
+    }
+}

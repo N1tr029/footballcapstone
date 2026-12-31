@@ -185,6 +185,7 @@ def test_cuda_desktop_prewarm_and_precision_cache(monkeypatch, tmp_path):
     yolo = lambda _: SimpleNamespace(predict=predict, predictor=predictor)
     cuda = SimpleNamespace(is_available=lambda: True, get_device_name=lambda: "GPU", synchronize=lambda: None)
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda))
+    monkeypatch.setitem(sys.modules, "torchvision", SimpleNamespace())
     monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=yolo))
     monkeypatch.setitem(sys.modules, "ultralytics.cfg", SimpleNamespace(DEFAULT_CFG_DICT={"half": False}))
     monkeypatch.setenv("HINDSIGHT_DESKTOP", "1")
@@ -209,3 +210,32 @@ def test_cuda_desktop_prewarm_and_precision_cache(monkeypatch, tmp_path):
     cuda.is_available = lambda: False
     assert [spec.key(s) for s in stages] == original
     assert len(calls) == 3
+
+
+def test_detector_mps_prewarm_reuses_blank_batch_predictor(tmp_path, monkeypatch):
+    from gridiron_tracking.detect.yolo import service_model
+    from types import SimpleNamespace
+    import sys
+
+    path = tmp_path / "yolo11s.pt"
+    path.touch()
+    calls = []
+    def predict(images, **kw):
+        assert len(images) == 4 and not any(image.any() for image in images)
+        calls.append((kw["device"],kw["half"]))
+
+    model = SimpleNamespace(parameters=lambda: iter([SimpleNamespace(dtype="float16")]))
+    predictor = SimpleNamespace(device="mps", model=SimpleNamespace(model=model))
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(
+        backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: True)),
+        mps=SimpleNamespace(synchronize=lambda: calls.append("sync"))))
+    monkeypatch.setitem(sys.modules, "torchvision", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "ultralytics.cfg", SimpleNamespace(DEFAULT_CFG_DICT={"half":False}))
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(
+        YOLO=lambda _: SimpleNamespace(predict=predict, predictor=predictor)))
+    monkeypatch.setenv("HINDSIGHT_DESKTOP", "1")
+    monkeypatch.setenv("HINDSIGHT_PREWARM_MPS", "1")
+    monkeypatch.delenv("HINDSIGHT_CUDA", raising=False)
+    assert service_model(path) is service_model(path, "mps")
+    service_model(path, "cpu")
+    assert calls == [("mps", True), "sync"]

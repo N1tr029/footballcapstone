@@ -1,9 +1,10 @@
 """Conservative airborne football sightings from colour and temporal motion.
 
 Brown pixels alone are not evidence: skin, helmets and broadcast graphics share
-that colour. Candidates must be isolated over turf, outside person boxes, and
-form a sustained moving trajectory after camera compensation. Missing hands and
-occlusions are deliberately left unknown. A dark ball blurred into green turf can
+that colour. Flights must start over turf, outside person boxes, and form a
+sustained moving trajectory after camera compensation. A masked approach
+needs a matching isolated silhouette. Occlusions are left unknown.
+A dark ball blurred into green turf can
 lose its hue. Check that separately against the preceding camera-aligned image.
 """
 
@@ -23,11 +24,16 @@ class Sighting:
     bbox: tuple[int, int, int, int]
     confidence: float
 
+    @property
+    def area(self):
+        left, top, right, bottom = self.bbox
+        return (right-left)*(bottom-top)
+
     def to_json(self):
         return asdict(self)
 
 
-def candidates(image, boxes, homography, frame):
+def candidates(image, boxes, homography, frame, *, ratio=1.):
     import cv2
 
     height, width = image.shape[:2]
@@ -44,25 +50,30 @@ def candidates(image, boxes, homography, frame):
     for x1, y1, x2, y2 in boxes:
         cv2.rectangle(mask, (max(0, int(x1) - 3), int(y1) - 3 - top),
                       (int(x2) + 3, int(y2) + 3 - top), 0, -1)
-    _, _, stats, centers = cv2.connectedComponentsWithStats(mask)
     out = []
-    _, _, widths, heights, areas = stats[1:].T
     # Thin brown compression fringes along diagonal stripes can have the
     # same bounding box and apparent motion as a football during a pan.
-    # Require a filled component and a solid core around its centroid.
-    possible = ((areas >= .40 * widths * heights)
-                & (areas >= 20 * scale ** 2) & (areas <= 650 * scale ** 2)
-                & (2 * widths >= heights) & (widths <= 3 * heights)
-                & (heights >= 5 * scale) & (widths >= 6 * scale))
-    for index in np.flatnonzero(possible) + 1:
-        x, y, w, h, _ = stats[index]
-        cx, cy = np.rint(centers[index]).astype(int)
+    # The colour mask is sparse. Inspect only plausible component crops
+    # rather than computing an integer label and statistics at every pixel.
+    contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+    for contour in contours:
+        x, y, w, h = cv2.boundingRect(contour)
+        if not (2*w >= h and w <= 3*h and h >= 5*scale and w >= 6*scale
+                and w*h <= 1625*scale**2):
+            continue
+        patch = mask[y:y+h, x:x+w]
+        moments = cv2.moments(patch, binaryImage=True)
+        area = moments["m00"]
+        if not max(.4*w*h, 20*scale**2) <= area <= 650*scale**2:
+            continue
+        px, py = x+moments["m10"]/area, y+moments["m01"]/area
+        cx, cy = round(px), round(py)
         radius = max(1, min(3, round(.2 * min(w, h))))
         core = mask[max(0, cy-radius):cy+radius+1, max(0, cx-radius):cx+radius+1]
         if 2 * np.count_nonzero(core) <= core.size:
             continue
         y += top
-        pixel = centers[index] + [0, top]
+        pixel = ((px+.5)*ratio-.5, (py+top+.5)*ratio-.5)
         ring = hsv[max(0, y-origin-pad):y-origin+h+pad, max(0, x-pad):x+w+pad]
         turf = ((ring[:, :, 0] >= 25) & (ring[:, :, 0] <= 95) & (ring[:, :, 1] >= 40))
         if turf.mean() < .45:
@@ -73,8 +84,9 @@ def candidates(image, boxes, homography, frame):
         xy = np.asarray(homography.to_field([pixel])).reshape(-1, 2)[0]
         if not (np.isfinite(xy).all() and 0 <= xy[0] <= 120 and 0 <= xy[1] <= 53.4):
             continue
+        bbox = tuple(round(float(v)*ratio) for v in (x,y,x+w,y+h))
         out.append(Sighting(frame, tuple(map(float, pixel)), tuple(map(float, xy)),
-                            (int(x), int(y), int(x+w), int(y+h)), float(turf.mean())))
+                            bbox, float(turf.mean())))
     return out
 
 
@@ -124,10 +136,8 @@ def link(candidates_by_frame, fps, min_sightings=6, audit=None, *, min_span=3.):
             for j, point in enumerate(observations):
                 displacement = np.linalg.norm(np.array(point.field) - last.field)
                 residual = np.linalg.norm(np.array(point.field) - predicted)
-                old_area = (last.bbox[2]-last.bbox[0]) * (last.bbox[3]-last.bbox[1])
-                area = (point.bbox[2]-point.bbox[0]) * (point.bbox[3]-point.bbox[1])
                 prediction_gate = 40 * dt + .35 if len(history) < 2 else max(.8, 25 * dt)
-                if displacement <= 40 * dt + .35 and residual <= prediction_gate and .35 < area/old_area < 2.8:
+                if displacement <= 40 * dt + .35 and residual <= prediction_gate and .35 < point.area/last.area < 2.8:
                     cost[i, j] = residual
         used = set()
         for i, j in zip(*linear_sum_assignment(cost)):
@@ -170,19 +180,17 @@ def link(candidates_by_frame, fps, min_sightings=6, audit=None, *, min_span=3.):
     return flights
 
 
-def _moving(image, boxes, h, frame, previous):
+def _moving(image, boxes, h, frame, previous, ratio, rim):
     """Find compact dark objects newly covering turf, without relying on hue."""
     import cv2
 
     height, width = image.shape[:2]
     top = int(height * .1)
-    ratio = width / 960
-    rows = int(height*.67/ratio)
-    if width < 320 or rows < 12 or rows > 1920:
+    if width < 320 or height < 20 or height > 2880:
         return None, []
-    small = cv2.resize(image[top:int(height*.77)], (960, rows))
+    small = image[top:int(height*.77)]
     gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-    view = np.array([[ratio, 0, 0], [0, ratio, top], [0, 0, 1.]])
+    view = np.array([[ratio, 0, 0], [0, ratio, top*ratio], [0, 0, 1.]])
     state = (frame, gray, h, view)
     if previous is None or frame != previous[0]+1:
         return state, []
@@ -190,52 +198,165 @@ def _moving(image, boxes, h, frame, previous):
         warp = np.linalg.inv(view) @ h.H @ previous[2].H_inv @ previous[3]
     except np.linalg.LinAlgError:
         return state, []
-    background = cv2.warpPerspective(previous[1], warp, gray.shape[::-1])
+    background = cv2.warpPerspective(previous[1], warp, gray.shape[::-1], flags=cv2.INTER_NEAREST)
     mask = cv2.inRange(cv2.subtract(background, gray), 18, 255) & cv2.inRange(gray, 8, 110)
-    for x1, y1, x2, y2 in boxes:
-        cv2.rectangle(mask, (int(x1/ratio), int((y1-top)/ratio)),
-                      (int(x2/ratio), int((y2-top)/ratio)), 0, -1)
-    _, _, stats, centers = cv2.connectedComponentsWithStats(mask)
+    # Skip the player's core. A stale mask can overlap a true free ball
+    # along its edge during a pan, so examine that margin separately.
+    core = np.zeros_like(mask)
+    for left, top_box, right, bottom in boxes:
+        pad = .3*(right-left)
+        cv2.rectangle(core, (int(left+pad), int(top_box-top)),
+                      (int(right-pad), int(bottom-top)), 1, -1)
+    _, _, stats, centers = cv2.connectedComponentsWithStatsWithAlgorithm(mask, 8, cv2.CV_32S, cv2.CCL_GRANA)
     _, _, w, v, area = stats[1:].T
     usable = ((area >= .42*w*v) & (area >= 9) & (area <= 150)
-              & (1.7*w >= v) & (w <= 2.35*v) & (v >= 4) & (w >= 4))
+              & (1.7*w >= v) & (w <= 3.5*v) & (v >= 4) & (w >= 4))
     found = []
-    for i in np.flatnonzero(usable)+1:
-        x, y, dx, dy, _ = stats[i]
-        cx, cy = np.rint(centers[i]).astype(int)
+    indices = np.flatnonzero(usable)+1
+    centers_xy = np.rint(centers[indices]).astype(np.int32)
+    for i, (cx, cy) in zip(indices.tolist(), centers_xy.tolist()):
+        x, y, dx, dy, _ = stats[i].tolist()
         pad = max(4, round(.6*max(dx,dy)))
-        if (x < pad or y < pad or x+dx+pad >= gray.shape[1] or y+dy+pad >= gray.shape[0]
-                or mask[cy-1:cy+2,cx-1:cx+2].mean() < 90 or gray[y:y+dy,x:x+dx].min() > 97):
+        if (core[cy,cx] or x < pad or y < pad or x+dx+pad >= gray.shape[1] or y+dy+pad >= gray.shape[0]
+                or cv2.countNonZero(mask[cy-1:cy+2,cx-1:cx+2]) < 4 or cv2.minMaxLoc(gray[y:y+dy,x:x+dx])[0] > 97):
             continue
         b, g, r = cv2.split(small[y-pad:y+dy+pad,x-pad:x+dx+pad].astype(np.int16))
         turf = float(((g>b+10) & (g>r-12) & (g>60)).mean())
         if turf < .7:
             continue
-        pixel = (centers[i]+.5)*ratio + [-.5, top-.5]
+        pixel = (centers[i]+[.5,top+.5])*ratio-.5
         field = h.to_field([pixel])[0]
         if 0 <= field[0] <= 120 and 0 <= field[1] <= 53.4:
-            bbox = (x*ratio, y*ratio+top, (x+dx)*ratio, (y+dy)*ratio+top)
-            found.append(Sighting(frame, tuple(map(float,pixel)), tuple(map(float,field)),
-                                  tuple(map(round,bbox)), turf))
+            bbox = (x*ratio, (y+top)*ratio, (x+dx)*ratio, (y+dy+top)*ratio)
+            point = Sighting(frame, tuple(map(float,pixel)), tuple(map(float,field)),
+                             tuple(map(round,bbox)), turf)
+            if any(l <= cx <= r and t <= cy+top <= b for l,t,r,b in boxes):
+                rim.append(point)
+            else:
+                found.append(point)
     return state, found
 
 
+def _extend(flight, bursts, rim, fps):
+    """Recover a blurred release across blockers and the last visible approach.
+
+    Neither a short burst nor a moving object inside a person box can start a
+    flight. A join needs a single smooth arc in camera-compensated coordinates.
+    Only measured components are appended. Never fill frames behind blockers.
+    """
+    first = flight[0]
+    options = []
+    for burst in bursts:
+        if len(burst) < 3:
+            continue
+        gap = first.frame - burst[-1].frame
+        if not 0 < gap <= round(.18*fps):
+            continue
+        # The linker can bridge a missing observation. Test only the last
+        # uninterrupted run leading into this flight. Never fill the break
+        # or try shorter alternatives to improve the fit.
+        start = len(burst)-1
+        while start and burst[start-1].frame + 1 == burst[start].frame:
+            start -= 1
+        burst = burst[start:]
+        if len(burst) < 3 or np.median([p.confidence for p in burst]) < .8:
+            continue
+        combined = burst + flight
+        t = np.array([p.frame-first.frame for p in combined])/fps
+        xy = np.array([p.field for p in combined])
+        elapsed = np.diff(t)
+        speeds = np.linalg.norm(np.diff(xy, axis=0), axis=1)/elapsed
+        if speeds.max() > 40 or speeds.min() < 6:
+            continue
+        fit = np.polyfit(t, xy, 2)
+        if np.linalg.norm(np.polyval(fit, t[:,None])-xy, axis=1).max() <= .20:
+            options.append(combined)
+    if len(options) == 1:
+        flight = options[0]
+    # Person masks can lag a fast pan by a frame. Check only one additional
+    # image, and require an isolated, size-matched silhouette against turf.
+    last = flight[-1]
+    if not rim.get(last.frame+1):
+        return flight
+    tail = flight[-6:]
+    t = [p.frame-last.frame for p in tail]
+    expected = np.polyval(np.polyfit(t, [p.field for p in tail], 2), 1.)
+    size = np.median([p.area for p in tail])
+    matches = [p for p in rim[last.frame+1]
+               if .45*size <= p.area <= 2.2*size
+               and np.linalg.norm(np.subtract(p.field, last.field))*fps <= 40
+               and np.linalg.norm(p.field-expected) < .16]
+    return flight + matches if len(matches) == 1 else flight
+
+
+def _release_bursts(first, motion, rim, fps, occupied):
+    """Allow a release to touch a lagging mask only in its first image.
+
+    Require two or more consecutive uncovered silhouettes after it. The
+    usual speed, density, uniqueness and joint arc tests still apply.
+    """
+    openings = []
+    for i in range(first-round(.18*fps)-2, first-2):
+        if not rim.get(i) or not motion.get(i+1) or not motion.get(i+2):
+            continue
+        pool = {i: rim[i], i+1: motion[i+1], i+2: motion[i+2]}
+        if occupied.isdisjoint(pool):
+            openings.extend(link(pool, fps, min_sightings=3, min_span=1.))
+    return openings
+
+
 def detect(frames, boxes_by_frame, registration, fps, audit=None):
-    pool, motion = {}, {}
+    return finalize([measure(frames, boxes_by_frame, registration)], fps, audit)
+
+
+def measure(frames, boxes_by_frame, registration, *, start=None):
+    """Measure a source-ordered chunk. Include the preceding frame for motion.
+
+    When start is given, earlier pixels supply context only. No observations
+    or confidence votes from the overlap are counted a second time.
+    """
+    import cv2
+
+    pool, motion, rim = {}, {}, {}
     previous = None
     for frame, image in frames.items():
         homography = registration.at(frame)
         if homography is not None:
-            boxes = boxes_by_frame.get(frame, [])
-            pool[frame] = candidates(image, boxes, homography, frame)
-            previous, motion[frame] = _moving(image, boxes, homography, frame, previous)
+            # Keep one common working resolution. Project only the component
+            # centres back to the original image before testing field geometry.
+            height, width = image.shape[:2]
+            ratio = width / 960 if width >= 320 and height <= 3*width else 1.
+            if ratio != 1.:
+                image = cv2.resize(image, (960, max(1, round(height/ratio))))
+            boxes = (np.asarray(boxes_by_frame.get(frame, [])) / ratio).tolist()
+            if start is not None and frame < start:
+                previous, _ = _moving(image, boxes, homography, frame, None, ratio, [])
+                continue
+            pool[frame] = candidates(image, boxes, homography, frame, ratio=ratio)
+            rim[frame] = []
+            previous, motion[frame] = _moving(image, boxes, homography, frame, previous, ratio, rim[frame])
+    return pool, motion, rim
+
+
+def finalize(parts, fps, audit=None):
+    """Join disjoint measurement chunks and solve trajectories once for the shot."""
+    pool, motion, rim = {}, {}, {}
+    for colors, moving, edges in parts:
+        if not pool.keys().isdisjoint(colors):
+            raise ValueError("overlapping ball measurement chunks")
+        pool.update(colors)
+        motion.update(moving)
+        rim.update(edges)
     flights = link(pool, fps, audit=audit)
     # A short snap crosses less field than a pass. Demand more independent
     # sightings, nearly uninterrupted motion and a smooth path. The second
     # detector never duplicates a flight already confirmed by colour.
     occupied = {p.frame: p for group in flights for p in group}
     added = 0
-    for group in link(motion, fps, min_sightings=7, min_span=2.):
+    bursts = link(motion, fps, min_sightings=3, min_span=1.)
+    for group in bursts:
+        if len(group) < 7 or np.linalg.norm(np.subtract(group[-1].field,group[0].field)) < 2.:
+            continue
         times = np.array([p.frame for p in group]) - group[0].frame
         if len(group) < .85*(times[-1]+1) or np.median([p.confidence for p in group]) < .8:
             continue
@@ -249,8 +370,18 @@ def detect(frames, boxes_by_frame, registration, fps, audit=None):
             continue
         flights.append(group)
         added += 1
+    original_count = sum(map(len, flights))
+    occupied_frames = {p.frame for group in flights for p in group}
+    bursts = [burst for burst in bursts if not any(p.frame in occupied_frames for p in burst)]
+    approaches = {i: [p for p in points if p.confidence >= .82] for i,points in rim.items()}
+    extended = []
+    for group in flights:
+        opening = _release_bursts(group[0].frame, motion, rim, fps, occupied_frames)
+        extended.append(_extend(group, bursts + opening, approaches, fps))
+    flights = extended
     if audit is not None:
         audit.update(confirmedFlights=len(flights), motionOnlyFlights=added,
+                     recoveredSightings=sum(map(len, flights))-original_count,
                      motionCandidates=sum(map(len,motion.values())))
     return sorted(flights, key=lambda group: group[0].frame)
 

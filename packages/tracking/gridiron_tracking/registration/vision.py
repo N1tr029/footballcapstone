@@ -957,7 +957,7 @@ def sanity_problems(
     return out
 
 
-def turf_overlap(img, h, spec: fieldmod.FieldSpec) -> float:
+def turf_overlap(img, h, spec: fieldmod.FieldSpec, *, masks=None) -> float:
     """What fraction of the projected field actually lands on grass.
 
     This exists because asking the model to check its own drawing does not work. Shown
@@ -977,7 +977,7 @@ def turf_overlap(img, h, spec: fieldmod.FieldSpec) -> float:
     from .lines import turf_mask
 
     hgt, wid = img.shape[:2]
-    turf = turf_mask(img)
+    turf = turf_mask(img) if masks is None else masks.turf
 
     # Sample the field on a grid, project, and ask how many landed on grass.
     xs = np.linspace(spec.goal_a, spec.goal_b, 24)
@@ -1023,8 +1023,8 @@ def paint_alignment(img, h, spec: fieldmod.FieldSpec, band_px: int = 6) -> float
 
 def _alignment_band(img, band_px=6):
     """One projection-independent paint mask for all fits to this image."""
-    from .lines import paint_mask, turf_mask
-    return _paint_band(paint_mask(img, turf_mask(img)), band_px)
+    from .lines import _turf_and_paint
+    return _paint_band(_turf_and_paint(img)[1], band_px)
 
 
 def _paint_band(paint, band_px=6):
@@ -1382,8 +1382,23 @@ def to_correspondences(
     return unique, notes
 
 
+@dataclass(frozen=True)
+class _PaintMasks:
+    """Projection-independent measurements of one reference image."""
+    turf: np.ndarray
+    band: np.ndarray
+    blurred: np.ndarray
+
+    @classmethod
+    def measure(cls, img):
+        import cv2
+        from .lines import _turf_and_paint
+        turf, mask = _turf_and_paint(img)
+        return cls(turf, _paint_band(mask), cv2.GaussianBlur(mask.astype(np.float32), (5, 5), 0))
+
+
 def snap_to_paint(img, h, spec: fieldmod.FieldSpec, rounds: int = 3,
-                  search_px: int = 26, min_points: int = 12):
+                  search_px: int = 26, min_points: int = 12, *, masks=None):
     """Pull a nearly-right fit onto the actual paint, and refuse to make it worse.
 
     A registration built from a vision reading is as precise as the reading, and a reading
@@ -1411,11 +1426,9 @@ def snap_to_paint(img, h, spec: fieldmod.FieldSpec, rounds: int = 3,
     except ImportError as e:  # pragma: no cover
         raise ImportError("this needs opencv") from e
     from .homography import Homography
-    from .lines import paint_mask, turf_mask
-
-    mask = paint_mask(img, turf_mask(img))
-    band = _paint_band(mask)
-    paint = cv2.GaussianBlur(mask.astype(np.float32), (5, 5), 0)
+    if masks is None:
+        masks = _PaintMasks.measure(img)
+    band, paint = masks.band, masks.blurred
     hgt, wid = img.shape[:2]
     best, best_score = h, _score_paint(band, h, spec)
 

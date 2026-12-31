@@ -4,7 +4,7 @@ from threading import get_ident
 import numpy as np
 import pytest
 
-from gridiron_tracking.registration import propagate, sideline, vision
+from gridiron_tracking.registration import lines, propagate, sideline, vision
 from gridiron_tracking.registration.homography import Homography
 
 
@@ -68,3 +68,94 @@ def test_pan_reuses_only_scores_for_selected_projection(monkeypatch, accept):
     assert sorted(bands) == [2, 4, 8, 10, 12]
     assert result["frames"] == 0 and reg.at(6) is None
     assert reg.at(12).H[0, 2] == -96. + (4 if accept else 0)
+
+
+def test_turf_shortcut_requires_a_strict_majority_and_preserves_ties():
+    import cv2
+
+    empty = np.zeros((100, 160), np.uint8)
+    center = empty.copy()
+    center[30:70, 60:100] = 255
+    diagonal = center.copy()
+    diagonal[10:30, 40:60] = 255
+    diagonal[70:90, 100:120] = 255
+    tie = center.copy()
+    tie[:40, :40] = 255
+    corner = tie.copy()
+    corner[40:60, :40] = 255
+    perimeter = np.full_like(center, 255)
+    perimeter[20:80, 20:140] = 0
+    perimeter |= center
+    for mask in (empty, center, diagonal, tie, corner, perimeter, 255 - center):
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+        expected = np.zeros_like(mask)
+        if n > 1:
+            expected[labels == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])] = 255
+        assert np.array_equal(lines._largest_turf(mask.copy()), expected)
+
+
+def test_joint_paint_mask_matches_independent_passes():
+    rng = np.random.default_rng(72)
+    image = rng.integers(0, 256, (192, 368, 3), dtype=np.uint8)
+    image[30:160, 55:325] = [45, 110, 60]
+    image[30:160, 120:125] = [240, 239, 245]
+    image[82:93, 120:125] = [200, 22, 34]
+    expected = lines.paint_mask(image, lines.turf_mask(image))
+    assert np.array_equal(lines._turf_and_paint(image)[1], expected)
+
+
+def test_turf_height_matches_pixel_percentiles_with_gaps_and_sparse_edges():
+    rng = np.random.default_rng(73)
+    mask = np.zeros((140, 256), np.uint8)
+    assert lines._turf_span(mask) is None
+    mask[4] = 255
+    mask[32:80] = 255
+    mask[139] = 255
+    assert lines._turf_span(mask) == tuple(np.percentile(np.nonzero(mask)[0], [2, 98]))
+    for _ in range(50):
+        sample = (rng.random(mask.shape) < .4).astype(np.uint8) * mask
+        assert lines._turf_span(sample) == tuple(np.percentile(np.nonzero(sample)[0], [2, 98]))
+
+
+def test_shared_paint_distinguishes_identical_number_insets_by_hashes(monkeypatch):
+    from gridiron_tracking.field import HIGH_SCHOOL
+    from gridiron_tracking.registration import paint_auto
+
+    images = {i: np.full((200, 500, 3), i, np.uint8) for i in range(7)}
+    stripes = [lines.FieldLine(i, 100*i, 100*i, 0, 200, 600) for i in range(5)]
+    masks = []
+
+    def labels(image, *args, **kwargs):
+        number, x = (40, 100) if image[0, 0, 0] else (30, 300)
+        return [{"number": number, "pixel": [x, 70]}], [[100., 70.], [300., 70.]], stripes
+
+    def fit(image, h, spec, **kwargs):
+        masks.append(kwargs["masks"])
+        return h, 7.
+
+    peaks = (np.array(HIGH_SCHOOL.hashes), np.array([12, 14]), [0, 1])
+    monkeypatch.setattr(paint_auto, "number_candidates", labels)
+    monkeypatch.setattr(paint_auto, "far_sideline", lambda _: (0., 10.))
+    monkeypatch.setattr(paint_auto, "image_registration", lambda *a: np.eye(3))
+    monkeypatch.setattr(paint_auto, "_hash_peaks", lambda *a: peaks)
+    monkeypatch.setattr(vision, "sanity_problems", lambda *a, **kw: [])
+    monkeypatch.setattr(vision, "snap_to_paint", fit)
+    monkeypatch.setattr(vision, "turf_overlap", lambda *a, **kw: .95)
+    result = paint_auto._calibrate(images, {}, 30, None, None, lambda _: None)
+    assert len(masks) == 2 and masks[0] is masks[1]
+    assert result.spec == HIGH_SCHOOL
+    assert result.evidence["hashSupport"] == {"NFL": 0, "NCAA": 0, "NFHS": 12}
+
+
+def test_quick_sideline_retries_low_contrast_candidate_at_full_resolution(monkeypatch):
+    from gridiron_tracking.registration import paint_auto
+    angles = []
+
+    def candidate(paint, turf, theta):
+        angles.append(theta)
+        return (.4, .1, 11.) if len(angles) == 1 else (.8, .08, 12.)
+
+    monkeypatch.setattr(paint_auto, "_sideline_candidate", candidate)
+    line = paint_auto.far_sideline(np.zeros((128, 256, 3), np.uint8), quick=True)
+    assert line == (.08, 12.)
+    assert angles == [np.pi / 900, np.pi / 1800]

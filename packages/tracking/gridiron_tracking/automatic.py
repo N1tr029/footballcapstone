@@ -54,7 +54,7 @@ def snap_from_positions(points, fps):
     return SnapEstimate(None,0.,"no sustained set-to-live transition found")
 
 
-def choose_formation(boxes, frames, registration, fps, capacity=11, before=None,allow_officials=False):
+def choose_formation(boxes, frames, registration, fps, capacity=11, before=None,allow_officials=False,*,prepared=None):
     """Choose the richest clear early formation; do not demand an invented 11/11.
 
     A full roster is a candidate inferred from detections and jersey separation,
@@ -70,7 +70,13 @@ def choose_formation(boxes, frames, registration, fps, capacity=11, before=None,
         extra=7 if allow_officials else 0
         if frame>end or not 8<=len(detections)<=capacity*2+extra:
             continue
-        colors={str(i):[c] for i,d in enumerate(detections) if (c:=kit_color(frames[frame],d)) is not None}
+        cache = prepared.get(frame, {}).get("colors", {}) if prepared else {}
+        colors = {}
+        for i, d in enumerate(detections):
+            rect = (d.x1,d.y1,d.x2,d.y2)
+            c = cache[rect] if rect in cache else kit_color(frames[frame],d)
+            if c is not None:
+                colors[str(i)] = [c]
         if len(colors)<len(detections)*.8:
             continue
         labels,centers=cluster_teams(colors)

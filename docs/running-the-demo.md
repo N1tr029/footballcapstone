@@ -19,6 +19,28 @@ Both versions include the same camera controls.
 The [situational review check](film-situations.md) covers fresh uploads,
 the earlier saved film set and manual fallback.
 
+On the configured RTX workstation use **Hindsight RTX**. Its local CUDA
+service uses a separate library. Keep `-force-gfx-direct` on the Windows
+shortcut. Rapidly reopening a shot in the default threaded renderer can
+crash Unity. Detection still uses the GPU. See the
+[Windows launcher notes](../apps/desktop/windows-cuda/launcher/README.md).
+
+For short uploads, the desktop can reuse the decoded frames while it
+checks for cuts. A provisional field and detector pass can start during
+that scan. It is used only if the final shot window and configuration
+match. Longer recordings and memory-constrained jobs keep the streaming
+decoder. Set `HINDSIGHT_SCAN_OVERLAP=0` to disable the provisional pass.
+Use `HINDSIGHT_SERIAL_TRACKING=1` to diagnose concurrency problems.
+The optional `FOOTBALL_FRAME_CACHE_MB` setting bounds decoded pixels.
+
+Compare **Replay ready** and **Split view** against the film duration
+from a fresh upload. Record service startup separately. The first visible
+film frame only measures playback latency. Check player matches against
+annotated film, since a field map on every frame says nothing about how
+many players were observed. Blank uniforms indicate unconfirmed numbers.
+The ball can move between visible sightings using an estimated path.
+That path alone cannot establish a completion.
+
 The earlier build at `runs/demo/Hindsight Desktop.app` is described in the
 [instant review report](instant-review.md). The archive
 `runs/demo/Hindsight-Review-Mac-AppleSilicon.zip` is an earlier build. The

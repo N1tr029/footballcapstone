@@ -121,7 +121,13 @@ def number_candidates(image,boxes=(),native=None, *, require_reference=False, re
         cv2.rectangle(mask,(max(0,x1-3),max(0,y1-3)),(x2+3,y2+3),0,-1)
     for line in lines:
         cv2.line(mask,(round(line.x_at(0)),0),(round(line.x_at(height)),height),0,max(3,round(width/240)))
-    _,_,stats,_=cv2.connectedComponentsWithStats(mask)
+    # Rows outside the possible number band have already been zeroed. Restore
+    # full-frame coordinates before comparing glyphs with the yard lines.
+    top, bottom = int(height*.14), int(height*.45)
+    if bottom <= top:
+        return [], [], lines
+    _,_,stats,_=cv2.connectedComponentsWithStats(mask[top:bottom])
+    stats[1:,1] += top
     glyphs=[s for s in stats[1:] if width*.006<=s[2]<=width*.09 and height*.015<=s[3]<=height*.07 and s[4]>=width*.09]
     labels=[];rows=[];regions=[]
     for index,line in enumerate(lines):
@@ -179,12 +185,28 @@ def number_candidates(image,boxes=(),native=None, *, require_reference=False, re
     return labels,rows,lines
 
 
-def far_sideline(image):
+def far_sideline(image, *, quick=False):
     import cv2
     height,width=image.shape[:2];hsv=cv2.cvtColor(image,cv2.COLOR_BGR2HSV)
-    paint=cv2.inRange(hsv,(0,0,140),(179,80,255));paint[int(height*.25):]=0
+    if height < 4 or width <= 60:
+        return None
+    paint=cv2.inRange(hsv[:height//4],(0,0,140),(179,80,255))
     turf=cv2.inRange(hsv,(25,40,35),(95,255,255))
-    lines=cv2.HoughLinesP(paint,1,np.pi/1800,100,minLineLength=int(width*.2),maxLineGap=30)
+    # A long white edge with grass only on its field side is already
+    # unambiguous at a fifth of a degree. Measure the original pixel endpoints
+    # and use the finer scan for short, occluded or low-contrast boundaries.
+    if quick:
+        winner = _sideline_candidate(paint, turf, np.pi/900)
+        if winner and winner[0] >= .75:
+            return winner[1:]
+    winner = _sideline_candidate(paint, turf, np.pi/1800)
+    return winner[1:] if winner else None
+
+
+def _sideline_candidate(paint, turf, theta):
+    import cv2
+    height, width = turf.shape
+    lines=cv2.HoughLinesP(paint,1,theta,100,minLineLength=int(width*.2),maxLineGap=30)
     candidates=[]
     for x1,y1,x2,y2 in (lines.reshape(-1,4) if lines is not None else []):
         if abs(x2-x1)<50 or abs((y2-y1)/(x2-x1))>.2:
@@ -195,7 +217,7 @@ def far_sideline(image):
         above=turf[np.clip(ys-15,0,height-1),xs].mean()/255
         if below>.65:
             candidates.append((below-above+abs(x2-x1)/width*.3,slope,intercept))
-    return max(candidates)[1:] if candidates else None
+    return max(candidates) if candidates else None
 
 
 def image_registration(source,target,source_boxes=(),target_boxes=()):
@@ -227,7 +249,7 @@ def calibrate(frames,boxes,*,fps,cache_dir,level=None,log=lambda *a:None,quick=F
 def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
     from ..field import NFL,NCAA,HIGH_SCHOOL
     from .homography import Homography,transform
-    from .vision import AutoRegistration,paint_alignment,turf_overlap,sanity_problems,snap_to_paint
+    from .vision import AutoRegistration, _PaintMasks, _score_paint, turf_overlap, sanity_problems, snap_to_paint
 
     order=sorted(frames);reference=None;reference_lines=[];row_points=[]
     votes=defaultdict(list);evidence=[];tried=0
@@ -235,9 +257,10 @@ def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
     # sampled index in this shot, including the eventual fixed reference.
     @cache
     def sideline_at(frame):
-        return far_sideline(frames[frame])
+        return far_sideline(frames[frame], quick=True) if quick else far_sideline(frames[frame])
 
     attempted_offsets = set()
+    masks = None
     samples = order[::max(1,round(fps/5))][:45]
     # Give a static, partially obscured number time to become readable.
     # Keep the same reference and retry the intervening images on failure.
@@ -317,7 +340,15 @@ def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
         specs=[NFL,NCAA,HIGH_SCHOOL]
         if level in ("nfl","college","high_school"):
             specs=[{"nfl":NFL,"college":NCAA,"high_school":HIGH_SCHOOL}[level]]
+        # NCAA and high school use the same outer dimensions and numeral
+        # inset. Fit each distinct stripe geometry once, then evaluate the
+        # measured hash peaks separately against each league's hash rows.
+        geometries = defaultdict(list)
         for spec in specs:
+            geometry = (spec.width, spec.length, spec.goal_a, spec.goal_b, spec.number_inset)
+            geometries[geometry].append(spec)
+        for levels in geometries.values():
+            spec = levels[0]
             pairs=[]
             for index,line in zip(offsets,reference_lines):
                 slope=(line.x_at_bottom-line.x_at_top)/(line.y_bottom-line.y_top)
@@ -332,11 +363,15 @@ def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
             problems=sanity_problems(h,(frames[reference].shape[1],frames[reference].shape[0]),spec,correspondences=pairs)
             if problems:
                 continue
-            h,score=snap_to_paint(frames[reference],h,spec)
-            turf=turf_overlap(frames[reference],h,spec)
+            if masks is None and len(geometries) > 1:
+                masks = _PaintMasks.measure(frames[reference])
+            shared = {} if masks is None else {"masks": masks}
+            h,score=snap_to_paint(frames[reference],h,spec,**shared)
+            turf=turf_overlap(frames[reference],h,spec,**shared)
             if np.isfinite(score) and score>=1.6 and turf>=.75:
                 peaks=_hash_peaks(frames[reference],h,spec)
-                results.append((_hash_support(peaks,spec),score,spec,h,pairs,turf,peaks))
+                for candidate in levels:
+                    results.append((_hash_support(peaks,candidate),score,candidate,h,pairs,turf,peaks))
         if results:
             # Long yard lines can give a high score at the wrong depth.
             # Prefer a fit with two confirmed hash rows over an unsupported
@@ -344,8 +379,10 @@ def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
             count,score,spec,h,pairs,turf,peaks=max(results,key=lambda r:(r[0],r[1]))
             adjusted,hashes=align_hashes(frames[reference],h,spec,peaks)
             if hashes is not None:
-                adjusted_score=paint_alignment(frames[reference],adjusted,spec)
-                adjusted_turf=turf_overlap(frames[reference],adjusted,spec)
+                if masks is None:
+                    masks = _PaintMasks.measure(frames[reference])
+                adjusted_score=_score_paint(masks.band,adjusted,spec)
+                adjusted_turf=turf_overlap(frames[reference],adjusted,spec,masks=masks)
                 if adjusted_turf>=.75 and adjusted_score>=max(1.6,score*.9):
                     h,score,turf=adjusted,adjusted_score,adjusted_turf
                 else:

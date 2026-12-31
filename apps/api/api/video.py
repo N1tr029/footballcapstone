@@ -429,9 +429,31 @@ def _automatic_detector(spec):
         spec.detect.conf = .10
 
 
+def _short_upload_spec(path, count):
+    """Only speculate on the same bundled fast detector used by _render_clip."""
+    from gridiron_tracking.clips import ClipSpec
+    spec = ClipSpec(name="scan", video=str(path), start=0, stop=count)
+    spec.register.mode = "auto"
+    spec.register.scan_frames = 0
+    spec.track.identity_mode = "flow"
+    _automatic_detector(spec)
+    if spec.detect.weights == "yolo11s.pt":
+        for base in (DATA_ROOT, REPO_ROOT / "data"):
+            weights = base / "models" / spec.detect.weights
+            if weights.is_file():
+                spec.detect.weights = str(weights)
+                return spec
+
+
 def _analyze_video(video_id):
-    started = time.perf_counter()
     _tracking()
+    from gridiron_tracking.video import upload_decode
+    with upload_decode(_short_upload_spec):
+        return _analyze_upload(video_id)
+
+
+def _analyze_upload(video_id):
+    started = time.perf_counter()
     from gridiron_tracking import shots
     from gridiron_tracking.clips import ClipSpec
     path=_video_path(video_id)
@@ -729,6 +751,13 @@ def _cached_review_summary(name,example,path,modified,size,spec_modified,model_m
             out, report = prepared(_example_track(name))
         else:
             out, report = _prepared(name)
+        return _summary_for_play(out, report)
+    except (ValueError, HTTPException) as error:
+        return {"analysisReady":False,"analysisBlockers":[str(error)]}
+
+
+def _summary_for_play(out, report):
+    try:
         mode, reason = _review_mode(out, report)
         ready = mode is not None
         blockers = [] if ready else [*report.blockers, *([reason] if reason else [])]
@@ -1013,7 +1042,7 @@ def _render_clip(name, spec_snapshot=None):
                 else:
                     problems.append("ffmpeg is unavailable; install it for browser-playable previews")
     before_review = time.perf_counter()
-    readiness = _public_play(name) if res.track is not None and res.track.frames else {}
+    readiness = _player_payload(name)[0] if res.track is not None and res.track.frames else {}
     timings = dict(getattr(res, "timings", {}))
     timings.update(preview=round(before_review-before_preview, 3),
                    review=round(time.perf_counter()-before_review, 3))
@@ -1144,7 +1173,9 @@ def _public_play(name, example=False):
         out, report = _prepared(name)
     from gridiron_tracking.video_play import document
     doc = document(out,report)
-    readiness = _review_summary(name, example=example)
+    # Reuse the very same prepared coordinates that produced the document.
+    # Reading and smoothing the track again here can also race a new edit.
+    readiness = _summary_for_play(out, report)
     doc["analysisReady"] = readiness.get("analysisReady",False)
     doc["analysisBlockers"] = readiness.get("analysisBlockers",[])
     doc["analysisMode"] = readiness.get("analysisMode")
@@ -1156,10 +1187,50 @@ def _public_play(name, example=False):
     return doc
 
 
+def _player_payload(name):
+    """Hand off one finished, immutable replay from the upload job to Unity.
+
+    Never cache inference inputs. Version the response by every editable
+    artifact, including replacement of a same-size file by atomic rename.
+    Long tracks and older clips without a source take the uncached path.
+    """
+    _name(name)
+    path = RUNS / name / "track.json"
+    spec = SPEC_DIR / f"{name}.json"
+    model = REPO_ROOT / "packages/counterfactual/models/short_motion.joblib"
+
+    def version(file):
+        st = file.stat()
+        return str(file), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+    try:
+        track_key = version(path)
+        spec_key = version(spec)
+        source = _source_path(_load_clip(name))
+        key = (track_key, spec_key, version(source), version(model) if model.is_file() else None)
+    except OSError:
+        return _encode_play(name)
+    if track_key[2] > 2_000_000:
+        return _encode_play(name)
+    return _latest_payload(name, key)
+
+
+@lru_cache(maxsize=1)
+def _latest_payload(name, version):
+    return _encode_play(name)
+
+
+def _encode_play(name):
+    doc = _public_play(name)
+    readiness = {k: doc.get(k) for k in
+                 ("analysisReady", "analysisMode", "analysisBlockers", "trackingQuality")}
+    return readiness, JSONResponse(doc).body
+
+
 @router.get("/clips/{name}/track", response_model=PlayDetail, summary="Hindsight play JSON, same contract as /plays/{id}")
 @router.get("/clips/{name}/tracking", response_model=PlayDetail, summary="Hindsight play JSON, produced by to_play_json")
 def track(name: str):
-    return JSONResponse(_public_play(name))
+    return Response(_player_payload(name)[1], media_type="application/json")
 
 
 @router.post("/clips/{name}/pass-review", summary="Supply a film-reviewed completed pass and its carriers")

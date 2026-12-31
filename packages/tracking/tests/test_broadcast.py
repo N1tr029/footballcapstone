@@ -182,6 +182,16 @@ def test_a_frame_with_only_one_line_is_skipped_not_guessed():
     assert len(got.samples) == 1, "a frame missing a line must not contribute"
 
 
+def test_sparse_marker_job_does_not_subsample_twice():
+    from gridiron_tracking.broadcast import infer_situation
+    image = _painted()
+    full = {k: image for k in range(33, 117, 2)}
+    camera = _Flat(.05)
+    result = infer_situation({k: full[k] for k in list(full)[::10]}, camera, sampled=True)
+    assert result == infer_situation(full, camera)
+    assert result["frames"] == 5
+
+
 def test_virtual_lines_beyond_goal_cannot_describe_down_and_distance(monkeypatch):
     from gridiron_tracking import broadcast
 

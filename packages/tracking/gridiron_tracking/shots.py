@@ -7,12 +7,10 @@ you a five-second window — they hand you a quarter, and a quarter is mostly no
 
 Two facts decide how this has to work.
 
-**The footage cannot be held in memory.** :func:`~gridiron_tracking.render._decode`
-builds ``dict[int, np.ndarray]``, which is fine for the 150 frames of a reference clip
-(414 MB) and impossible for the ~70,000 frames of a quarter (193 GB). So this pass holds
-one frame at a time, reduces it to a few numbers, and throws the pixels away. Everything
-here runs in linear time. Only small numeric descriptors for the current shot and
-summaries of completed shots accumulate.
+**Long recordings require bounded memory.** The scanner streams thumbnails and
+keeps compact descriptors for the current shot plus summaries of completed shots.
+For a short desktop upload that fits the available memory budget, the job may
+hold decoded frames for the tracker. It drops them on overflow or job exit.
 
 **A broadcast is a sequence of shots, not a video.** The camera cuts — to a replay, to
 the coach, to the crowd, to a graphic — and a homography propagated across a cut is not
@@ -237,7 +235,7 @@ def _isolated_foreground(is_turf):
                 and columns[:40].sum() + columns[120:].sum() < 64*80*.20)
 
 
-def _scan_images(cap, stride):
+def _scan_images(cap, stride, save=None):
     """Decode on one thread and prefetch at most six more thumbnails."""
     import cv2
 
@@ -247,12 +245,10 @@ def _scan_images(cap, stride):
             ok, frame = cap.read()
             if not ok:
                 return
+            if save is not None:
+                save.append(frame)
             if stride <= 1 or not i % stride:
-                # At 2:1 bilinear is a 2x2 box filter. Preserve the original
-                # thumbnail pixels and source indices for cut detection.
-                if frame.shape[:2] == (1080, 1920):
-                    frame = cv2.resize(frame, (960, 540))
-                yield i, cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA)
+                yield i, _thumbnail(frame, cv2)
             i += 1
 
     stream = decoded()
@@ -274,7 +270,7 @@ def _scan_images(cap, stride):
 def _descriptors(path: str | Path, stride: int = 1) -> Iterator[tuple[int, np.ndarray, float, float, float, float, float, float, float, int, bool]]:
     """Frame index, hue histogram, turf fraction, brightness, motion — one frame at a time.
 
-    The frame itself never leaves this function. That is the whole design constraint.
+    The desktop can share this decode with the same short upload's tracking job.
     """
     try:
         import cv2
@@ -284,33 +280,87 @@ def _descriptors(path: str | Path, stride: int = 1) -> Iterator[tuple[int, np.nd
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         raise FileNotFoundError(f"cannot open {path}")
-    prev_small = None
+    from .video import scan_sink, scan_finished
     try:
-        with closing(_scan_images(cap, stride)) as images:
-            for i, small in images:
-                hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-                h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-
-                is_turf = ((h >= TURF_HUE[0]) & (h <= TURF_HUE[1])
-                           & (s >= TURF_SAT_MIN) & (v >= TURF_VAL_MIN))
-                turf = float(is_turf.mean())
-                grid=float((is_turf[:88].reshape(4,22,4,40).mean(axis=(1,3))>.5).mean())
-                n_lab, _, stats, _ = cv2.connectedComponentsWithStats(
-                    (~is_turf).astype(np.uint8), 8)
-                blob = (float(stats[1:, cv2.CC_STAT_AREA].max() / is_turf.size)
-                        if n_lab > 1 else 0.0)
-                hist = cv2.calcHist([hsv], [0, 1], None, [24, 8], [0, 180, 0, 256])
-                hist = (hist / (hist.sum() or 1.0)).flatten()
-                bright = float(np.mean(v) / 255.0)
-                grey = (small[:, :, 0].astype(np.float32) + small[:, :, 1] + small[:, :, 2]) / 3
-                motion = 0.0 if prev_small is None else float(np.mean(np.abs(grey - prev_small)) / 255.0)
-                prev_small = grey
-                field_grid,field_blob=field_region(is_turf)
-                details = _field_details(stats) if turf > .3 and n_lab > 8 else 0
-                isolated = turf > .45 and blob > .075 and _isolated_foreground(is_turf)
-                yield i, hist, turf, bright, motion, grid, blob, field_grid, field_blob, details, isolated
+        save = scan_sink(path, cap)
+        if save is not None and save.block is not None and stride == 1:
+            from concurrent.futures.process import BrokenProcessPool
+            try:
+                result = _parallel_scan(cap, save)
+            except (BrokenProcessPool, OSError):
+                result = None
+            if result is not None:
+                yield from result
+                return
+            # Inaccurate metadata or changing frame sizes invalidate the
+            # speculative window. Reopen for a normal, complete linear read.
+            save.close()
+            cap.release()
+            cap = cv2.VideoCapture(str(path))
+            if not cap.isOpened():
+                raise OSError(f"cannot reopen {path}")
+            save = None
+        with closing(_scan_images(cap, stride, save)) as images:
+            yield from _features(images, cv2)
     finally:
         cap.release()
+        scan_finished()
+
+
+def _parallel_scan(cap, scan):
+    """Keep the decoder independent of thumbnail conversion and cut scoring."""
+    from .frame_workers import submit
+    pending = []
+    try:
+        for i in range(scan.count):
+            ok, frame = scan.read(cap, i)
+            if not ok or scan.path is None:
+                return None
+            scan.append(frame)
+            if (i+1) % 32 == 0 or i+1 == scan.count:
+                # A single leading image supplies the same previous-frame
+                # brightness and motion context at every chunk boundary.
+                start = i // 32 * 32
+                keys = range(max(0,start-1), i+1)
+                pending.append(submit(scan, "thumbnails", keys, start))
+        if cap.grab():
+            return None
+        scan.finish()
+        return [row for job in pending for row in job.result()]
+    finally:
+        scan.finish()
+
+
+def _thumbnail(frame, cv2):
+    if frame.shape[:2] == (1080, 1920):
+        frame = cv2.resize(frame, (960, 540))
+    return cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA)
+
+
+def _features(images, cv2):
+    prev_small = None
+    for i, small in images:
+        hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+        h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+
+        is_turf = ((h >= TURF_HUE[0]) & (h <= TURF_HUE[1])
+                   & (s >= TURF_SAT_MIN) & (v >= TURF_VAL_MIN))
+        turf = float(is_turf.mean())
+        grid=float((is_turf[:88].reshape(4,22,4,40).mean(axis=(1,3))>.5).mean())
+        n_lab, _, stats, _ = cv2.connectedComponentsWithStats(
+            (~is_turf).astype(np.uint8), 8)
+        blob = (float(stats[1:, cv2.CC_STAT_AREA].max() / is_turf.size)
+                if n_lab > 1 else 0.0)
+        hist = cv2.calcHist([hsv], [0, 1], None, [24, 8], [0, 180, 0, 256])
+        hist = (hist / (hist.sum() or 1.0)).flatten()
+        bright = float(np.mean(v) / 255.0)
+        grey = (small[:, :, 0].astype(np.float32) + small[:, :, 1] + small[:, :, 2]) / 3
+        motion = 0.0 if prev_small is None else float(np.mean(np.abs(grey - prev_small)) / 255.0)
+        prev_small = grey
+        field_grid,field_blob=field_region(is_turf)
+        details = _field_details(stats) if turf > .3 and n_lab > 8 else 0
+        isolated = turf > .45 and blob > .075 and _isolated_foreground(is_turf)
+        yield i, hist, turf, bright, motion, grid, blob, field_grid, field_blob, details, isolated
 
 
 def _dissolves(distances, threshold, fps, min_frames=MIN_SHOT_FRAMES):
@@ -395,7 +445,7 @@ def _camera_windows(values, fps):
 def segment(path: str | Path, fps: float | None = None,
             cut_distance: float = CUT_DISTANCE,
             min_frames: int = MIN_SHOT_FRAMES) -> list[Shot]:
-    """Split continuous footage into shots in one pass without retaining pixels."""
+    """Split continuous footage into shots in one pass with bounded decoded storage."""
     try:
         import cv2
     except ImportError as e:  # pragma: no cover

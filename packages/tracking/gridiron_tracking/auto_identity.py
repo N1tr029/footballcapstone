@@ -154,16 +154,19 @@ def resample(roster,boxes,registration,*,fps,snap,first,last,rate=10,hidden_feet
     from . import kinematics
     times=np.arange(math.ceil((first-snap)/fps*rate),math.floor((last-snap)/fps*rate)+1)/rate
     output=[TrackingFrame(t=round(float(t),3),events=["ball_snap"] if abs(t)<1e-9 else []) for t in times]
-    for pid in roster:
-        observed=[]
-        hidden = (hidden_feet or {}).get(pid, ())
-        for frame,identities in sorted(boxes.items()):
-            if pid not in identities or frame in hidden:
-                continue
-            x1,y1,x2,y2=identities[pid]
-            xy=registration.to_field(frame,[[(x1+x2)/2,y2]])[0]
+    # Apply each frame's ground-plane projection once to all visible feet.
+    by_player = {pid: [] for pid in roster}
+    for frame, identities in sorted(boxes.items()):
+        feet = {pid: ((x1+x2)/2,y2) for pid,(x1,y1,x2,y2) in identities.items()
+                if pid in roster and frame not in (hidden_feet or {}).get(pid, ())}
+        if not feet:
+            continue
+        points = registration.to_field(frame,list(feet.values()))
+        for pid,xy in zip(feet,points,strict=True):
             if np.isfinite(xy).all() and -5<=xy[0]<=125 and -5<=xy[1]<=58:
-                observed.append(((frame-snap)/fps,xy))
+                by_player[pid].append(((frame-snap)/fps,xy))
+    for pid, observed in by_player.items():
+        hidden = (hidden_feet or {}).get(pid, ())
         if not observed:
             continue
         ts=np.array([t for t,_ in observed]);xy=np.array([p for _,p in observed]);indices=[];path=[]
@@ -198,8 +201,57 @@ def resample(roster,boxes,registration,*,fps,snap,first,last,rate=10,hidden_feet
     return output
 
 
+def prepare_association(pixels, boxes, fps, *, sample=None, panels=False):
+    """Prepare image-only features while the field and teams remain unknown.
+
+    A chunk of detections may arrive before the camera is solved. Use the full
+    sample schedule to identify the adjacent images in each direction. A
+    later cut, gap or occlusion always falls back to the same live estimator.
+    No source frames, team labels or player assignments are retained here.
+    Optional compact number panels are indexed by the exact source crop.
+    """
+    import cv2
+    from .detect.color import kit_colors
+    from .identity import _flow_boxes
+
+    ticks = sorted(boxes if sample is None else sample)
+    result = {}
+    gray = {}
+    for i, f in enumerate(ticks):
+        if f not in boxes or f not in pixels:
+            continue
+        image = pixels[f]
+        # Sideline crowds can contribute dozens of small crops per frame.
+        # Budget only the prefetch, never the tracker, by apparent body size.
+        height = image.shape[0]
+        bodies = {(d.x1,d.y1,d.x2,d.y2): d for d in boxes[f]
+                  if d.height >= .05*height and d.width >= 4 and d.score >= .1
+                  and (d.y2 >= .18*height or d.height >= .08*height)}
+        if not bodies:
+            continue
+        colors = dict(zip(bodies, kit_colors(image, list(bodies.values()))))
+        motion = {}
+        # Formation selection considers only the first two seconds of film.
+        neighbors = ticks[i+1:i+2]
+        if i and f <= ticks[0]+2*fps:
+            neighbors.append(ticks[i-1])
+        gray = {k:v for k,v in gray.items() if k == f or k in neighbors}
+        for other in neighbors:
+            if other in pixels:
+                for k in (f, other):
+                    if k not in gray:
+                        gray[k] = cv2.cvtColor(pixels[k], cv2.COLOR_BGR2GRAY)
+                moved = _flow_boxes(gray, f, other, list(bodies))
+                motion[other] = dict(zip(bodies, moved))
+        result[f] = {"motion": motion, "colors": colors}
+        if panels:
+            from .jerseys import prepare_panels
+            result[f]["panels"] = prepare_panels(image, bodies)
+    return result
+
+
 def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
-          backward=True,jerseys=True,role_check=True,detector_spec=None,role_model=None,field_cuts=None,snap_known=True,log=lambda *a:None,fast=False,timings=None):
+          backward=True,jerseys=True,role_check=True,detector_spec=None,role_model=None,field_cuts=None,snap_known=True,log=lambda *a:None,fast=False,timings=None,prepared=None,submit_jerseys=None):
     from .automatic import choose_formation
     from .identity import from_video
     from .sam_video import track_boxes
@@ -218,7 +270,7 @@ def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
         candidates=formation_candidates(frames,boxes,registration,fps,field_cuts)
         try:
             anchor=choose_formation(candidates,frames,registration,fps,capacity,
-                                    before=snap if snap_known else None)
+                                    before=snap if snap_known else None, prepared=prepared)
             boxes[anchor]=candidates[anchor]
             role_evidence={"available":True,"method":"on-field geometry and repeated striped-shirt checks",
                            "initialPeople":len(candidates[anchor]),"tiled":False}
@@ -226,7 +278,8 @@ def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
             pass  # Unclear or overcrowded views still get the local model check.
     if role_evidence is None:
         seeds = {f:[d for d in ds if d.score >= .14] for f,ds in boxes.items()} if fast else boxes
-        anchor=choose_formation(seeds,frames,registration,fps,capacity,before=snap if snap_known else None,allow_officials=role_check)
+        anchor=choose_formation(seeds,frames,registration,fps,capacity,before=snap if snap_known else None,
+                                allow_officials=role_check,prepared=prepared)
         boxes[anchor] = seeds[anchor]
     if role_check and role_evidence is None:
         from .athlete_roles import refine
@@ -272,7 +325,8 @@ def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
     if fast:
         from .flow_identity import associate
         tracked,observation_checks = associate(frames, {**proposals, anchor: boxes[anchor]},
-            registration, roster, anchor, fps, log, capacity=capacity, bounds=field_cuts)
+            registration, roster, anchor, fps, log, capacity=capacity, bounds=field_cuts,
+            prepared=prepared)
         reconciliations, reacquisitions = [], []
         method = "formation with bidirectional optical flow and unique detector assignments"
         note = "Image motion predicts search areas. Assigned boxes support samples. Same-kit crossings can switch identities."
@@ -305,6 +359,12 @@ def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
             from .reacquisition import recover
             reacquisitions=recover(tracked,original_masks,boxes,frames,fps=fps,weights=weights,
                 cache_dir=cache_dir,log=log,registration=registration)
+    if jerseys and submit_jerseys is not None:
+        # The association is now final. Number reading can overlap resampling,
+        # geometry checks and ball analysis, which never consume jersey labels.
+        from copy import deepcopy
+        submit_jerseys(_number_reads, PlayTrack(roster=deepcopy(roster)), tracked,
+                       boxes, fps, cache_dir, prepared)
     hidden = _hidden_feet(tracked, fps) if fast else {}
     if hidden:
         observation_checks["hiddenFeet"] = {pid: sorted(keys) for pid, keys in hidden.items()}
@@ -321,19 +381,30 @@ def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
             "note":note}})
     timings["identity"] = round(time.perf_counter()-started, 3)
     started = time.perf_counter()
-    if jerseys:
-        from .jerseys import annotate
-        ocr_boxes={}
-        for frame,people in tracked.items():
-            detections=boxes.get(frame,[])
-            pids=list(people)
-            if not detections or not pids:
-                continue
-            proposals=[[d.x1,d.y1,d.x2,d.y2] for d in detections]
-            overlap=np.array([[iou(people[pid],b) for b in proposals] for pid in pids])
-            rows,cols=linear_sum_assignment(1-overlap)
-            ocr_boxes[frame]={pids[i]:proposals[j] for i,j in zip(rows,cols)
-                if overlap[i,j]>.35 and detections[j].score>.5}
-        annotate(out,frames,ocr_boxes,fps=fps,cache_dir=Path(cache_dir)/"ocr",log=log)
+    if jerseys and submit_jerseys is None:
+        _number_reads(out, tracked, boxes, fps, cache_dir, prepared, frames, log)
     timings["jerseys"] = round(time.perf_counter()-started, 3)
+    return out
+
+
+def _number_reads(out, tracked, boxes, fps, cache_dir, prepared, frames, log):
+    from .jerseys import annotate
+    ocr_boxes={}
+    for frame,people in tracked.items():
+        detections=boxes.get(frame,[])
+        pids=list(people)
+        if not detections or not pids:
+            continue
+        proposals=[[d.x1,d.y1,d.x2,d.y2] for d in detections]
+        a=np.asarray([people[pid] for pid in pids],float)[:,None,:]
+        b=np.asarray(proposals,float)[None,:,:]
+        wh=np.maximum(0,np.minimum(a[...,2:],b[...,2:])-np.maximum(a[...,:2],b[...,:2]))
+        area=wh[...,0]*wh[...,1]
+        overlap=area/np.maximum(1.,(a[...,2]-a[...,0])*(a[...,3]-a[...,1])+
+                                (b[...,2]-b[...,0])*(b[...,3]-b[...,1])-area)
+        rows,cols=linear_sum_assignment(1-overlap)
+        ocr_boxes[frame]={pids[i]:proposals[j] for i,j in zip(rows,cols)
+            if overlap[i,j]>.35 and detections[j].score>.5}
+    options = {"prepared": prepared} if prepared else {}
+    annotate(out,frames,ocr_boxes,fps=fps,cache_dir=Path(cache_dir)/"ocr",log=log, **options)
     return out

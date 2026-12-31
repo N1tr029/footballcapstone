@@ -5,6 +5,8 @@ flow predicts the *next search location*, never a measured player position.
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
@@ -17,6 +19,8 @@ def deduplicate(detections):
     keep = []
     for d in sorted(detections, key=lambda a: -a.score):
         for p in keep:
+            if p.x2 <= d.x1 or d.x2 <= p.x1 or p.y2 <= d.y1 or d.y2 <= p.y1:
+                continue
             width = max(0., min(p.x2, d.x2) - max(p.x1, d.x1))
             height = max(0., min(p.y2, d.y2) - max(p.y1, d.y1))
             area = min(p.width*p.height, d.width*d.height)
@@ -99,16 +103,18 @@ def formation_candidates(frames, boxes, registration, fps, field_cuts):
     return {f:[d for d,p in pairs if not official(f,p)] for f,pairs in candidates.items()}
 
 
-def _observations(frame, image, detections, registration):
+def _observations(frame, image, detections, registration, prepared=None):
     if not detections:
         return []
     field = registration.to_field(frame, [d.bottom_center for d in detections])
     result = []
+    colors = prepared.get(frame, {}).get("colors", {}) if prepared else {}
     for d, xy in zip(detections, field):
         if not np.isfinite(xy).all() or d.height < 8 or d.width < 4:
             continue
-        color = kit_color(image, d)
-        result.append((np.asarray(xy), (d.x1, d.y1, d.x2, d.y2), color, d.score))
+        box = (d.x1, d.y1, d.x2, d.y2)
+        color = colors[box] if box in colors else kit_color(image, d)
+        result.append((np.asarray(xy), box, color, d.score))
     return result
 
 
@@ -806,10 +812,31 @@ def _contact_patch(image, expected, other, axis, separation):
     return offset if max(abs(offset)) < .46 else None
 
 
-def associate(frames, boxes, registration, roster, anchor, fps, log, *, capacity=None, bounds=None):
+def _prepared_flow(frames, previous, current, rects, prepared, seen=None, pyramid=None):
+    """Use exact feature motion for matching crops. Propagate missed boxes live."""
+    cached = prepared.get(previous, {}).get("motion", {}).get(current, {})
+    if not cached:
+        return _flow_boxes(frames, previous, current, rects)
+    # Restrict the lower-resolution search to missing tracks on the
+    # Windows CUDA profile. It can change re-entry decisions on Metal.
+    groups = (False,) if seen is None else (False, True)
+    cached = dict(cached)
+    for dormant in groups:
+        missing = [box for j, box in enumerate(rects)
+                   if tuple(box) not in cached and (seen is None or (seen[j] != previous) == dormant)]
+        if missing:
+            options = {"pyramid": pyramid} if pyramid is not None else {}
+            if dormant:
+                options["coarse"] = True
+            moved = _flow_boxes(frames, previous, current, missing, **options)
+            cached.update(zip(map(tuple, missing), moved))
+    return [cached[tuple(box)] for box in rects]
+
+
+def associate(frames, boxes, registration, roster, anchor, fps, log, *, capacity=None, bounds=None, prepared=None):
     """Optionally extend an incomplete roster with verified edge entrants."""
     ids = list(roster)
-    seeds = _observations(anchor, frames[anchor], boxes[anchor], registration)
+    seeds = _observations(anchor, frames[anchor], boxes[anchor], registration, prepared)
     if len(seeds) != len(ids):
         raise ValueError("formation contains a player without a usable field point")
     tracked = {anchor: {pid: seed[1] for pid, seed in zip(ids, seeds)}}
@@ -821,12 +848,14 @@ def associate(frames, boxes, registration, roster, anchor, fps, log, *, capacity
         samples = [color for t, color in zip(teams, colors) if t == team and color is not None]
         if samples:
             centers[team] = np.median(samples, axis=0)
+    coarse_search = os.name == "nt" and os.getenv("HINDSIGHT_CUDA") == "1"
     audit = dict(matches=0, reacquired=0, rejectedAmbiguous=0)
     # Track outwards from the formation, so pre-snap motion never depends on
     # post-snap identities. Any distinct edge entrants are checked later.
     for order in ([f for f in sorted(boxes) if f > anchor],
                   [f for f in sorted(boxes, reverse=True) if f < anchor]):
         previous = anchor
+        pyramid = {}
         positions = np.array([seed[0] for seed in seeds], float)
         velocity = np.zeros_like(positions)
         seen = np.full(len(ids), anchor)
@@ -835,11 +864,12 @@ def associate(frames, boxes, registration, roster, anchor, fps, log, *, capacity
             tracked[f] = {}
             if len(tracked) % 12 == 0:
                 log(f"    player association: {len(tracked)}/{len(boxes)} samples")
-            obs = _observations(f, frames[f], deduplicate(boxes[f]), registration)
+            obs = _observations(f, frames[f], deduplicate(boxes[f]), registration, prepared)
             observations[f] = obs
             if not obs:
                 continue
-            flow = _flow_boxes(frames, previous, f, rects)
+            flow = (_prepared_flow(frames, previous, f, rects, prepared, seen if coarse_search else None, pyramid)
+                    if prepared else _flow_boxes(frames, previous, f, rects))
             xy = np.array([item[0] for item in obs])
             dt = (f - seen)/fps
             # Players disappear behind blockers while changing direction.

@@ -22,6 +22,8 @@ def main():
     args.data_dir=args.data_dir.expanduser().resolve();args.data_dir.mkdir(parents=True,exist_ok=True)
     os.environ['HINDSIGHT_RESOURCE_ROOT']=str(resources)
     os.environ['HINDSIGHT_DESKTOP']='1'
+    if sys.platform == "darwin":
+        os.environ.setdefault("HINDSIGHT_PREWARM_MPS", "1")
     os.environ['YOLO_OFFLINE']='true'
     os.environ['YOLO_AUTOINSTALL']='false'
     os.environ['HINDSIGHT_DATA_DIR']=str(args.data_dir)
@@ -46,18 +48,42 @@ def main():
         return
     # Limit nested parallelism under Unity. The decoder, camera, detector
     # and foreground film player already have independent work to run.
+    cuda = os.name == "nt" and os.getenv("HINDSIGHT_CUDA") == "1"
+    if cuda:
+        os.environ.setdefault("OMP_NUM_THREADS", "1")
+        os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+        # Keep GPU submission responsive during CPU analysis.
+        sys.setswitchinterval(.0005)
+        # The imported inference stack has a large, long-lived Python graph.
+        # Avoid repeatedly scanning it while allocating short-lived boxes.
+        import gc
+        gc.set_threshold(6000, 15, 15)
     import cv2
-    cv2.setNumThreads(min(2, cv2.getNumThreads()))
+    cv2.setNumThreads(1 if cuda else min(2, cv2.getNumThreads()))
     import uvicorn
     from api.main import app
     # Import the local inference runtime while Unity opens the library. The
     # import lock also covers the case where a user selects film immediately.
-    # The optional CUDA desktop profile also primes the predictor on blank pixels.
+    # Both GPU profiles prime the predictor on blank pixels.
     import threading
     def load_detector():
         try:
+            if cuda:
+                if os.getenv("HINDSIGHT_CPU_WORKERS", "1") != "0":
+                    try:
+                        from gridiron_tracking import frame_workers
+                        frame_workers.start()
+                    except Exception as exc:
+                        print(f"Using in-process frame analysis: {exc}", file=sys.stderr)
+                # Keep imports out of the first job. No footage is opened here.
+                import scipy.signal
+                if (resources / "packages/tracking/models/carrier.joblib").is_file():
+                    from sklearn.ensemble import HistGradientBoostingClassifier
+                from gridiron_tracking import auto_identity, render, shots, video_play
             from gridiron_tracking.detect.yolo import service_model
             service_model(resources / "data/models/yolo11s.pt")
+            if cuda:
+                gc.collect()
         except Exception as exc:
             print(f"Detector preload unavailable: {exc}", file=sys.stderr)
     if (resources / "data/models/yolo11s.pt").is_file():

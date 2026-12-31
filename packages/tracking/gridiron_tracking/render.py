@@ -43,7 +43,7 @@ from .clips import RUN_DIR, ClipSpec
 from .contract import Ball, PlayTrack
 from .detect import Detection
 from .pipeline import PipelineConfig, PipelineResult, run as run_pipeline
-from .video import VideoSource, VideoFrames
+from .video import VideoSource, VideoFrames, scanned_pixels, ScanPixels
 from .storage import atomic_json
 
 TEAM_COLORS = {"teamA": (242, 169, 59), "teamB": (79, 208, 242), "other": (150, 150, 150)}
@@ -142,13 +142,23 @@ def _decode(spec: ClipSpec, log) -> tuple[VideoFrames, float, int]:
     try:
         fps = spec.fps or src.info.fps
         start, stop = spec.window(src.info.n_frames)
-        frames = VideoFrames(src, start, stop, spec.step, max_bytes=budget)
+        shared = scanned_pixels(spec.video, start, stop) if desktop_flow else None
+        frames = VideoFrames(src, start, stop, spec.step, max_bytes=shared.limit if shared else budget)
         # Prioritize samples reused by the tracker, OCR, paint and export.
         # Sequential discovery still checks the full readable prefix.
-        if desktop_flow:
+        if shared:
+            for i in frames.indices:
+                if shared.frames[i] is not None:
+                    frames._remember(i, shared.frames[i])
+        elif desktop_flow:
             reusable = set(_sample_frames(frames.indices, fps))
             reusable.update(frames.indices[::max(1,round(fps/4))])
             reusable.update(frames.indices[::max(1,len(frames)//10)])
+            # Keep the original broadcast checks too when the detector and
+            # paint samples all fit. Otherwise give precedence to the tracker.
+            with_markers = reusable.union(frames.indices[::10])
+            if len(with_markers) * src.info.width * src.info.height * 3 <= budget:
+                reusable = with_markers
             frames.discover_available(keep=reusable)
         else:
             frames.discover_available()
@@ -274,6 +284,10 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
         return prop
 
     def concurrent_motion():
+        if isinstance(frames, ScanPixels) and frames.keep is None:
+            return motion(frames, boxes.motion)
+        if isinstance(frames, VideoFrames) and len(frames.cache) == len(frames):
+            return motion(dict(frames.cache), boxes.motion)
         with VideoSource(spec.video) as decoder:
             images = VideoFrames(decoder, ordered[0], ordered[-1]+1, max_bytes=1)
             return motion(images, boxes.motion)
@@ -310,11 +324,13 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
         if spec.track.identity_mode == "flow":
             # All source frames have camera motion. Fit painted lines at 4 Hz
             # and blend the residual correction on the moving ground plane.
-            source = VideoSource(spec.video)
-            try:
-                hz = spec.fps or source.info.fps
-            finally:
-                source.close()
+            if isinstance(frames, ScanPixels):
+                hz = frames.fps
+            elif isinstance(frames, VideoFrames):
+                hz = spec.fps or frames.source.info.fps
+            else:
+                with VideoSource(spec.video) as source:
+                    hz = spec.fps or source.info.fps
             prop.resnap(frames, field_spec, log=log, stride=max(1, round(hz/4)))
         else:
             prop.resnap(frames, field_spec, log=log)
@@ -380,11 +396,13 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log,b
         # The deterministic paint solver requires repeated number readings and
         # a checked fit. Avoid a full vision-model pass when that already succeeds.
         from .registration.paint_auto import calibrate
-        source = VideoSource(spec.video)
-        try:
-            fps = spec.fps or source.info.fps
-        finally:
-            source.close()
+        if isinstance(frames, ScanPixels):
+            fps = frames.fps
+        elif isinstance(frames, VideoFrames):
+            fps = spec.fps or frames.source.info.fps
+        else:
+            with VideoSource(spec.video) as source:
+                fps = spec.fps or source.info.fps
         rects = _camera_masks(boxes, sorted(frames), True)
         log("    anchor: checking field numbers against the painted lines")
         try:
@@ -888,9 +906,11 @@ def _carrier(spec: ClipSpec, track: PlayTrack, log):
     return xy
 
 
-def _flight(video, start, stop, masks, registration, fps):
+def _flight(video, start, stop, masks, registration, fps, pixels=None):
     from .ball_motion import detect
     audit = {}
+    if pixels is not None:
+        return detect(pixels, masks, registration, fps, audit=audit), audit
     with VideoSource(video) as source:
         # This scan uses each frame exactly once. Do not contend for the
         # player's LRU, share its decoder or hold a second HD clip in memory.
@@ -1085,11 +1105,98 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
     res.timings["decode"] = round(time.perf_counter() - start, 3)
     try:
         from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="hindsight-analysis") as pool:
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="hindsight-analysis") as pool:
             return _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool)
     finally:
         if hasattr(frames, "close"):
             frames.close()
+
+
+class _ScanWork:
+    '''Overlap a short upload's first pass with decoding and cut detection.
+
+    The shot scan remains authoritative. No candidate is visible to the
+    application until the window, sampling rate and configuration agree.
+    '''
+    def __init__(self, spec, source):
+        from tempfile import TemporaryDirectory
+        from concurrent.futures import ThreadPoolExecutor
+        self.temp = TemporaryDirectory(prefix="hindsight-scan-")
+        self.pool = ThreadPoolExecutor(3, thread_name_prefix="hindsight-scan")
+        self.spec = spec
+        self.keys = (spec.key("detect"), spec.key("register"))
+        self.source = source
+        self.messages = []
+        self.started = time.perf_counter()
+        self.task = self.pool.submit(_streamed, spec, source, len(source), source.fps,
+            Path(self.temp.name), set(), self.messages.append, self.pool, source)
+
+    def close(self):
+        self.pool.shutdown(wait=True, cancel_futures=True)
+        self.temp.cleanup()
+
+    def take(self, spec, fps, out_dir, log):
+        from .storage import atomic_json
+        if (self.source.fps != fps or len(self.source.frames) != len(self.source)
+                or self.keys != (spec.key("detect"), spec.key("register"))):
+            return None
+        try:
+            result = self.task.result()
+        except Exception as exc:
+            log(f"    initial scan unavailable ({type(exc).__name__}), using normal analysis")
+            return None
+        for message in self.messages:
+            log(message)
+        for stem, key in zip(("boxes", "registration"), self.keys):
+            artifact = Path(self.temp.name) / f"{stem}-{key}.json"
+            if artifact.is_file():
+                atomic_json(out_dir / artifact.name, json.loads(artifact.read_text(encoding="utf-8")))
+        spec.register.frame = self.spec.register.frame
+        return result
+
+
+def _streamed(spec, frames, n_src, fps, out_dir, force, log, pool, shared):
+    ordered = sorted(frames)
+    sample = _sample_frames(ordered, fps)
+    prep_jobs = []
+    from copy import deepcopy
+    detector_spec = deepcopy(spec)
+    pixels = shared if shared is not None else {i:frames.cache[i] for i in sample if i in frames.cache}
+    prepare_samples = (pool and len(pixels) == len(sample) and os.getenv("HINDSIGHT_PREWARM_MPS") == "1")
+    def produce(publish, message):
+        # Compute image features while the camera is being solved. Actual
+        # association still uses the filtered field boxes and final mapping.
+        pending = {}
+        def emit(i, people):
+            publish(i, [p for p in people if p.score >= .25])
+            if shared is not None or prepare_samples:
+                pending[i] = people
+                if len(pending) == 8 or i == sample[-1]:
+                    from .auto_identity import prepare_association
+                    panels = bool(spec.track.jersey_numbers and os.getenv("HINDSIGHT_JERSEY_OCR"))
+                    if isinstance(pixels, ScanPixels) and pixels.block is not None:
+                        from .frame_workers import submit
+                        lo, hi = sample.index(min(pending)), sample.index(i)
+                        keys = sample[max(0,lo-1):hi+2]
+                        pixels[keys[-1]]  # wait for the last neighbor
+                        job = submit(pixels, "features", keys, dict(pending), fps, sample, panels)
+                    else:
+                        job = pool.submit(prepare_association, pixels, dict(pending), fps, sample=sample, panels=panels)
+                    prep_jobs.append(job)
+                    pending.clear()
+        if shared is not None or len(pixels) == len(sample):
+            return _detect(detector_spec, pixels, out_dir, force, message,
+                           sample=sample, publish=emit)
+        with VideoSource(detector_spec.video) as source:
+            images = VideoFrames(source, ordered[0], ordered[-1]+1, max_bytes=1)
+            return _detect(detector_spec, images, out_dir, force, message,
+                           sample=sample, publish=emit)
+
+    nearest = _nearest_boxes(ordered, {i:i for i in sample})
+    with DetectionStream(produce, nearest, log) as stream:
+        registration = _register(spec, frames, n_src, out_dir, force, log, boxes=stream)
+        boxes, det_stage = stream.finish()
+    return registration, boxes, det_stage, prep_jobs, stream.elapsed
 
 
 def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=None):
@@ -1119,30 +1226,33 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
                and spec.register.propagate and len(sample) > 1
                and os.environ.get("HINDSIGHT_SERIAL_TRACKING") != "1"
                and ("detect" in force or not (out_dir/f"boxes-{spec.key('detect')}.json").exists()))
+    prep_jobs = []
+    shared = None
+    scan = None
     if overlap:
-        from copy import deepcopy
-        detector_spec = deepcopy(spec)
-        # Share immutable arrays only. Neither the LRU nor the decoder
-        # can be shared across the detector and calibration threads.
-        pixels = {i:frames.cache[i] for i in sample if i in frames.cache}
-        def produce(publish, message):
-            if len(pixels) == len(sample):
-                return _detect(detector_spec, pixels, out_dir, force, message,
-                               sample=sample, publish=lambda i,people: publish(i, [p for p in people if p.score >= .25]))
-            with VideoSource(detector_spec.video) as source:
-                images = VideoFrames(source, ordered[0], ordered[-1]+1, max_bytes=1)
-                return _detect(detector_spec, images, out_dir, force, message,
-                               sample=sample, publish=lambda i,people: publish(i, [p for p in people if p.score >= .25]))
-
-        nearest = _nearest_boxes(ordered, {i:i for i in sample})
-        with DetectionStream(produce, nearest, log) as stream:
-            registration = _register(spec, frames, n_src, out_dir, force, log, boxes=stream)
-            boxes, det_stage = stream.finish()
-        # Attribute overlapped time once. Calibration is the additional wall
-        # time beyond detection, not the sum of the two workers' runtimes.
-        res.timings["detection"] = round(stream.elapsed, 3)
-        checkpoint += stream.elapsed
-        res.stages["scheduling"] = "streamed"
+        scan = scanned_pixels(spec.video, ordered[0], ordered[-1]+1)
+        if pool and len(frames.cache) == len(frames) and (scan is not None or os.getenv("HINDSIGHT_CUDA") == "1"):
+            shared = {i: frames.cache[i] for i in ordered}
+            res.stages["decode"] = "shared"
+        early = scan.work if scan is not None else None
+        result = None
+        if early is not None:
+            if not force and not (out_dir/f"registration-{spec.key('register')}.json").exists():
+                result = early.take(spec, fps, out_dir, log)
+            if result is None:
+                scan.finish_work()
+        if result is None:
+            result = _streamed(spec, frames, n_src, fps, out_dir, force, log, pool, shared)
+            res.stages["scheduling"] = "streamed"
+        else:
+            res.stages["scheduling"] = "streamed-scan"
+        registration, boxes, det_stage, prep_jobs, elapsed = result
+        # Work already overlapped with the scan must not be added to wall time again.
+        if res.stages["scheduling"] == "streamed-scan":
+            res.timings["detectorWall"] = round(elapsed, 3)
+            elapsed = max(0., elapsed - (checkpoint - early.started))
+        res.timings["detection"] = round(elapsed, 3)
+        checkpoint += elapsed
         if registration[-1] is not None:
             registration[-1].mask_boxes = _camera_masks(boxes, ordered, True)
     else:
@@ -1181,6 +1291,25 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
     if prop is not None:
         prop.spec, prop.image_size = field_spec, size
     res.registration = src_reg
+    paint_job = broadcast_job = None
+    if overlap and pool:
+        # Even when the complete movie exceeds RAM, the sparse checks can
+        # overlap identity. Never pass the decoder or its LRU to a worker.
+        # A single cache miss falls back to the complete original check.
+        def snapshots_at(stride):
+            keys = ordered[::stride]
+            if all(i in frames.cache for i in keys):
+                return {i: frames.cache[i] for i in keys}
+
+        if prop is not None and not reg_stage.endswith("-end"):
+            paint_images = snapshots_at(max(1, len(ordered)//10))
+            if paint_images:
+                paint_job = pool.submit(prop.paint_drift, paint_images, field_spec, every=1)
+        if not spec.distance_yards:
+            from .broadcast import infer_situation
+            marker_images = snapshots_at(10)
+            if marker_images:
+                broadcast_job = pool.submit(infer_situation, marker_images, src_reg, sampled=True)
 
     # Low-confidence observations may support an existing athlete through
     # contact. They cannot establish field boundaries, snap or ball occlusions.
@@ -1269,16 +1398,64 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
     # identity. Process their pixels while the main thread follows players.
     flight = None
     if fast and spec.track.ball_motion and isinstance(frames, VideoFrames) and pool and os.environ.get("HINDSIGHT_SERIAL_TRACKING") != "1":
-        flight = pool.submit(_flight, spec.video, ordered[0], ordered[-1]+1,
-                             _camera_masks(boxes, ordered, True), src_reg, fps)
+        masks = _camera_masks(boxes, ordered, True)
+        if shared is not None and scan is not None and scan.block is not None:
+            from .frame_workers import flight as measure_flight
+            flight = pool.submit(measure_flight, scan, ordered, masks, src_reg, fps)
+        else:
+            flight = pool.submit(_flight, spec.video, ordered[0], ordered[-1]+1,
+                                 masks, src_reg, fps,
+                                 **({"pixels": shared} if shared is not None else {}))
         res.stages["flight"] = "parallel"
     timed_stage("formationMotion")
     if not automatic_identity:
         out = run_pipeline(_Seq(), _ByWindowIndex(src_reg, ordered), len(ordered), cfg)
+    number_job = None
     fixed_roster = spec.track.full_roster_frame is not None or automatic_identity
     if automatic_identity:
         from .auto_identity import track as automatic_track
         try:
+            kwargs = {}
+            # OCR only consumes associated sample ticks, so it can overlap
+            # even when memory limits prevent sharing the entire video.
+            number_images = shared
+            if (number_images is None and overlap and pool and spec.track.jersey_numbers
+                    and all(k in frames.cache for k in sample)):
+                number_images = {k: frames.cache[k] for k in sample}
+            if number_images is not None and pool and spec.track.jersey_numbers:
+                messages = []
+                def submit_jerseys(reader, *args):
+                    nonlocal number_job
+                    def read_numbers():
+                        start = time.perf_counter()
+                        if scan is not None and scan.block is not None:
+                            from .frame_workers import submit
+                            data = args[-1] or {}
+                            panels = {f: {"panels": row["panels"]} for f, row in data.items()
+                                      if row.get("panels")}
+                            from concurrent.futures.process import BrokenProcessPool
+                            try:
+                                result, feedback = submit(scan, "numbers", list(args[1]),
+                                                          *args[:-1], panels).result()
+                                messages.extend(feedback)
+                            except (BrokenProcessPool, OSError):
+                                result = reader(*args, number_images, messages.append)
+                        else:
+                            result = reader(*args, number_images, messages.append)
+                        return result, time.perf_counter()-start
+                    number_job = pool.submit(read_numbers)
+                kwargs["submit_jerseys"] = submit_jerseys
+            if prep_jobs:
+                prepared = {}
+                from concurrent.futures.process import BrokenProcessPool
+                for job in prep_jobs:
+                    try:
+                        prepared.update(job.result())
+                    except (BrokenProcessPool, OSError):
+                        # Missing features take the same live association path.
+                        continue
+                kwargs["prepared"] = prepared
+                timed_stage("associationWait")
             tracked = automatic_track(frames,boxes,src_reg,fps=fps,fast=fast,
                 snap=spec.snap_frame if spec.snap_frame is not None else ordered[0],
                 weights=spec.track.identity_weights,cache_dir=out_dir/"identity-cache",
@@ -1286,7 +1463,7 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
                 snap_known=spec.snap_frame is not None,
                 jerseys=spec.track.jersey_numbers,role_check=spec.track.role_check,
                 detector_spec=spec.detect,role_model=spec.register.model if (spec.register.model or "").startswith("mlx:") else None,field_cuts=cuts,log=log,
-                timings=res.timings)
+                timings=res.timings, **kwargs)
         finally:release()
         count = len(tracked.roster)
         out = PipelineResult(tracked, res.n_boxes, len(ordered), len(ordered), count, count)
@@ -1365,7 +1542,7 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
                 f"offense attacks {res.markers.attacks}")
     elif automatic_identity:
         from .broadcast import infer_situation
-        situation=infer_situation(frames,src_reg)
+        situation=broadcast_job.result() if broadcast_job is not None else infer_situation(frames,src_reg)
         if situation:
             out.track.meta["broadcast"]=situation
 
@@ -1392,7 +1569,8 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
             from .registration.end_view import alignment
             scores = {i: alignment(frames[i], prop.at(i)) for i in ordered[::max(1,len(ordered)//10)]}
         else:
-            scores = prop.paint_drift(frames, field_spec, every=max(1, len(frames) // 10))
+            scores = paint_job.result() if paint_job is not None else prop.paint_drift(
+                frames, field_spec, every=max(1, len(frames) // 10))
         paint_audit = {str(k): float(v) if np.isfinite(v) else None for k, v in scores.items()}
         failed = [k for k, v in scores.items() if np.isfinite(v) and v < spec.register.min_paint]
         if failed:
@@ -1422,6 +1600,15 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
         log(f"    assisted ball ground path: {out.track.meta['ball']['by_source']}; throw/catch reviewed from film")
 
     timed_stage("ball")
+    if number_job is not None:
+        numbers, wall = number_job.result()
+        for pid, entry in numbers.roster.items():
+            out.track.roster[pid].num = entry.num
+        out.track.meta["jerseys"] = numbers.meta["jerseys"]
+        for message in messages:
+            log(message)
+        res.timings["jerseyWall"] = round(wall,3)
+        timed_stage("jerseys")
     # Desktop playback reads tracking data directly. Browser and CLI movies
     # can take longer to encode than the actual analysis of a short play.
     deferred = fast and os.environ.get("HINDSIGHT_DESKTOP") == "1" and os.environ.get("HINDSIGHT_EAGER_MOVIES") != "1"

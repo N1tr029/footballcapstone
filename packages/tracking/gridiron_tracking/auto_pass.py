@@ -80,7 +80,10 @@ def infer(track, observations, registration, fps, offset):
     sightings=sorted((int(f),p) for f,p in observations.items())
     groups=[]
     for f,point in sightings:
-        if (not groups or f - groups[-1][-1][0] > max_gap
+        # A flight ID can span a short blocker occlusion validated by the
+        # trajectory fitter. Unassociated sightings retain the stricter gap.
+        gap = round(.18*fps) if point.get("flightId") is not None else max_gap
+        if (not groups or f - groups[-1][-1][0] > gap
                 or point.get("flightId") != groups[-1][-1][1].get("flightId")):
             groups.append([])
         groups[-1].append((f,point))
@@ -224,6 +227,46 @@ def _snap_arrival(track, center, passer, snap, fps, throw):
     return None
 
 
+def _bound_possession(frames, carriers, receiver, arrival, next_flight):
+    """Bridge only short, physically reachable gaps between the same holder.
+
+    A receiver returning after a pile-up is not evidence that he retained the
+    ball. Stop following at lost continuity or another visible flight.
+    """
+    from .contract import Ball
+
+    previous = {}
+    through = None
+    stopped = False
+    for i,f in enumerate(frames):
+        key = str(i+1)
+        pid = carriers.get(key)
+        if pid is None:
+            continue
+        earlier = previous.get(pid)
+        if earlier is not None:
+            start = frames[earlier]
+            dt = f.t - start.t
+            distance = np.hypot(f.ball.x-start.ball.x, f.ball.y-start.ball.y)
+            reachable = dt > 0 and distance <= 12.5*dt+.25
+            if pid == receiver:
+                stopped |= not reachable or (i > earlier+1 and dt > .35) or f.t >= next_flight
+                if stopped:
+                    f.ball = None
+                    del carriers[key]
+                    continue
+            if reachable and dt <= .35 and f.t < next_flight:
+                for missing in frames[earlier+1:i]:
+                    if missing.ball is None and not missing.events:
+                        a = (missing.t-start.t)/dt
+                        missing.ball = Ball(start.ball.x*(1-a)+f.ball.x*a,
+                                            start.ball.y*(1-a)+f.ball.y*a, source="interpolated")
+        previous[pid] = i
+        if pid == receiver and f.t >= arrival:
+            through = f.t
+    return through
+
+
 def apply(track, hypothesis):
     """Publish automatically inferred events and an explicitly estimated path."""
     from .contract import Ball
@@ -266,6 +309,10 @@ def apply(track, hypothesis):
             pid=(center if f.t<=0 else passer) if f.t<=throw.t else receiver
             if pid in f.players:
                 p=f.players[pid];f.ball=Ball(p.x,p.y,source="carrier");carriers[str(i+1)]=pid
+    future = [(int(k)-snap)/fps for k in original.get("image_observations", {})
+              if int(k) > hypothesis["catchFrame"]]
+    through = _bound_possession(track.frames, carriers, receiver, arrival.t, min(future, default=np.inf))
+    for f in track.frames:
         if f.ball:
             counts[f.ball.source]=counts.get(f.ball.source,0)+1
     throw.events.append("pass_forward");arrival.events.append("pass_arrived")
@@ -274,6 +321,8 @@ def apply(track, hypothesis):
         "note":"Automatically inferred endpoints. Carried and airborne ground positions are estimates; completion is unknown."}
     if transfer is not None:
         track.meta["automatic_pass"]["estimatedSnapArrivalTime"] = transfer.t
+    if through is not None:
+        track.meta["automatic_pass"]["estimatedReceiverThroughTime"] = through
     track.meta["possessionTeam"]=offense
     track.meta["ball"]={**original,"by_source":counts,"carriers":carriers,
         "raw_projected_observations":raw,"raw_measured_fraction":original.get("measured_fraction",0),

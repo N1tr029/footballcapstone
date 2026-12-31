@@ -147,3 +147,43 @@ def test_fixed_score_strip_is_excluded_only_on_moving_footage():
 def test_nonfinite_confidence_cannot_confirm_a_jersey():
     assert jerseys.consensus([dict(number=41, frame=i, confidence=conf)
                               for i,conf in enumerate([1,1,float("nan"),float("inf"),1.2])]) is None
+
+
+def test_turned_panel_corrects_a_shadowed_tilted_back():
+    cv2 = pytest.importorskip("cv2")
+    torso = np.full((100, 110, 3), 24, np.uint8)
+    # A close pair can form one connected mark even with clear interiors.
+    cv2.rectangle(torso, (33, 31), (72, 60), (190,190,190), -1)
+    for x in (39, 58):
+        cv2.rectangle(torso, (x, 36), (x+9, 55), (24,24,24), -1)
+    torso[:, :54] //= 2
+    matrix = cv2.getRotationMatrix2D((53,45), 24, 1)
+    tilted = cv2.warpAffine(torso, matrix, (110,100))
+    quality, channel = jerseys._turned_panel(tilted, 200)
+    assert quality >= 14 and channel.shape[1] > channel.shape[0]
+    image = jerseys._even_light(channel)
+    assert image.shape == (200,242,3) and image[0].min() == 255
+    assert image[50:150,62:121].min() < 40 and image[50:150,121:180].min() < 40
+    assert jerseys._turned_panel(np.full_like(tilted, 110), 200) is None
+
+
+def test_panel_prefetch_excludes_faint_boxes_and_matches_late_crop():
+    from gridiron_tracking.detect import Detection
+    cv2 = pytest.importorskip("cv2")
+    image = np.full((320, 280, 3), 35, np.uint8)
+    cv2.putText(image, "72", (53, 110), cv2.FONT_HERSHEY_SIMPLEX, 1.45, (192, 189, 190), 6)
+    rect = (28., 30., 135., 240.)
+    other = (40., 30., 160., 230.)
+    bodies = {rect: Detection(0, *rect, score=.91), other: Detection(0, *other, score=.5)}
+    prepared = jerseys.prepare_panels(image, bodies)
+    assert set(prepared) == {rect}
+    top, panel, turned = prepared[rect]
+    expected = jerseys._panels(image, rect)
+    assert top == expected[0] and (panel or turned)
+    for actual, original in zip((panel,turned), expected[1:]):
+        if original is None:
+            assert actual is None
+            continue
+        assert original[0] == actual[0]
+        assert not np.shares_memory(actual[1], image)
+        np.testing.assert_array_equal(actual[1], original[1])

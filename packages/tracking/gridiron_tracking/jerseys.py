@@ -212,7 +212,7 @@ def read_crop(crop, executable=None, native=None):
     return readings
 
 
-def annotate(track,frames,boxes_by_frame,*,fps,max_crops=8,cache_dir=None,log=lambda *a:None):
+def annotate(track,frames,boxes_by_frame,*,fps,max_crops=8,cache_dir=None,log=lambda *a:None,prepared=None):
     """Read clear crops anywhere in the play, then label the complete identity.
 
     This deliberately uses later frames too. It never changes identity associations
@@ -220,7 +220,7 @@ def annotate(track,frames,boxes_by_frame,*,fps,max_crops=8,cache_dir=None,log=la
     """
     native=native_binary(cache_dir) if cache_dir is not None else None
     with native_session(native) as engine:
-        return _annotate(track,frames,boxes_by_frame,fps,max_crops,engine,log)
+        return _annotate(track,frames,boxes_by_frame,fps,max_crops,engine,log,prepared)
 
 
 def _overlay_rows(samples):
@@ -285,6 +285,69 @@ def _number_panel(torso, height):
     return best
 
 
+def _turned_panel(torso, height):
+    """Deskew a connected numeral panel, including the shadow side of a back."""
+    import cv2
+    import numpy as np
+
+    _, green, red = cv2.split(torso)
+    width = torso.shape[1]
+    best = None
+    for channel, cut in ((cv2.subtract(red, green), 40), (cv2.min(red, green), 90)):
+        _, labels, stats, _ = cv2.connectedComponentsWithStats((channel > cut).astype(np.uint8))
+        for index, (x,y,w,h,n) in enumerate(stats[1:].tolist(), 1):
+            offset = abs(x+.5*w-.5*width) / width
+            if (x<=1 or x+w>=width-1 or y<=0 or y+h>=len(torso)-1 or
+                    not (.09*height<h<.265*height and .4*h<w<1.9*h and
+                         .28<n/(w*h)<.84 and offset<.27 and .085*height<y+.5*h<.4*height)):
+                continue
+            mask = (labels[y:y+h,x:x+w] == index).astype(np.uint8)
+            (cx,cy),(rw,rh),angle = cv2.minAreaRect(cv2.findNonZero(mask))
+            # OpenCV versions differ in the sign convention for minAreaRect.
+            if abs(angle)>45:
+                angle += 90 if angle<0 else -90
+                rw,rh = rh,rw
+            if not (.42*rh<rw<1.95*rh and .08*height<rh<.275*height and abs(angle)<36):
+                continue
+            quality = (1-offset)*min(1,rw/rh+.22)*rh
+            if quality<14 or (best and quality<=best[0]):
+                continue
+            matrix = cv2.getRotationMatrix2D((cx+x,cy+y), angle, 1.)
+            matrix[:,2] += [rw/2+3-cx-x,rh/2+3-cy-y]
+            ch = cv2.warpAffine(channel, matrix, (round(rw)+7,round(rh)+7), flags=cv2.INTER_CUBIC)
+            best = quality,ch
+    if not best:
+        return None
+    quality,ch = best
+    core = ch[3:-3,3:-3]
+    rim = np.concatenate((ch[0],ch[-1],ch[:,0],ch[:,-1]))
+    quality *= min(1,core.std()/38)*min(1,(core.mean()-rim.mean())/45)
+    return (quality,ch) if quality>=14 else None
+
+
+def _even_light(channel, width=120, shadow="global"):
+    """Even out shoulder shadows without removing a digit's internal gaps."""
+    import cv2
+    import numpy as np
+    image = cv2.resize(channel,(width,100),interpolation=cv2.INTER_CUBIC)
+    low,high = np.percentile(image,(12,92))
+    cloth,ink = np.percentile(image,(12,92),axis=0)
+    if shadow=="global":
+        cloth.fill(low)
+    elif shadow=="dark":
+        cloth = np.maximum(cloth,low)
+    else:
+        cloth = np.minimum(cloth,low+22)
+    cloth = cv2.GaussianBlur(cloth[None,:],(17,1),0)
+    ink = cv2.GaussianBlur(ink[None,:],(17,1),0)
+    normalized = np.clip((image-cloth)*255/np.maximum(max(1,(high-low)*.3),ink-cloth),0,255).astype(np.uint8)
+    normalized[:6]=normalized[-6:]=0
+    normalized[:,:6]=normalized[:,-6:]=0
+    tile = np.full((200,242),255,np.uint8)
+    tile[50:150,121-width//2:121-width//2+width] = 255-normalized
+    return cv2.cvtColor(tile,cv2.COLOR_GRAY2BGR)
+
+
 def _panel_crop(channel):
     """Normalize contrast and give isolated digits a quiet margin."""
     import cv2
@@ -301,7 +364,36 @@ def _panel_crop(channel):
     return cv2.cvtColor(tile,cv2.COLOR_GRAY2BGR)
 
 
-def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
+def _panels(image, rect):
+    x1,y1,x2,y2 = rect
+    height = int(y2)-int(y1)
+    top = int(y1)+int(.04*height)
+    bottom = int(y1)+int(.56*height)
+    torso = image[top:bottom,int(x1):int(x2)]
+    return top, _number_panel(torso, height), _turned_panel(torso, height)
+
+
+def prepare_panels(image, bodies):
+    """Overlap crop geometry with camera calibration. Never run OCR or vote here."""
+    height,width = image.shape[:2]
+    candidates = {}
+    # Limit speculative work on crowded sidelines. Unprepared boxes take
+    # the same path once identity and field filtering finish.
+    for rect, detection in sorted(bodies.items(), key=lambda row: -row[1].score):
+        if len(candidates) >= 24 or detection.score <= .5:
+            break
+        x1,y1,x2,y2 = rect
+        if y2-y1<65 or x2-x1<25 or x1<0 or y1<0 or x2>=width or y2>=height:
+            continue
+        top, panel, turned = _panels(image, rect)
+        # The straight crop may be a view of a larger channel.
+        if panel:
+            panel = (panel[0], panel[1].copy())
+        candidates[rect] = top, panel, turned
+    return candidates
+
+
+def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None):
     import cv2
     import numpy as np
     executable=shutil.which("tesseract")
@@ -309,6 +401,7 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
         track.meta["jerseys"]={"available":False,"reason":"optional tesseract executable unavailable"}
         return {}
     candidates=defaultdict(list)
+    single_views=defaultdict(dict)
     # A score clock or down marker inside a moving player's box can give
     # three agreeing OCR hits. Find stationary bands on moving footage.
     samples=[]
@@ -319,6 +412,7 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
         image=frames[frame];height,width=image.shape[:2]
         if len(samples)<12 and (not samples or frame-samples[-1][0]>=fps*.32):
             samples.append((frame,cv2.resize(image,(160,90))))
+        panels = prepared.get(frame, {}).get("panels", {}) if prepared else {}
         for pid,box in boxes.items():
             x1,y1,x2,y2=map(float,box);w=x2-x1;h=y2-y1
             if h<65 or w<25 or x1<0 or y1<0 or x2>=width or y2>=height:
@@ -332,19 +426,23 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
             sharp=float(cv2.Laplacian(gray,cv2.CV_64F).var())
             # A view would pin the entire HD source frame until OCR finishes.
             tight=image[int(y1+.15*h):int(y1+.47*h),int(x1+.14*w):int(x2-.14*w)]
-            panel=None
+            panel=turned=None
             if native:
-                body_height=int(y2)-int(y1)
-                top=int(y1)+int(.04*body_height)
-                bottom=int(y1)+int(.56*body_height)
-                panel=_number_panel(image[top:bottom,int(x1):int(x2)],body_height)
-                if panel:
+                rect = (x1,y1,x2,y2)
+                top,panel,turned = panels[rect] if rect in panels else _panels(image,rect)
+                # Keep only isolated torso pixels, never the whole frame.
+                # Bound the fallback cost for long clips and sideline shots.
+                if h>=115 and w>=45 and w*h<=110000 and len(single_views[pid])<100:
+                    body_height=int(y2)-int(y1)
+                    bottom=int(y1)+int(.56*body_height)
+                    single_views[pid][frame]=(frame,image[top:bottom,int(x1):int(x2)].copy(),body_height)
+                if panel or turned or frame in single_views[pid]:
                     ya=top
-            candidates[pid].append((sharp*np.sqrt(w*h),frame,crop.copy(),tight.copy(),ya/height,yb/height,panel))
+            candidates[pid].append((sharp*np.sqrt(w*h),frame,crop.copy(),tight.copy(),ya/height,yb/height,panel,turned))
     bands = _overlay_rows(samples)
     blocked = 0
     for pid, entries in candidates.items():
-        keep = [(score, f, crop, tight,panel) for score,f,crop,tight,a,b,panel in entries
+        keep = [(score, f, crop, tight,panel,turned) for score,f,crop,tight,a,b,panel,turned in entries
                 if not bands[int(a*90):int(b*90)+1].any()]
         blocked += len(entries)-len(keep)
         candidates[pid] = keep
@@ -353,11 +451,16 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
     def read_player(choices, engine):
         # Prioritize promising chest panels across distinct source frames.
         # Nearby frames can reveal a digit briefly as the player turns.
-        panels=sorted(((panel[0],f,panel[1]) for _,f,_,_,panel in choices if panel),reverse=True)
+        panels=sorted(((panel[0],f,panel[1]) for _,f,_,_,panel,_ in choices if panel),reverse=True)
+        turned=sorted(((t[0],f,t[1]) for _,f,_,_,_,t in choices if t),reverse=True)
         choices=[row[:4] for row in choices]
         selected=[]
         result=[]
         for quality,frame,channel in panels:
+            # Give large, high-contrast marks a few more attempts. Lower
+            # quality tracks still get the full budget once any digit is read.
+            if not result and len(selected)>=(4 if quality>=28 else 2):
+                break
             if quality<12 or len(selected)>=max_crops-2:
                 break
             if any(abs(frame-f)<fps*.095 for f in selected):
@@ -370,6 +473,28 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
             result.extend({**r,"frame":frame} for r in readings)
             if consensus(result):
                 break
+        if engine and consensus(result):
+            return result
+        if engine and len(turned)>=3 and len({r["frame"] for r in result})<2:
+            # Probe the clearest backs first, then spend extra views only
+            # after a seed read. A new aspect is never a new source frame.
+            for width,shadow in ((120,"global"),(100,"soft"),(120,"dark"),(140,"soft")):
+                for index,(_,frame,channel) in enumerate(turned[:max_crops]):
+                    if index>=2 and not result:
+                        break
+                    if any(frame==r["frame"] for r in result):
+                        continue
+                    try:
+                        readings=read_crop(_even_light(channel,width,shadow),executable,engine)
+                    except (OSError,subprocess.TimeoutExpired,ValueError):
+                        continue
+                    result.extend({**r,"frame":frame} for r in readings)
+                    if consensus(result):
+                        return result
+                if not result:
+                    break
+        if engine and not result and len(selected)>=2:
+            return []
         # A sharp but unreadable pre-snap pose must not consume every sample.
         # Reserve crops across the entire observed lifetime, including later backs.
         first=min(f for _,f,_,_ in choices);last=max(f for _,f,_,_ in choices)
@@ -431,21 +556,42 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
                 result.extend({**r,"frame":frame} for r in readings)
         return result
 
-    # Keep one ordered stream per worker. A Vision process owns both pipes
-    # for its lifetime. Never multiplex two crops into the same reader.
+    def recognize(pid, engine):
+        readings = read_player(candidates[pid], engine)
+        views = single_views.get(pid)
+        # Even one native read vetoes shape-only fallback. Run this while
+        # other workers wait on OCR pipes, without a later serial pass.
+        if not readings and views and len(views)>=4:
+            from .single_numbers import observations as shape_reads
+            allowed = (entry[1] for entry in candidates[pid])
+            readings.extend(shape_reads(views[f] for f in allowed if f in views))
+        return readings
+
+    # A helper owns its pipes for its lifetime. Take the next unclaimed
+    # player after each complete read, keeping all votes for one player
+    # together. Start the longest tracks first and restore roster order.
     if isinstance(native,_VisionSession) and len(candidates) >= 6 and os.environ.get("HINDSIGHT_SERIAL_TRACKING") != "1":
+        from collections import deque
         from concurrent.futures import ThreadPoolExecutor
-        rows = list(candidates.items())
-        def second_stream():
-            with native_session(native.binary) as other:
-                return {pid:read_player(choices, other) for pid,choices in rows[1::2]}
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="hindsight-jersey") as pool:
-            task = pool.submit(second_stream)
-            seen = {pid:read_player(choices, native) for pid,choices in rows[::2]}
-            seen.update(task.result())
-            observations = {pid:seen[pid] for pid in candidates}
+        pending = deque(sorted(candidates, key=lambda pid: -len(candidates[pid])))
+        workers = min(4, (len(pending)+2)//3, max(2,(os.cpu_count() or 4)//2))
+        def drain(binary):
+            results = {}
+            with native_session(binary) as engine:
+                while True:
+                    try:
+                        pid = pending.popleft()
+                    except IndexError:
+                        return results
+                    results[pid] = recognize(pid, engine)
+        with ThreadPoolExecutor(max_workers=workers-1, thread_name_prefix="hindsight-jersey") as pool:
+            tasks = [pool.submit(drain,native.binary) for _ in range(workers-1)]
+            seen = drain(native)
+            for task in tasks:
+                seen.update(task.result())
+        observations = {pid:seen[pid] for pid in candidates}
     else:
-        observations = {pid:read_player(choices, native) for pid,choices in candidates.items()}
+        observations = {pid:recognize(pid, native) for pid in candidates}
 
     for pid, readings in observations.items():
         result=consensus(readings)
@@ -463,6 +609,8 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
     for pid,result in accepted.items():
         track.roster[pid].num=result["number"]
     method = ("Windows OCR" if sys.platform=="win32" else "Apple Vision") if native else "Tesseract"
+    if any(r.get("source")=="isolated block digit" for rows in observations.values() for r in rows):
+        method += " + isolated block digit matching"
     track.meta["jerseys"]={"available":True,"method":method+"; agreement across at least three independent frames",
         "accepted":accepted,"observations":observations,"overlayCropsSkipped":blocked,"note":"OCR estimates; conflicting or unreadable jerseys remain unknown."}
     log(f"    jerseys: {len(accepted)}/{len(track.roster)} agreed across multiple frames")

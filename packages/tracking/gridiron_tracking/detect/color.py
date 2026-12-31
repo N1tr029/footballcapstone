@@ -171,6 +171,58 @@ def kit_color(image, det: Detection) -> np.ndarray | None:
     return np.concatenate([torso, 2 * (lower[1:] if lower is not None else torso[1:])])
 
 
+def kit_colors(image, detections):
+    """Exact torso and pants medians for a batch of independent detections.
+
+    Keep one histogram per crop and Lab channel. The two middle values are
+    averaged for even counts. Avoid a separate Python median and array
+    conversion per player and per garment on crowded broadcast frames.
+    """
+    cv2 = _cv2()
+    height, width = image.shape[:2]
+    crops = []
+    owners = []
+    total = 0
+    for index, d in enumerate(detections):
+        for part, shrink in enumerate((.30, .25)):
+            top, bottom = d.y1, d.y2
+            if part:
+                top += d.height*.28
+                bottom += d.height*.28
+            bh = bottom-top
+            if d.width < 4 or bh < 8:
+                continue
+            cx = (d.x1+d.x2)*.5
+            x0, x1 = int(max(0,cx-d.width*shrink)), int(min(width,cx+d.width*shrink))
+            y0, y1 = int(max(0,top+bh*.20)), int(min(height,top+bh*.52))
+            if x1-x0 < 2 or y1-y0 < 2:
+                continue
+            total += (x1-x0)*(y1-y0)
+            if total > 300_000:
+                # Bound temporary arrays in close-ups, including repeated
+                # overlapping proposals covering much of the same image.
+                return [kit_color(image, det) for det in detections]
+            crops.append(image[y0:y1, x0:x1].reshape(-1,3))
+            owners.append(2*index+part)
+    count = 2*len(detections)
+    if not crops:
+        return [None]*len(detections)
+    pixels = np.concatenate(crops)[None,:,:]
+    lab = cv2.cvtColor(pixels, cv2.COLOR_BGR2LAB)[0]
+    hsv = cv2.cvtColor(pixels, cv2.COLOR_BGR2HSV)
+    keep = cv2.inRange(hsv, (25,40,0), (95,255,255))[0] == 0
+    offsets = np.repeat(np.array(owners, dtype=np.int32)*256, [len(c) for c in crops])
+    hist = np.stack([np.bincount((offsets+channel)[keep], minlength=count*256)
+                     for channel in lab.T]).reshape(3,count,256)
+    cdf = np.cumsum(hist, axis=2)
+    sizes = cdf[:,:,-1:]
+    medians = ((cdf > (sizes-1)//2).argmax(2) + (cdf > sizes//2).argmax(2)).T.astype(np.float32)*.5
+    valid = sizes[0,:,0] >= 8
+    lower = np.where(valid[1::2,None], medians[1::2,1:], medians[::2,1:])
+    values = np.concatenate((medians[::2], 2*lower), axis=1)
+    return [row if ok else None for ok,row in zip(valid[::2],values)]
+
+
 def cluster_teams(
     samples: dict[str, list[np.ndarray]],
     k: int = 2,

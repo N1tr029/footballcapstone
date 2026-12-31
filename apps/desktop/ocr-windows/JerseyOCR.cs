@@ -241,6 +241,25 @@ static class JerseyOCR {
         }
         return true;
     }
+    // Each row probes a different contrast or slant. Columns vary aspect
+    // ratio. All variants of the same crop still yield at most one vote.
+    sealed class PanelRow {
+        public readonly byte[] levels;
+        public readonly int height;
+        public readonly double shear;
+        public PanelRow(int pivot,int contrast,int height=34,double shear=0){
+            levels=Levels(pivot,contrast,false);
+            this.height=height;
+            this.shear=shear;
+        }
+    }
+    static readonly PanelRow[] NormalRows={new PanelRow(128,1),new PanelRow(155,2),new PanelRow(200,2)};
+    static readonly PanelRow[] DenseRows={
+        new PanelRow(128,1,42,-.18),new PanelRow(160,3,42,-.18),new PanelRow(160,3,42)};
+    static readonly PanelRow[] SeparatedRows={
+        new PanelRow(160,3,34,-.16),new PanelRow(160,3,42),
+        new PanelRow(200,3,28,-.16),new PanelRow(200,3,28)};
+
     // Isolated panels already have a quiet margin. Reject clipped digits.
     static string Panel(Pixels src,byte[] light){
         int w=src.width,h=src.height;
@@ -260,22 +279,36 @@ static class JerseyOCR {
         if(b<h*.22||a<.2*b||a>2.4*b||black<a*b*.13||black>a*b*.85)return "[]";
         var region=new Region{plane=light,rect=box};
         var crop=Extract(region,w);
-        var luts=new[]{Levels(128,1,false),Levels(155,2,false),Levels(200,2,false)};
-        double[] aspects={.75,.95,1.12,1.32};
+        // Thick block lettering can merge when resized. Thin only broad,
+        // ink-heavy panels. A low-ink column near the middle suggests two
+        // separated glyphs, where narrower high-contrast renders help.
+        bool dense=black>.55*a*b && a>.90*b;
+        bool separated=false;
+        if(dense)for(int x=a*35/100;x<a*65/100;x++){
+            int sum=0;
+            for(int y=0;y<b;y++)sum+=255-crop[y*a+x];
+            if(sum<.4*255*b){separated=true;break;}
+        }
+        var rows=separated ? SeparatedRows : dense ? DenseRows : NormalRows;
+        double[] aspects=separated ? new[]{.58,.68,.75,.84,.92,1.04}
+                : dense ? new[]{.74,.875,1.0,1.15} : new[]{.75,.95,1.12,1.32};
         int stride=CellW*aspects.Length;
-        var sheet=Blank(stride,CellH*luts.Length);
-        for(int i=0;i<luts.Length;i++){
-            region.levels=luts[i];
-            for(int j=0;j<aspects.Length;j++)Pack(sheet,stride,i,j,crop,region,34,aspects[j],0,false);
+        var sheet=Blank(stride,CellH*rows.Length);
+        for(int i=0;i<rows.Length;i++){
+            region.levels=rows[i].levels;
+            for(int j=0;j<aspects.Length;j++)
+                Pack(sheet,stride,i,j,crop,region,rows[i].height,aspects[j],rows[i].shear,dense);
         }
         var votes=new Dictionary<string,HashSet<int>>();
-        foreach(var line in Recognize(sheet,stride,CellH*luts.Length).Lines)
+        foreach(var line in Recognize(sheet,stride,CellH*rows.Length).Lines)
         foreach(var word in line.Words){
             var rect=word.BoundingRect;
             int row=(int)((rect.Y+rect.Height*.5)/CellH),col=(int)((rect.X+rect.Width*.5)/CellW);
-            if(row>=luts.Length||col>=aspects.Length||rect.X<col*CellW||rect.Right>(col+1)*CellW||
-               rect.Height<22||rect.Height>CellH*.78||!Regex.IsMatch(word.Text,@"^[0-9]{1,2}$"))continue;
-            int span=(int)Math.Round(Math.Min(CellW-18,34*aspects[col]*a/b));
+            if(row>=rows.Length||col>=aspects.Length||rect.X<col*CellW||rect.Right>(col+1)*CellW||
+               rect.Height<(dense?rows[row].height*.62:22)||rect.Height>CellH*.78||
+               !Regex.IsMatch(word.Text,@"^[0-9]{1,2}$"))continue;
+            if(dense && word.Text.Length!=2)continue; // Reject partial reads of a wide block.
+            int span=(int)Math.Round(Math.Min(CellW-18,rows[row].height*aspects[col]*a/b));
             if(rect.Width<span*.65||rect.Width>span*1.25)continue;
             if(!votes.ContainsKey(word.Text))votes[word.Text]=new HashSet<int>();
             votes[word.Text].Add(row*aspects.Length+col);

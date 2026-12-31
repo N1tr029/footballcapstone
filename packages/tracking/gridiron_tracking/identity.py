@@ -176,11 +176,29 @@ def from_video(frames,boxes,registration,anchor,fps,snap,capacity=11,anchors=())
                     fps=fps,snap=snap,anchors=anchors,images=frames)
 
 
-def _flow_boxes(images, previous, current, boxes):
+def _flow_boxes(images, previous, current, boxes, *, coarse=False, pyramid=None):
     """Local image motion supplements field motion through camera pans and turns."""
     import cv2
-    a = cv2.cvtColor(images[previous], cv2.COLOR_BGR2GRAY)
-    b = cv2.cvtColor(images[current], cv2.COLOR_BGR2GRAY)
+    # Sequential observation gaps often visit the same source image twice.
+    # Retain at most two grayscale images and their half-resolution levels.
+    if pyramid is None:
+        pyramid = {}
+    else:
+        for key in tuple(pyramid):
+            if key[0] not in (previous, current):
+                del pyramid[key]
+    def gray(frame, level=0):
+        key = frame, level
+        if key not in pyramid:
+            if level:
+                pixels = cv2.pyrDown(pyramid[frame,0])
+            else:
+                pixels = images[frame]
+                if pixels.ndim == 3:
+                    pixels = cv2.cvtColor(pixels, cv2.COLOR_BGR2GRAY)
+            pyramid[key] = pixels
+        return pyramid[key]
+    a,b = gray(previous),gray(current)
     h,w = a.shape
     points,owners = [],[]
     for i,box in enumerate(boxes):
@@ -200,12 +218,22 @@ def _flow_boxes(images, previous, current, boxes):
     if not points:
         return out
     pts = np.asarray(points,np.float32).reshape(-1,1,2)
-    moved,status,_ = cv2.calcOpticalFlowPyrLK(a,b,pts,None,winSize=(25,25),maxLevel=3)
-    back,valid,_ = cv2.calcOpticalFlowPyrLK(b,a,moved,None,winSize=(25,25),maxLevel=3)
-    good = status.ravel().astype(bool)&valid.ravel().astype(bool)&(np.linalg.norm(back-pts,axis=2).ravel()<2)
+    # A dormant box only guides the search for a new observed body. Keep the
+    # original corners and drop the finest pyramid layer for those searches.
+    # The round-trip gate and returned translations stay in source pixels.
+    scale, level = 1, 3
+    if coarse and min(h,w) >= 720:
+        a,b = gray(previous,1),gray(current,1)
+        pts *= .5
+        scale, level = 2, 2
+    moved,status,_ = cv2.calcOpticalFlowPyrLK(a,b,pts,None,winSize=(25,25),maxLevel=level)
+    back,valid,_ = cv2.calcOpticalFlowPyrLK(b,a,moved,None,winSize=(25,25),maxLevel=level)
+    good = status.ravel().astype(bool)&valid.ravel().astype(bool)&(np.linalg.norm(back-pts,axis=2).ravel()<2/scale)
+    owners = np.asarray(owners)
+    shifts = scale*(moved-pts).reshape(-1,2)
     for i,box in enumerate(boxes):
-        use = good & (np.asarray(owners)==i)
+        use = good & (owners==i)
         if use.sum() >= 3:
-            dx,dy = np.median((moved-pts).reshape(-1,2)[use],axis=0)
+            dx,dy = np.median(shifts[use],axis=0)
             out[i] = tuple(np.asarray(box)+[dx,dy,dx,dy])
     return out

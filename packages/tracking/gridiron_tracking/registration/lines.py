@@ -70,8 +70,36 @@ def turf_mask(img, sat_lo: int = 40, hue_lo: int = 25, hue_hi: int = 95):
     """
     cv2 = _cv2()
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    return _turf_mask_hsv(hsv, sat_lo, hue_lo, hue_hi)
+
+
+def _turf_mask_hsv(hsv, sat_lo=40, hue_lo=25, hue_hi=95):
+    cv2 = _cv2()
     m = cv2.inRange(hsv, (hue_lo, sat_lo, 40), (hue_hi, 255, 255))
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8))
+    return _largest_turf(m)
+
+
+def _largest_turf(m):
+    """Keep only the largest 8-connected region of a fresh binary mask."""
+    cv2 = _cv2()
+    # Most wide shots have one dominant field. A single fill saves the full
+    # 32-bit label image and per-component statistics on each camera tick.
+    # Accept only a strict majority of green pixels, which proves that this
+    # component would also win the exhaustive scan. Preserve its tie handling.
+    height, width = m.shape
+    y, x = height // 2, width // 2
+    if not m[y, x]:
+        # A runner or an overlay can cover the middle of the image. A sparse
+        # probe only chooses a seed; the exact fill still sees every pixel.
+        ys, xs = np.nonzero(m[::32, ::32])
+        if len(ys):
+            y, x = int(ys[len(ys)//2])*32, int(xs[len(xs)//2])*32
+    if m[y, x]:
+        area = cv2.floodFill(m, None, (x, y), 127, flags=8)[0]
+        if 2 * area > cv2.countNonZero(m):
+            return cv2.compare(m, 127, cv2.CMP_EQ)
+        m = cv2.compare(m, 0, cv2.CMP_GT)
     # Keep only the largest green region: the field, not a green advertising board.
     n, lab, stats, _ = cv2.connectedComponentsWithStats(m, 8)
     if n > 1:
@@ -84,6 +112,19 @@ def paint_mask(img, mask=None):
     """Where the white paint is, within the turf."""
     cv2 = _cv2()
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    return _paint_mask_hsv(hsv, mask)
+
+
+def _turf_and_paint(img):
+    """Extract white paint and grass from the same HSV conversion."""
+    cv2 = _cv2()
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    turf = _turf_mask_hsv(hsv)
+    return turf, _paint_mask_hsv(hsv, turf)
+
+
+def _paint_mask_hsv(hsv, mask):
+    cv2 = _cv2()
     # Paint is bright and unsaturated. A threshold on value alone also catches white
     # jerseys, which is why the turf mask is eroded inward first.
     white = cv2.inRange(hsv, (0, 0, 150), (180, 70, 255))
@@ -91,6 +132,24 @@ def paint_mask(img, mask=None):
         inner = cv2.erode(mask, np.ones((9, 9), np.uint8), iterations=2)
         white = cv2.bitwise_and(white, inner)
     return white
+
+
+def _turf_span(turf):
+    """2nd and 98th percentiles of foreground rows, without per-pixel coordinates."""
+    cv2 = _cv2()
+    counts = cv2.reduce(turf, 1, cv2.REDUCE_SUM, dtype=cv2.CV_32S).ravel() // 255
+    cumulative = np.cumsum(counts, dtype=np.int64)
+    if cumulative[-1] < 1000:
+        return None
+    # Match numpy's default interpolation between zero-based order statistics.
+    ranks = (cumulative[-1] - 1) * np.array([.02, .98])
+    indices = ranks.astype(np.int64)
+    left = cumulative.searchsorted(indices, side="right")
+    right = cumulative.searchsorted(indices + 1, side="right")
+    weight = ranks - indices
+    span = np.where(weight < .5, left + weight * (right - left),
+                    right - (1 - weight) * (right - left))
+    return tuple(map(float, span))
 
 
 def find_yard_lines(
@@ -119,13 +178,11 @@ def find_yard_lines(
     """
     cv2 = _cv2()
     h, w = img.shape[:2]
-    turf = turf_mask(img)
-    paint = paint_mask(img, turf)
-
-    ys, xs = np.nonzero(turf)
-    if len(ys) < 1000:
+    turf, paint = _turf_and_paint(img)
+    span = _turf_span(turf)
+    if span is None:
         return []
-    y_lo, y_hi = float(np.percentile(ys, 2)), float(np.percentile(ys, 98))
+    y_lo, y_hi = span
     y_mid = 0.5 * (y_lo + y_hi)
 
     lsd = cv2.createLineSegmentDetector(cv2.LSD_REFINE_STD)

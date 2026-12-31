@@ -155,3 +155,98 @@ def test_snap_transfer_is_estimated_only_when_flight_reaches_passer():
     observations["9"]["pixel"] = [400, 100]
     assert apply(track, hypothesis)[0]
     assert "estimatedSnapArrivalTime" not in track.meta["automatic_pass"]
+
+
+def test_chunked_motion_has_identical_sightings_and_audit_across_boundaries():
+    import cv2
+    import pytest
+    from types import SimpleNamespace
+    from gridiron_tracking.ball_motion import detect, measure, finalize
+
+    frames, maps = {}, {}
+    for i in range(17):
+        frame = np.full((540, 960, 3), (40, 135, 68), np.uint8)
+        cv2.ellipse(frame, (300 + i*12, 225), (4, 3), 0, 0, 360, (20, 47, 26), -1)
+        frames[i] = frame
+        maps[i] = Homography(np.array([[20., 0, 2*i], [0, 20., 0], [0, 0, 1.]]))
+    camera = SimpleNamespace(at=maps.get)
+    baseline = {}
+    flight = detect(frames, {}, camera, 30, baseline)
+    assert flight and len(flight[0]) == 16
+    for stride in (1, 5, 9):
+        parts = []
+        for i in range(0, len(frames), stride):
+            chunk = {k: frames[k] for k in range(max(0,i-1), min(len(frames), i+stride))}
+            parts.append(measure(chunk, {}, camera, start=i))
+        audit = {}
+        assert finalize(parts, 30, audit) == flight
+        assert audit == baseline
+        with pytest.raises(ValueError, match="overlapping"):
+            finalize(parts + [parts[-1]], 30)
+
+
+def test_confirmed_arc_recovers_real_burst_and_one_mask_edge_but_never_blockers():
+    from gridiron_tracking.ball_motion import _extend
+
+    line = lambda i: _point(i, 50 - .75*i)
+    burst = [line(i) for i in (0, 1, 2)]
+    flight = [line(i) for i in range(7, 13)]
+    rim = {13: [line(13)], 14: [line(14)]}
+    joined = _extend(flight, [burst], rim, 30)
+    assert [p.frame for p in joined] == [0, 1, 2, 7, 8, 9, 10, 11, 12, 13]
+    off_course = [_point(i, 50-.75*i, 25) for i in range(3)]
+    assert _extend(flight, [off_course], {13: [_point(13, 40, 22)]}, 30) == flight
+    assert _extend(flight, [burst[:2]], {13: [line(13), line(13)]}, 30) == flight
+
+
+def test_release_uses_only_final_unbroken_run_and_rejects_ambiguous_arcs():
+    from gridiron_tracking.ball_motion import _extend
+
+    line = lambda i: _point(i, 50 - .75*i)
+    burst = [line(i) for i in (0, 1, 3, 4, 5)]
+    flight = [line(i) for i in range(9, 16)]
+    assert _extend(flight, [burst], {}, 30) == burst[-3:] + flight
+    assert _extend(flight, [burst[:-1]], {}, 30) == flight
+    assert _extend(flight, [burst, burst[-3:]], {}, 30) == flight
+    bad = [_point(2, 44)] + burst[-3:]
+    assert _extend(flight, [bad], {}, 30) == flight
+
+
+def test_estimated_carrier_bridges_only_short_reachable_holes_and_stops_after_loss():
+    from gridiron_tracking.auto_pass import _bound_possession
+    from gridiron_tracking.contract import Ball, TrackingFrame
+
+    positions = {0: 50, 3: 51, 4: 51.5, 7: 53, 11: 54}
+    frames = [TrackingFrame(t=i/10, players={},
+                            ball=Ball(positions[i], 25, source="carrier") if i in positions else None)
+              for i in range(12)]
+    carriers = {str(i+1): "q" if i < 4 else "r" for i in positions}
+    assert _bound_possession(frames, carriers, "r", .4, float("inf")) == .7
+    assert all(frames[i].ball.source == "interpolated" for i in (1, 2, 5, 6))
+    assert all(frames[i].ball is None for i in range(8, 12))
+    assert "12" not in carriers
+
+
+def test_later_flight_invalidates_receiver_assumption_even_with_continuous_poses():
+    from gridiron_tracking.auto_pass import _bound_possession
+    from gridiron_tracking.contract import Ball, TrackingFrame
+
+    frames = [TrackingFrame(t=i/10, players={}, ball=Ball(50, 25, source="carrier"))
+              for i in range(5)]
+    carriers = {str(i+1): "r" for i in range(5)}
+    assert _bound_possession(frames, carriers, "r", 0, .2) == .1
+    assert list(carriers) == ["1", "2"]
+
+
+def test_release_may_touch_one_lagging_mask_only_when_uncovered_motion_continues():
+    from gridiron_tracking.ball_motion import _extend, _release_bursts
+
+    points = [_point(i, 23+.72*i) for i in range(14)]
+    motion = {1: [points[1]], 2: [points[2]]}
+    rim = {0: [points[0]]}
+    flight = points[7:]
+    bursts = _release_bursts(7, motion, rim, 30, set())
+    assert _extend(flight, bursts, {}, 30) == points[:3] + flight
+    assert not _release_bursts(7, motion, rim, 30, {1})
+    assert not _release_bursts(7, {2: motion[2]}, {**rim, 1: motion[1]}, 30, set())
+    assert not _release_bursts(7, motion, {0: [_point(0, 50)]}, 30, set())

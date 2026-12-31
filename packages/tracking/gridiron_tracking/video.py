@@ -13,6 +13,10 @@ teammate who only wants the contract or the benchmark should not need a CV stack
 
 from __future__ import annotations
 
+import os
+import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from collections import OrderedDict
 from collections.abc import Mapping
@@ -20,6 +24,213 @@ from pathlib import Path
 from typing import Iterator
 
 import numpy as np
+
+
+_scan = ContextVar("current_upload", default=None)
+
+
+def _short_film_budget():
+    """Limit the shared scan to short plays with physical memory to spare."""
+    if os.getenv("HINDSIGHT_DESKTOP") != "1" or os.getenv("HINDSIGHT_SERIAL_TRACKING") == "1":
+        return 0
+    try:
+        limit = max(0, min(2048, int(os.getenv("FOOTBALL_FRAME_CACHE_MB", "2048")))) * 1024**2
+        if sys.platform == "darwin":
+            # Apple Silicon shares RAM with the predictor and the 3D player.
+            # Stay within a ninth of physical RAM even on an idle machine.
+            import psutil
+            ram = psutil.virtual_memory()
+            # This replaces the 800–1664 MiB tracking cache. Reserve at
+            # least 1.5 GiB and 40% of free RAM for inference and graphics.
+            return max(0, min(ram.total // 9, ram.available - 1536 * 1024**2,
+                              ram.available * 3 // 5, limit))
+        if os.name != "nt" or os.getenv("HINDSIGHT_CUDA") != "1":
+            return 0
+        import ctypes
+        # MEMORYSTATUSEX begins with two DWORDs and seven unsigned 64-bit counters.
+        state = (ctypes.c_uint64 * 8)()
+        state[0] = ctypes.sizeof(state)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(state)):
+            return min(state[2] // 3, max(0, state[2] - 3*1024**3), limit)
+    except (ValueError, AttributeError, OSError, ImportError):
+        pass
+    return 0
+
+
+@contextmanager
+def upload_decode(plan=None):
+    """A single job owns the scan pixels. Never reuse data between uploads."""
+    limit = _short_film_budget()
+    scan = ScanPixels(limit, plan) if limit else None
+    token = _scan.set(scan)
+    try:
+        yield
+    finally:
+        _scan.reset(token)
+        if scan is not None:
+            scan.close()
+
+
+class ScanPixels(Mapping):
+    """One decoder publishes immutable images to independent sequential readers."""
+    def __init__(self, limit, plan=None):
+        from threading import Condition
+        self.block = None
+        self.buffer = None
+        self.ready = Condition()
+        self.plan = plan
+        self.work = None
+        self.done = False
+        self.count = 0
+        self.limit = limit
+        self.path = None
+        self.keep = None
+        self.frames = []
+        self.size = 0
+
+    def begin(self, path, width, height, count, fps=0):
+        self.close()
+        self.frames.clear()
+        self.path = None
+        self.size = 0
+        self.done = False
+        self.count = count
+        self.fps = fps
+        self.keep = None
+        early = (self.plan and 1 < fps < 1000 and 1.5*fps <= count <= 20*fps
+                 and os.getenv("HINDSIGHT_SCAN_OVERLAP") != "0")
+        if min(width, height, count) <= 0:
+            return None
+        if (early and sys.platform == "darwin" and width*height*count*3 > self.limit):
+            # Unified memory may fit every detector, anchor and audit tick
+            # without accommodating the intervening HD frames. Camera motion
+            # and ball flight still decode the full original on their own.
+            from .render import _sample_frames
+            indices = range(count)
+            self.keep = set(_sample_frames(indices, fps))
+            for stride in (max(1, round(fps/5)), max(1, round(fps/4)), max(1, count//10), 10):
+                self.keep.update(indices[::stride])
+            self.keep.add(count-1)
+        needed = count if self.keep is None else len(self.keep)
+        if width * height * needed * 3 <= self.limit:
+            self.path = Path(path).resolve()
+            if early:
+                spec = self.plan(path, count)
+                if spec is not None:
+                    from .render import _ScanWork
+                    from .frame_workers import allocate
+                    if self.keep is None:
+                        self.block = allocate(count, height, width)
+                    if self.block is not None:
+                        self.buffer = np.ndarray((count,height,width,3), np.uint8, buffer=self.block.buf)
+                    self.work = _ScanWork(spec, self)
+            return self
+        return None
+
+    def read(self, cap, i):
+        if self.buffer is not None and i < self.count:
+            dest = self.buffer[i]
+            ok, image = cap.read(dest)
+            if ok and image.shape == dest.shape:
+                if not np.shares_memory(dest, image):
+                    dest[:] = image
+                return ok, dest
+            self.finish()
+            self.path = None
+            return ok, image
+        return cap.read()
+
+    def append(self, image):
+        if self.path is None:
+            return
+        with self.ready:
+            if self.keep is not None and len(self.frames) not in self.keep:
+                image = None
+            if image is not None:
+                self.size += image.nbytes
+            if self.size > self.limit or len(self.frames) >= self.count:
+                self.frames.clear()
+                self.path = None
+                self.done = True
+            else:
+                self.frames.append(image)
+            self.ready.notify_all()
+
+    def finish(self):
+        with self.ready:
+            self.done = True
+            self.ready.notify_all()
+
+    def finish_work(self):
+        self.finish()
+        if self.work is not None:
+            self.work.close()
+            self.work = None
+
+    def close(self):
+        self.finish_work()
+        self.path = None
+        self.frames.clear()
+        if self.block is not None:
+            self.buffer = None
+            self.block.close()
+            self.block.unlink()
+            self.block = None
+
+    def __len__(self):
+        return self.count
+
+    def __iter__(self):
+        return iter(range(self.count))
+
+    def __contains__(self, i):
+        return 0 <= i < self.count
+
+    def __getitem__(self, i):
+        if i not in self:
+            raise KeyError(i)
+        with self.ready:
+            self.ready.wait_for(lambda: len(self.frames) > i or self.done)
+            if i >= len(self.frames):
+                raise ValueError("scan ended early")
+            if self.frames[i] is None:
+                # A calibration retry needs additional pixels. Abandon
+                # speculative work and let the normal decoder do the fit.
+                raise KeyError(i)
+            return self.frames[i]
+
+
+def scan_sink(path, cap):
+    pending = _scan.get()
+    if pending is not None:
+        cv = _cv2()
+        dims = [cap.get(prop) for prop in
+                (cv.CAP_PROP_FRAME_WIDTH, cv.CAP_PROP_FRAME_HEIGHT, cv.CAP_PROP_FRAME_COUNT)]
+        if all(np.isfinite(n) for n in dims):
+            return pending.begin(path, *map(int, dims), fps=cap.get(cv.CAP_PROP_FPS))
+
+
+def scan_finished():
+    scan = _scan.get()
+    if scan is not None:
+        scan.finish()
+
+
+def scanned_pixels(path, start, stop):
+    pending = _scan.get()
+    if (pending is not None and pending.path == Path(path).resolve()
+            and 0 <= start < stop <= len(pending.frames)):
+        return pending
+
+
+def decoded_frames(video: Path, indices: list[int]) -> dict[int, np.ndarray] | None:
+    """Borrow full-size BGR pixels read-only on the current job thread, or miss."""
+    if not indices:
+        return {}
+    scan = scanned_pixels(video, min(indices), max(indices)+1)
+    if scan is not None and all(scan.frames[i] is not None for i in indices):
+        return {i: scan.frames[i] for i in indices}
+    return None
 
 
 def _cv2():

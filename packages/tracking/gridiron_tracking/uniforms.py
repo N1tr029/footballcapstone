@@ -47,30 +47,36 @@ def estimate(track, video: Path) -> list[dict]:
 
 @lru_cache(maxsize=48)
 def _sample(video, size, modified, picks):
-    cap = cv2.VideoCapture(video)
+    from .video import decoded_frames
     regions = defaultdict(lambda: defaultdict(list))
+    choice = dict(picks)
+    shared = decoded_frames(Path(video), list(choice))
+    for frame, image in (shared.items() if shared is not None else _read_picks(video, choice)):
+        for key, team, (x, y, right, bottom) in choice[frame]:
+            w, h = right - x, bottom - y
+            if h < 34 or w < 12 or h < w or x < 0 or y < 0 or right > image.shape[1] or bottom > image.shape[0]:
+                continue
+            crop = cv2.resize(image[y:bottom, x:right], (32, 72), interpolation=cv2.INTER_AREA)
+            regions[team][key].append(crop)
+    return from_crops(regions)
+
+
+def _read_picks(video, choice):
+    cap = cv2.VideoCapture(video)
     try:
-        first = picks[0][0]
+        first = min(choice)
         if first and not cap.set(cv2.CAP_PROP_POS_FRAMES, first):
-            return []
-        choice = dict(picks)
-        for frame in range(first, picks[-1][0] + 1):
+            return
+        for frame in range(first, max(choice) + 1):
             if not cap.grab():
                 break
             if frame not in choice:
                 continue
             ok, image = cap.retrieve()
-            if not ok:
-                continue
-            for key, team, (x, y, right, bottom) in choice[frame]:
-                w, h = right - x, bottom - y
-                if h < 34 or w < 12 or h < w or x < 0 or y < 0 or right > image.shape[1] or bottom > image.shape[0]:
-                    continue
-                crop = cv2.resize(image[y:bottom, x:right], (32, 72), interpolation=cv2.INTER_AREA)
-                regions[team][key].append(crop)
+            if ok:
+                yield frame, image
     finally:
         cap.release()
-    return from_crops(regions)
 
 
 def _hex(color):
@@ -111,6 +117,35 @@ def _paint(stats):
     return None
 
 
+def _repeated_tone(chests, light):
+    """Recover diluted ink on white or the colour cast of dark fabric.
+
+    Count players, not pixels. Ignore skin, turf and the arm edges. Each
+    player's three crops have to agree in at least two views.
+    """
+    patches = chests[:, :, 2:-2]
+    hsv = np.stack([cv2.cvtColor(p, cv2.COLOR_BGR2HSV) for p in patches])
+    h, s, v = hsv.transpose(3, 0, 1, 2).astype(float)
+    use = ((h < 8) | (h >= 25)) & ((h < 35) | (h > 90) | (s > 168))
+    if light:
+        use &= (s > 76) & (v > 120)
+    else:
+        use &= (s > 36) & (v > 39) & (v < 93)
+    if not use.any():
+        return None
+    bins = ((h + 7) % 180 // 15).astype(int)
+    peak = np.bincount(bins[use], minlength=12).argmax()
+    pixels = use & (np.abs((h - peak*15 + 90) % 180 - 90) <= 11)
+    votes = (pixels.sum((1, 2)) >= 4).reshape(-1, 3).sum(1) >= 2
+    if votes.sum() < max(3, len(votes)*.5):
+        return None
+    tone = np.median(patches[pixels], axis=0)[::-1]
+    # Undo part of the white bleed from downsampling small coloured strokes.
+    if light:
+        return np.clip(tone - .72*tone.min(), 0, 255)
+    return np.clip(tone*.84 - .75*(tone.max()-tone), 14, 78)
+
+
 def from_crops(regions):
     kits = []
     for club, tracks in sorted(regions.items()):
@@ -126,6 +161,9 @@ def from_crops(regions):
         if jersey is None:
             continue
         light = np.mean(jersey) > 155
+        tone = _repeated_tone(boxes[:, 13:29, 7:25], light)
+        if not light and chest['dark'] > .41 and tone is not None and np.ptp(jersey) < 12:
+            jersey = tone
         helmet = _paint(head)
         pants = _paint(thigh)
         if head['dark'] > .32 and head['dark'] > head['light'] and not light:
@@ -142,6 +180,8 @@ def from_crops(regions):
             r,g,b = chest['rgb']
             if r > g * 1.7 and r > b * 1.35:
                 accent = np.clip([r * .81, g * .23, b * .33],0,255)
+        elif light and tone is not None:
+            accent = tone
         if accent is None or np.linalg.norm(np.array(jersey) - accent) < 88:
             accent = [36,42,57] if light else [239,241,244]
         if helmet is None:

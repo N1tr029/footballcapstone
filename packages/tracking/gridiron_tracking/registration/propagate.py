@@ -170,8 +170,8 @@ def _stable_perspective(step, width, height):
     return bool(np.isfinite(step).all() and center > 0 and span <= .05 * center)
 
 
-def _checked_frames(frames, keys, measure, *, parallel=True):
-    """Read on the decoder owner, precompute at most two independent checks.
+def _checked_frames(frames, keys, measure, *, parallel=True, workers=2):
+    """Read on the decoder owner, precompute a bounded set of independent checks.
 
     The video reader and the rolling camera correction are both sequential.
     Only immutable pixel measurements can run ahead, in bounded space.
@@ -186,11 +186,11 @@ def _checked_frames(frames, keys, measure, *, parallel=True):
     from collections import deque
     from concurrent.futures import ThreadPoolExecutor
     pending = deque()
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         for k in keys:
             pixels = frames[k]
             pending.append((k, pixels, pool.submit(measure, k, pixels)))
-            if len(pending) == 2:
+            if len(pending) == workers:
                 key, image, future = pending.popleft()
                 yield key, image, future.result()
         for key, image, future in pending:
@@ -278,7 +278,7 @@ class PropagatedRegistration:
 
         from contextlib import nullcontext
         from concurrent.futures import ThreadPoolExecutor
-        pool = ThreadPoolExecutor(3, thread_name_prefix="camera-hop") if parallel else nullcontext()
+        pool = ThreadPoolExecutor(4, thread_name_prefix="camera-hop") if parallel else nullcontext()
         with pool as worker:
             return self._compose(pairs(worker))
 
@@ -526,7 +526,7 @@ class PropagatedRegistration:
         residual = np.eye(3)
         updates = {self.anchor_frame: residual}
         recovered = lost = 0
-        for k, pixels, band in _checked_frames(frames, later, measure):
+        for k, pixels, band in _checked_frames(frames, later, measure, workers=4):
             current = Homography(self._H[k] @ residual)
             delta = _stripe_correction(pixels, current, spec)
             if delta is not None:
@@ -587,7 +587,7 @@ class PropagatedRegistration:
 
         corrections = {}
         boundaries = {}
-        for i, pixels, b in _checked_frames(frames, maps, measure, parallel=stride > 1):
+        for i, pixels, b in _checked_frames(frames, maps, measure, parallel=stride > 1, workers=4):
             h = maps[i]
             corrections[i] = np.eye(3)
             if b < 6.0:

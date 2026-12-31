@@ -45,6 +45,35 @@ def test_missing_boxes_do_not_open_video(tmp_path):
     assert estimate(SimpleNamespace(meta={}), tmp_path / "missing.mp4") == []
 
 
+def test_consistent_diluted_ink_requires_distinct_athletes():
+    teams = _teams()
+    for torso in teams["a"].values():
+        for crop in torso:
+            crop[14:26, 12:15] = (119, 116, 192)
+    kit = from_crops(teams)[0]
+    assert int(kit["trim"][1:3], 16) > 2 * int(kit["trim"][3:5], 16)
+    # One reliable chest crop cannot determine the opposite team's accent.
+    for key in ("1", "2", "3"):
+        for crop in teams["a"][key]:
+            crop[14:26, 12:15] = 229
+    assert from_crops(teams)[0]["trim"] == "#242A39"
+
+
+def test_shared_frames_match_video_sampling_without_reopening_the_decoder(monkeypatch, tmp_path):
+    from gridiron_tracking import video, uniforms
+    teams = _teams()
+    row = [players["0"][0] for players in teams.values() for _ in range(4)]
+    image = np.concatenate(row, axis=1)
+    image.setflags(write=False)
+    picks = tuple((str(i), "a" if i < 4 else "b", (i*32, 0, (i+1)*32, 72)) for i in range(8))
+    frames = {2: image, 8: image, 14: image}
+    monkeypatch.setattr(video, "decoded_frames", lambda path, indices: frames)
+    def unexpected(*args):
+        raise AssertionError("A cached upload must not be decoded again")
+    monkeypatch.setattr(uniforms, "_read_picks", unexpected)
+    assert uniforms._sample(str(tmp_path/"game"), 1, 1, tuple((f, picks) for f in frames)) == from_crops(teams)
+
+
 def test_pad_hints_are_bounded_and_require_repeated_early_boxes():
     boxes = {str(i): {"wide": [0, 0, 104, 100], "thin": [0, 0, 28, 100]}
              for i in range(15)}

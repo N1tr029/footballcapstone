@@ -133,11 +133,11 @@ class MarkerCheck:
         ])
 
 
-def _stripe(mask, rows, min_w: int = 3, max_w: int = 26):
+def _stripe(mask, rows, min_w: int = 3, max_w: int = 26, *, packed=False):
     """The centre of the one narrow coloured stripe on each sampled row."""
     pts = []
-    for y in rows:
-        xs = np.flatnonzero(mask[y])
+    for i,y in enumerate(rows):
+        xs = np.flatnonzero(mask[i if packed else y])
         if len(xs) < min_w:
             continue
         runs = np.split(xs, np.flatnonzero(np.diff(xs) > 4) + 1)
@@ -171,15 +171,18 @@ def check_markers(
     if not order:
         return out
     h_img = frames[order[0]].shape[0]
-    rows = rows if rows is not None else range(int(h_img * 0.30), int(h_img * 0.80), 10)
+    rows = list(rows if rows is not None else range(int(h_img * 0.30), int(h_img * 0.80), 10))
+    if not rows:
+        return out
 
     for fi in order[::max(1, every)]:
         h = registration.at(fi)
         if h is None:
             continue
-        hsv = cv2.cvtColor(frames[fi], cv2.COLOR_BGR2HSV)
-        los = _stripe(cv2.inRange(hsv, *LOS_HSV), rows)
-        fd = _stripe(cv2.inRange(hsv, *FIRST_DOWN_HSV), rows)
+        # Convert only the scanlines used for measurement, retaining source Y.
+        hsv = cv2.cvtColor(frames[fi][rows], cv2.COLOR_BGR2HSV)
+        los = _stripe(cv2.inRange(hsv, *LOS_HSV), rows, packed=True)
+        fd = _stripe(cv2.inRange(hsv, *FIRST_DOWN_HSV), rows, packed=True)
         if len(los) < min_points or len(fd) < min_points:
             continue
         fl = np.atleast_2d(h.to_field(los))
@@ -193,12 +196,12 @@ def check_markers(
     return out
 
 
-def infer_situation(frames,registration):
+def infer_situation(frames,registration, *, sampled=False):
     """Read virtual-line geometry without inventing stated down-and-distance.
 
     This is not an independent scale check: its yards come from registration.
     """
-    measured=check_markers(frames,registration,0.)
+    measured=check_markers(frames,registration,0.,None,1 if sampled else 10)
     if not measured.samples or measured.straightness>1.5 or measured.attacks is None:
         return None
     # A goal-to-go shot may have no first-down graphic at all. Two

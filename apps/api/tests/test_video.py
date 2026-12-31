@@ -62,6 +62,35 @@ def _finished(client, job_id):
     pytest.fail("analysis job did not finish")
 
 
+def test_player_payload_is_reused_only_until_a_clip_input_changes(client, source_video, monkeypatch):
+    _clip(client, source_video)
+    track = video.RUNS / "play/track.json"
+    track.parent.mkdir(parents=True, exist_ok=True)
+    track.write_text("{}")
+    calls = []
+
+    def build(name):
+        calls.append(name)
+        return {"generation": len(calls), "analysisReady": True}
+
+    monkeypatch.setattr(video, "_public_play", build)
+    ready, encoded = video._player_payload("play")
+    assert ready["analysisReady"]
+    response = client.get("/video/clips/play/tracking")
+    assert response.content == encoded and response.json()["generation"] == 1
+    spec = video.SPEC_DIR / "play.json"
+    source = video._source_path(video._load_clip("play"))
+    model = video.REPO_ROOT / "packages/counterfactual/models/short_motion.joblib"
+    model.parent.mkdir(parents=True, exist_ok=True)
+    for generation, path in enumerate((spec, source, track, model), 2):
+        # Atomic replacements can have both the same name and size.
+        tmp = path.with_suffix(".replace")
+        tmp.write_bytes(path.read_bytes() if path.is_file() else b"model")
+        tmp.replace(path)
+        assert client.get("/video/clips/play/track").json()["generation"] == generation
+    assert calls == ["play"] * 5
+
+
 def test_upload_metadata_source_and_motion_tracking_defaults(client, source_video):
     request, uploaded = _clip(client, source_video)
     assert uploaded["media"] == {"fps": 30, "frameCount": 12, "width": 320, "height": 180, "seconds": .4}

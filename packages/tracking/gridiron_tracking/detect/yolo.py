@@ -53,28 +53,44 @@ def _fp16_options():
 
 
 @lru_cache(maxsize=1)
-def _service_model(path, modified, warm_cuda):
+def _service_model(path, modified, warm_device):
     from ultralytics import YOLO
     model = YOLO(path)
-    if warm_cuda:
+    if warm_device:
         import torch
+        # Blank warmup frames contain no candidates. Without this import,
+        # the first crowded frame loads torchvision's NMS kernels on demand
+        # and blocks both camera workers waiting for its player masks.
+        import torchvision  # noqa: F401
+
         # Initialize the cached predictor once under the load lock. No film
         # or user data is opened while Unity displays the library.
         blank = np.zeros((720, 1280, 3), dtype=np.uint8)
         model.predict([blank] * 4, imgsz=1280, conf=.05, classes=[PERSON_CLASS],
-                      device="cuda", verbose=False, **_fp16_options())
-        torch.cuda.synchronize()
-        print(f"Detector ready: {torch.cuda.get_device_name()} {model.predictor.device} "
+                      device=warm_device, verbose=False, **_fp16_options())
+        if warm_device == "cuda":
+            torch.cuda.synchronize()
+            name = torch.cuda.get_device_name()
+        else:
+            torch.mps.synchronize()
+            name = "Apple Metal"
+        print(f"Detector ready: {name} {model.predictor.device} "
               f"{next(model.predictor.model.model.parameters()).dtype} {Path(path).name}", flush=True)
     return model
 
 
 def service_model(path, device=None):
     # The preload thread shares the inference worker's lock. Never reuse
-    # an initialized CUDA predictor for a CPU or full precision request.
+    # an initialized GPU predictor for a CPU or full precision request.
     path = Path(path).resolve()
     with _load_lock:
-        return _service_model(str(path), path.stat().st_mtime_ns, cuda_half(path, device))
+        warm = "cuda" if cuda_half(path, device) else None
+        if (not warm and device in (None, "mps") and path.name == "yolo11s.pt"
+                and os.getenv("HINDSIGHT_PREWARM_MPS") == "1" and os.getenv("HINDSIGHT_DESKTOP") == "1"):
+            import torch
+            if torch.backends.mps.is_available():
+                warm = "mps"
+        return _service_model(str(path), path.stat().st_mtime_ns, warm)
 
 
 class YoloDetector:

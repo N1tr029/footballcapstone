@@ -1,0 +1,1263 @@
+{
+  "build": {
+    "_CodeSignature/CodeResources": "60c6265a1c6710280ad003c66f1f09c825d000eb4385507145ab17325eeb7f5e",
+    "Resources/Data/Managed/Assembly-CSharp.dll": "a50e28f0f89fae80771cbb27785be27b1652d63a65a68c9481739c38a55fd9b7",
+    "Resources/Backend/HindsightBackend": "58713395b8bb18316661b3c0dff627051a544649810efec0a1d29154ff1cbe69",
+    "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+    "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+  },
+  "recordings": [
+    {
+      "id": "northwestern",
+      "game": "northwestern-michigan",
+      "view": "broadcast-highlights",
+      "split": "development",
+      "sha256": "abb22d59dcb5bfa5f9225e42288245c6dcab4eed877e12395e605377e5611d9f",
+      "timeout": 900,
+      "playerSeconds": {
+        "First frame": 0.484
+      },
+      "outcome": "film-only",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 73,
+          "stop": 471,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.348,
+            "detection": 12.044,
+            "calibration": 0.106,
+            "film": 0.041,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 2,
+          "start": 599,
+          "stop": 1038,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.391,
+            "detection": 7.132,
+            "calibration": 1.359,
+            "film": 0.084,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 3,
+          "start": 1038,
+          "stop": 1638,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.448,
+            "detection": 8.049,
+            "calibration": 16.836,
+            "film": 0.046,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 4,
+          "start": 1756,
+          "stop": 2169,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.324,
+            "detection": 6.252,
+            "calibration": 0.422,
+            "film": 0.067,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 5,
+          "start": 2257,
+          "stop": 2857,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.52,
+            "detection": 7.991,
+            "calibration": 13.416,
+            "film": 0.065,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 6,
+          "start": 3462,
+          "stop": 3611,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.114,
+            "detection": 1.939,
+            "calibration": 4.76,
+            "film": 0.017,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 7,
+          "start": 3763,
+          "stop": 4363,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.435,
+            "detection": 8.609,
+            "calibration": 1.257,
+            "film": 0.123,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 8,
+          "start": 4456,
+          "stop": 5056,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.441,
+            "detection": 8.655,
+            "calibration": 1.236,
+            "film": 0.061,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 9,
+          "start": 5401,
+          "stop": 5777,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.314,
+            "detection": 5.503,
+            "calibration": 0.967,
+            "film": 0.051,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 10,
+          "start": 5849,
+          "stop": 6051,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.192,
+            "detection": 2.839,
+            "calibration": 0.722,
+            "film": 0.043,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 11,
+          "start": 6125,
+          "stop": 6382,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.203,
+            "detection": 3.615,
+            "calibration": 0.861,
+            "film": 0.016,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        }
+      ],
+      "playerVerified": false,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 23.116,
+      "jobSeconds": 142.341
+    },
+    {
+      "id": "sf",
+      "game": "sf-sea",
+      "view": "broadcast-excerpt",
+      "split": "development",
+      "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.213,
+        "Replay ready": 15.013,
+        "Split view": 15.257
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 290,
+          "fps": 29.97,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.504,
+            "detection": 5.998,
+            "calibration": 1.052,
+            "formationMotion": 0.016,
+            "formation": 0.194,
+            "identity": 1.919,
+            "jerseys": 2.81,
+            "verification": 0.604,
+            "ballMotion": 0.025,
+            "fieldCheck": 0.177,
+            "ball": 0.004,
+            "render": 0.001,
+            "export": 0.056,
+            "preview": 0.0,
+            "review": 0.355
+          },
+          "problems": []
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 0.767,
+      "jobSeconds": 14.741,
+      "labelSha256": "b05f26d625acd54c123937d1e101e7c00a5e800a63438d3e1fc45a7cecb8fc55",
+      "visibility": {
+        "frames": 8,
+        "visible": 123,
+        "matched": 120,
+        "unmatchedTracks": 1,
+        "teamConflicts": 0,
+        "sameLinks": 34,
+        "changedLinks": 0,
+        "missingLinks": 0,
+        "trackOccupantChanges": 0
+      }
+    },
+    {
+      "id": "oregon",
+      "game": "oregon-wsu",
+      "view": "broadcast-excerpt",
+      "split": "development",
+      "sha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.179,
+        "Replay ready": 9.38,
+        "Split view": 9.566
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 372,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.232,
+            "detection": 4.33,
+            "calibration": 0.34,
+            "formationMotion": 0.011,
+            "formation": 0.193,
+            "identity": 0.857,
+            "jerseys": 1.62,
+            "verification": 0.2,
+            "ballMotion": 0.017,
+            "fieldCheck": 0.086,
+            "ball": 0.002,
+            "render": 0.001,
+            "export": 0.045,
+            "preview": 0.0,
+            "review": 0.189
+          },
+          "problems": []
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 0.669,
+      "jobSeconds": 9.016,
+      "labelSha256": "a526a72c118784040eab3e392e8e77e7334a7c9973d7347bdd48c94f2c58784e",
+      "visibility": {
+        "frames": 8,
+        "visible": 145,
+        "matched": 139,
+        "unmatchedTracks": 2,
+        "teamConflicts": 0,
+        "sameLinks": 61,
+        "changedLinks": 1,
+        "missingLinks": 0,
+        "trackOccupantChanges": 1
+      }
+    },
+    {
+      "id": "ucf",
+      "game": "ucf",
+      "view": "elevated-kickoff",
+      "split": "development",
+      "sha256": "59c55a9ee2bfaa375a37a4ad4ab4860ece372124183ad72a5b76728b20dd6f2a",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.148
+      },
+      "outcome": "no-field-shot",
+      "shots": [],
+      "playerVerified": false,
+      "jobState": "failed",
+      "lastStage": "scan",
+      "scanSeconds": null,
+      "jobSeconds": 1.433,
+      "error": "ValueError: no playable field shot found automatically"
+    },
+    {
+      "id": "baker",
+      "game": "baker-benedictine",
+      "view": "sideline-kickoff",
+      "split": "development",
+      "sha256": "a7fc80cfdcaf657efe682b791ae8ed5fd57af7de83375f04bd94586d8f4bc991",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.131
+      },
+      "outcome": "no-field-shot",
+      "shots": [],
+      "playerVerified": false,
+      "jobState": "failed",
+      "lastStage": "scan",
+      "scanSeconds": null,
+      "jobSeconds": 2.289,
+      "error": "ValueError: no playable field shot found automatically"
+    },
+    {
+      "id": "burros",
+      "game": "burros-aguilas",
+      "view": "obstructed",
+      "split": "development",
+      "sha256": "b3bdbfb5af96c82c6a28e737a92d0b6ed820fe55af7f4dc249a5e1940c6203ed",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.188
+      },
+      "outcome": "no-field-shot",
+      "shots": [],
+      "playerVerified": false,
+      "jobState": "failed",
+      "lastStage": "scan",
+      "scanSeconds": null,
+      "jobSeconds": 0.349,
+      "error": "ValueError: no playable field shot found automatically"
+    },
+    {
+      "id": "packers",
+      "game": "ravens-packers",
+      "view": "low-frame-rate",
+      "split": "development",
+      "sha256": "0f32fc145b8ebbb81739da77c2afe700cd755c75d5b36859abfde6c882382ffd",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.115
+      },
+      "outcome": "no-field-shot",
+      "shots": [],
+      "playerVerified": false,
+      "jobState": "failed",
+      "lastStage": "scan",
+      "scanSeconds": null,
+      "jobSeconds": 0.214,
+      "error": "ValueError: no playable field shot found automatically"
+    },
+    {
+      "id": "devin",
+      "game": "singletary",
+      "view": "low-stadium",
+      "split": "development",
+      "sha256": "55588e10ee4080f58e2bd0b151b19ec7525abbef477957df22de51a9a63073e5",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.168
+      },
+      "outcome": "timeout",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 453,
+          "fps": 30.0,
+          "state": "running",
+          "analysisReady": false,
+          "stages": {},
+          "seconds": {},
+          "problems": []
+        }
+      ],
+      "playerVerified": false,
+      "jobState": "queued",
+      "lastStage": "calibration",
+      "scanSeconds": null,
+      "error": "Analysis interrupted by shutdown; it will resume on restart"
+    },
+    {
+      "id": "milton",
+      "game": "ucf",
+      "view": "low-stadium",
+      "split": "development",
+      "sha256": "ba24d65e7a1c41631a7ccf58fc7b7a39b9575b3f173d5c155d918a15aac66406",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.147
+      },
+      "outcome": "timeout",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 747,
+          "fps": 60.0,
+          "state": "running",
+          "analysisReady": false,
+          "stages": {},
+          "seconds": {},
+          "problems": []
+        }
+      ],
+      "playerVerified": false,
+      "jobState": "running",
+      "lastStage": "calibration",
+      "scanSeconds": null
+    },
+    {
+      "id": "oregon-full",
+      "game": "oregon-wsu",
+      "view": "broadcast-highlights",
+      "split": "development",
+      "sha256": "2cdc3d12b086d4abf59e3b56a559500f628607d32e23917e64ee7e5500f0b1b2",
+      "timeout": 900,
+      "playerSeconds": {
+        "First frame": 0.363,
+        "First available play": 45.847,
+        "Replay ready": 62.664,
+        "Split view": 62.904
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 10,
+          "stop": 1209,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.704,
+            "detection": 5.714,
+            "calibration": 3.892,
+            "formationMotion": 0.02,
+            "formation": 0.155,
+            "identity": 1.448,
+            "jerseys": 1.213,
+            "verification": 0.52,
+            "ballMotion": 1.63,
+            "fieldCheck": 0.052,
+            "ball": 0.002,
+            "render": 0.001,
+            "export": 0.068,
+            "preview": 0.0,
+            "review": 0.289
+          },
+          "problems": [
+            "camera motion only solved on 68% of frames"
+          ]
+        },
+        {
+          "ordinal": 2,
+          "start": 4164,
+          "stop": 5159,
+          "fps": 59.9401,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.695,
+            "detection": 4.967,
+            "calibration": 3.746,
+            "film": 0.051,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 3,
+          "start": 8556,
+          "stop": 9047,
+          "fps": 59.9401,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.32,
+            "detection": 2.45,
+            "calibration": 1.03,
+            "film": 0.012,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 4,
+          "start": 11658,
+          "stop": 11809,
+          "fps": 59.9401,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.171,
+            "detection": 0.689,
+            "calibration": 3.272,
+            "film": 0.008,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 5,
+          "start": 13466,
+          "stop": 13714,
+          "fps": 59.9401,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.241,
+            "detection": 2.827,
+            "calibration": 0.58,
+            "film": 0.016,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 24.423,
+      "jobSeconds": 61.471
+    },
+    {
+      "id": "sf-full",
+      "game": "sf-sea",
+      "view": "broadcast-highlights",
+      "split": "development",
+      "sha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+      "timeout": 900,
+      "playerSeconds": {
+        "First frame": 0.213,
+        "First available play": 29.197,
+        "Replay ready": 102.016,
+        "Split view": 102.7
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 166,
+          "fps": 29.9702,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.213,
+            "detection": 1.622,
+            "calibration": 0.998,
+            "film": 0.066,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 2,
+          "start": 167,
+          "stop": 638,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.795,
+            "detection": 5.063,
+            "calibration": 2.988,
+            "formationMotion": 0.035,
+            "formation": 0.1,
+            "identity": 1.961,
+            "jerseys": 1.819,
+            "verification": 1.267,
+            "ballMotion": 2.386,
+            "fieldCheck": 0.181,
+            "ball": 0.002,
+            "render": 0.0,
+            "export": 0.073,
+            "preview": 0.0,
+            "review": 0.346
+          },
+          "problems": []
+        },
+        {
+          "ordinal": 3,
+          "start": 638,
+          "stop": 745,
+          "fps": 29.9702,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.391,
+            "detection": 0.997,
+            "calibration": 3.698,
+            "film": 0.036,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 4,
+          "start": 1471,
+          "stop": 1973,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.76,
+            "detection": 5.8,
+            "calibration": 2.806,
+            "formationMotion": 0.022,
+            "formation": 0.209,
+            "identity": 3.131,
+            "jerseys": 1.985,
+            "verification": 1.541,
+            "ballMotion": 0.031,
+            "fieldCheck": 0.176,
+            "ball": 0.005,
+            "render": 0.001,
+            "export": 0.083,
+            "preview": 0.0,
+            "review": 0.476
+          },
+          "problems": []
+        },
+        {
+          "ordinal": 5,
+          "start": 2599,
+          "stop": 3154,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.958,
+            "detection": 5.67,
+            "calibration": 1.443,
+            "formationMotion": 0.024,
+            "formation": 0.204,
+            "identity": 4.898,
+            "jerseys": 1.976,
+            "verification": 1.831,
+            "ballMotion": 0.031,
+            "fieldCheck": 0.178,
+            "ball": 0.002,
+            "render": 0.0,
+            "export": 0.093,
+            "preview": 0.0,
+            "review": 0.415
+          },
+          "problems": []
+        },
+        {
+          "ordinal": 6,
+          "start": 3844,
+          "stop": 4380,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.81,
+            "detection": 5.37,
+            "calibration": 1.391,
+            "formationMotion": 0.021,
+            "formation": 0.158,
+            "identity": 3.134,
+            "jerseys": 1.715,
+            "verification": 1.493,
+            "ballMotion": 0.52,
+            "fieldCheck": 0.163,
+            "ball": 0.002,
+            "render": 0.0,
+            "export": 0.094,
+            "preview": 0.0,
+            "review": 0.376
+          },
+          "problems": []
+        },
+        {
+          "ordinal": 7,
+          "start": 4382,
+          "stop": 4775,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.824,
+            "detection": 4.015,
+            "calibration": 1.38,
+            "formationMotion": 0.014,
+            "formation": 0.136,
+            "identity": 3.632,
+            "jerseys": 2.02,
+            "verification": 1.421,
+            "ballMotion": 0.025,
+            "fieldCheck": 0.181,
+            "ball": 0.002,
+            "render": 0.0,
+            "export": 0.061,
+            "preview": 0.0,
+            "review": 0.508
+          },
+          "problems": []
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 9.25,
+      "jobSeconds": 99.152
+    }
+  ],
+  "splits": {
+    "development": {
+      "recordings": 11,
+      "gameGroups": 8,
+      "firstFrame": 11,
+      "withCandidates": 7,
+      "verifiedSplit": 4,
+      "candidates": 27,
+      "replays": 8,
+      "filmOnly": 17,
+      "analysisReady": 4,
+      "labeledRecordings": 2,
+      "outcomes": {
+        "film-only": 1,
+        "verified": 4,
+        "no-field-shot": 4,
+        "timeout": 2
+      },
+      "game": {
+        "baker-benedictine": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "burros-aguilas": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "northwestern-michigan": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 1,
+          "verifiedSplit": 0,
+          "candidates": 11,
+          "replays": 0,
+          "filmOnly": 11,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "oregon-wsu": {
+          "recordings": 2,
+          "gameGroups": 1,
+          "firstFrame": 2,
+          "withCandidates": 2,
+          "verifiedSplit": 2,
+          "candidates": 6,
+          "replays": 2,
+          "filmOnly": 4,
+          "analysisReady": 1,
+          "labeledRecordings": 1
+        },
+        "ravens-packers": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "sf-sea": {
+          "recordings": 2,
+          "gameGroups": 1,
+          "firstFrame": 2,
+          "withCandidates": 2,
+          "verifiedSplit": 2,
+          "candidates": 8,
+          "replays": 6,
+          "filmOnly": 2,
+          "analysisReady": 3,
+          "labeledRecordings": 1
+        },
+        "singletary": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 1,
+          "verifiedSplit": 0,
+          "candidates": 1,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "ucf": {
+          "recordings": 2,
+          "gameGroups": 1,
+          "firstFrame": 2,
+          "withCandidates": 1,
+          "verifiedSplit": 0,
+          "candidates": 1,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        }
+      },
+      "view": {
+        "broadcast-excerpt": {
+          "recordings": 2,
+          "gameGroups": 2,
+          "firstFrame": 2,
+          "withCandidates": 2,
+          "verifiedSplit": 2,
+          "candidates": 2,
+          "replays": 2,
+          "filmOnly": 0,
+          "analysisReady": 2,
+          "labeledRecordings": 2
+        },
+        "broadcast-highlights": {
+          "recordings": 3,
+          "gameGroups": 3,
+          "firstFrame": 3,
+          "withCandidates": 3,
+          "verifiedSplit": 2,
+          "candidates": 23,
+          "replays": 6,
+          "filmOnly": 17,
+          "analysisReady": 2,
+          "labeledRecordings": 0
+        },
+        "elevated-kickoff": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "low-frame-rate": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "low-stadium": {
+          "recordings": 2,
+          "gameGroups": 2,
+          "firstFrame": 2,
+          "withCandidates": 2,
+          "verifiedSplit": 0,
+          "candidates": 2,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "obstructed": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "sideline-kickoff": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        }
+      },
+      "labeledGames": {
+        "sf-sea": {
+          "frames": 8,
+          "visible": 123,
+          "matched": 120,
+          "unmatchedTracks": 1,
+          "teamConflicts": 0,
+          "sameLinks": 34,
+          "changedLinks": 0,
+          "missingLinks": 0,
+          "trackOccupantChanges": 0,
+          "coverage": 0.975609756097561,
+          "continuity": 1.0
+        },
+        "oregon-wsu": {
+          "frames": 8,
+          "visible": 145,
+          "matched": 139,
+          "unmatchedTracks": 2,
+          "teamConflicts": 0,
+          "sameLinks": 61,
+          "changedLinks": 1,
+          "missingLinks": 0,
+          "trackOccupantChanges": 1,
+          "coverage": 0.9586206896551724,
+          "continuity": 0.9838709677419355
+        }
+      },
+      "coverageGameMean": 0.9671,
+      "continuityGameMean": 0.9919
+    },
+    "holdout": {
+      "recordings": 0,
+      "gameGroups": 0,
+      "firstFrame": 0,
+      "withCandidates": 0,
+      "verifiedSplit": 0,
+      "candidates": 0,
+      "replays": 0,
+      "filmOnly": 0,
+      "analysisReady": 0,
+      "labeledRecordings": 0,
+      "outcomes": {},
+      "game": {},
+      "view": {},
+      "labeledGames": {},
+      "coverageGameMean": null,
+      "continuityGameMean": null
+    }
+  },
+  "date": "2026-12-13",
+  "hardware": "Apple M3 Pro, 18 GB",
+  "acquisition": "Sequential benchmark_desktop_upload --verify-shots in fresh libraries. Build hashes recorded after collection.",
+  "supersededInfrastructureAttempts": [
+    {
+      "id": "milton",
+      "game": "ucf",
+      "view": "low-stadium",
+      "split": "development",
+      "sha256": "ba24d65e7a1c41631a7ccf58fc7b7a39b9575b3f173d5c155d918a15aac66406",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.148
+      },
+      "outcome": "invalid",
+      "shots": [],
+      "playerVerified": false,
+      "error": "OSError: [Errno 28] No space left on device while staging upload"
+    }
+  ]
+}

@@ -1,0 +1,5001 @@
+{
+  "build": {
+    "_CodeSignature/CodeResources": "de1d60f4ffbeef1e03934bbba70d5e4f060f703111bbe36804793d61b3ed5d44",
+    "Resources/Data/Managed/Assembly-CSharp.dll": "1ddf70dd40257577c35fbed3b25c2c72e7f5f11a5fc088b64a1c196d6ddafe72",
+    "Resources/Backend/HindsightBackend": "500cf06c18ef80ea1af51fab664364fbe8df57a8b14503d1cfcd441f0972f66d",
+    "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+    "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+  },
+  "recordings": [
+    {
+      "id": "northwestern",
+      "game": "northwestern-michigan",
+      "view": "broadcast-highlights",
+      "split": "development",
+      "sha256": "abb22d59dcb5bfa5f9225e42288245c6dcab4eed877e12395e605377e5611d9f",
+      "timeout": 900,
+      "playerSeconds": {
+        "First frame": 0.203,
+        "First available play": 37.177,
+        "Replay ready": 200.186,
+        "Split view": 202.563
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 76,
+          "stop": 471,
+          "fps": 30.0,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.439,
+            "detection": 5.447,
+            "calibration": 4.209,
+            "formationMotion": 0.034,
+            "formation": 0.182,
+            "identity": 2.303,
+            "jerseys": 1.869,
+            "verification": 0.689,
+            "ballMotion": 0.036,
+            "fieldCheck": 0.127,
+            "ball": 0.004,
+            "render": 0.0,
+            "export": 0.085,
+            "preview": 0.0,
+            "review": 0.325
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 76,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              466
+            ],
+            "aligned": 10
+          }
+        },
+        {
+          "ordinal": 2,
+          "start": 634,
+          "stop": 1038,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.43,
+            "detection": 5.538,
+            "calibration": 0.128,
+            "film": 0.111,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 3,
+          "start": 1125,
+          "stop": 1384,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.287,
+            "detection": 3.222,
+            "calibration": 0.126,
+            "film": 0.023,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 4,
+          "start": 1384,
+          "stop": 1756,
+          "fps": 30.0,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.364,
+            "detection": 5.106,
+            "calibration": 3.978,
+            "formationMotion": 0.029,
+            "formation": 0.204,
+            "identity": 2.375,
+            "jerseys": 2.416,
+            "verification": 0.576,
+            "ballMotion": 0.042,
+            "fieldCheck": 0.126,
+            "ball": 0.004,
+            "render": 0.001,
+            "export": 0.109,
+            "preview": 0.0,
+            "review": 0.4
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 1384,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              1680,
+              1717,
+              1754
+            ],
+            "aligned": 8
+          }
+        },
+        {
+          "ordinal": 5,
+          "start": 1857,
+          "stop": 2006,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.255,
+            "detection": 2.024,
+            "calibration": 0.249,
+            "film": 0.039,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 6,
+          "start": 2006,
+          "stop": 2169,
+          "fps": 30.0,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.245,
+            "detection": 2.229,
+            "calibration": 2.803,
+            "formationMotion": 0.014,
+            "formation": 0.131,
+            "identity": 1.208,
+            "jerseys": 2.26,
+            "verification": 0.279,
+            "ballMotion": 0.027,
+            "fieldCheck": 0.122,
+            "ball": 0.003,
+            "render": 0.0,
+            "export": 0.055,
+            "preview": 0.0,
+            "review": 0.3
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 2006,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              2166
+            ],
+            "aligned": 10
+          }
+        },
+        {
+          "ordinal": 7,
+          "start": 2257,
+          "stop": 2496,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.319,
+            "detection": 3.182,
+            "calibration": 0.135,
+            "film": 0.04,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 8,
+          "start": 2496,
+          "stop": 2755,
+          "fps": 30.0,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.29,
+            "detection": 3.597,
+            "calibration": 2.046,
+            "formationMotion": 0.021,
+            "formation": 0.125,
+            "identity": 1.333,
+            "jerseys": 1.925,
+            "verification": 0.451,
+            "ballMotion": 0.024,
+            "fieldCheck": 0.123,
+            "ball": 0.003,
+            "render": 0.0,
+            "export": 0.051,
+            "preview": 0.0,
+            "review": 0.257
+          },
+          "problems": [
+            "field paint alignment below 1.60x on 1/11 sampled frames; first at frame 2646"
+          ],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 2496,
+            "samples": 11,
+            "weakFrames": [
+              2646
+            ],
+            "unscoredFrames": [],
+            "aligned": 10
+          }
+        },
+        {
+          "ordinal": 9,
+          "start": 2755,
+          "stop": 2951,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.245,
+            "detection": 2.595,
+            "calibration": 0.129,
+            "film": 0.045,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 10,
+          "start": 2951,
+          "stop": 3315,
+          "fps": 30.0,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.422,
+            "detection": 5.072,
+            "calibration": 3.349,
+            "formationMotion": 0.039,
+            "formation": 0.185,
+            "identity": 2.184,
+            "jerseys": 2.206,
+            "verification": 0.792,
+            "ballMotion": 0.041,
+            "fieldCheck": 0.129,
+            "ball": 0.003,
+            "render": 0.001,
+            "export": 0.101,
+            "preview": 0.0,
+            "review": 0.313
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 2951,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              3275,
+              3311
+            ],
+            "aligned": 9
+          }
+        },
+        {
+          "ordinal": 11,
+          "start": 4010,
+          "stop": 4456,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.438,
+            "detection": 5.871,
+            "calibration": 0.137,
+            "film": 0.148,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 12,
+          "start": 4689,
+          "stop": 5031,
+          "fps": 30.0,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.367,
+            "detection": 6.802,
+            "calibration": 5.465,
+            "formationMotion": 0.019,
+            "formation": 0.237,
+            "identity": 1.819,
+            "jerseys": 1.945,
+            "verification": 0.539,
+            "ballMotion": 0.028,
+            "fieldCheck": 0.129,
+            "ball": 0.004,
+            "render": 0.001,
+            "export": 0.06,
+            "preview": 0.0,
+            "review": 0.269
+          },
+          "problems": [
+            "field paint alignment below 1.60x on 2/11 sampled frames; first at frame 4689"
+          ],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 4701,
+            "samples": 11,
+            "weakFrames": [
+              4689,
+              4825
+            ],
+            "unscoredFrames": [
+              4859,
+              4927,
+              4961,
+              4995,
+              5029
+            ],
+            "aligned": 4
+          }
+        },
+        {
+          "ordinal": 13,
+          "start": 5031,
+          "stop": 5401,
+          "fps": 30.0,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.346,
+            "detection": 5.224,
+            "calibration": 5.481,
+            "formationMotion": 0.03,
+            "formation": 0.207,
+            "identity": 2.376,
+            "jerseys": 2.504,
+            "verification": 0.558,
+            "ballMotion": 0.044,
+            "fieldCheck": 0.114,
+            "ball": 0.003,
+            "render": 0.001,
+            "export": 0.12,
+            "preview": 0.0,
+            "review": 0.355
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 5043,
+            "samples": 10,
+            "weakFrames": [],
+            "unscoredFrames": [
+              5364
+            ],
+            "aligned": 9
+          }
+        },
+        {
+          "ordinal": 14,
+          "start": 5501,
+          "stop": 5777,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.316,
+            "detection": 3.559,
+            "calibration": 0.138,
+            "film": 0.05,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 15,
+          "start": 5849,
+          "stop": 6025,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.235,
+            "detection": 2.361,
+            "calibration": 0.138,
+            "film": 0.065,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 16,
+          "start": 6125,
+          "stop": 6382,
+          "fps": 30.0,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.293,
+            "detection": 3.817,
+            "calibration": 2.796,
+            "formationMotion": 0.025,
+            "formation": 31.955,
+            "identity": 1.651,
+            "jerseys": 3.69,
+            "verification": 0.439,
+            "ballMotion": 0.033,
+            "fieldCheck": 0.139,
+            "ball": 0.005,
+            "render": 0.001,
+            "export": 0.068,
+            "preview": 0.0,
+            "review": 0.212
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 6125,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [],
+            "aligned": 11
+          }
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 16.661,
+      "jobSeconds": 197.46
+    },
+    {
+      "id": "sf",
+      "game": "sf-sea",
+      "view": "broadcast-excerpt",
+      "split": "development",
+      "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.385,
+        "Replay ready": 20.196,
+        "Split view": 20.498
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 290,
+          "fps": 29.97,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.648,
+            "detection": 6.737,
+            "calibration": 2.92,
+            "formationMotion": 0.022,
+            "formation": 0.306,
+            "identity": 2.59,
+            "jerseys": 3.34,
+            "verification": 0.849,
+            "ballMotion": 0.036,
+            "fieldCheck": 0.251,
+            "ball": 0.005,
+            "render": 0.001,
+            "export": 0.075,
+            "preview": 0.0,
+            "review": 0.481
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 0,
+            "samples": 10,
+            "weakFrames": [],
+            "unscoredFrames": [
+              261
+            ],
+            "aligned": 9
+          }
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 1.147,
+      "jobSeconds": 19.751,
+      "labelSha256": "b05f26d625acd54c123937d1e101e7c00a5e800a63438d3e1fc45a7cecb8fc55",
+      "visibility": {
+        "frames": 8,
+        "visible": 123,
+        "matched": 120,
+        "unmatchedTracks": 1,
+        "teamConflicts": 0,
+        "sameLinks": 34,
+        "changedLinks": 0,
+        "missingLinks": 0,
+        "trackOccupantChanges": 0
+      }
+    },
+    {
+      "id": "oregon",
+      "game": "oregon-wsu",
+      "view": "broadcast-excerpt",
+      "split": "development",
+      "sha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.228,
+        "Replay ready": 12.546,
+        "Split view": 12.796
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 372,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.347,
+            "detection": 4.9,
+            "calibration": 1.281,
+            "formationMotion": 0.016,
+            "formation": 0.279,
+            "identity": 1.3,
+            "jerseys": 2.059,
+            "verification": 0.311,
+            "ballMotion": 0.025,
+            "fieldCheck": 0.129,
+            "ball": 0.003,
+            "render": 0.001,
+            "export": 0.063,
+            "preview": 0.0,
+            "review": 0.281
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 0,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [],
+            "aligned": 11
+          }
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 0.986,
+      "jobSeconds": 12.313,
+      "labelSha256": "a526a72c118784040eab3e392e8e77e7334a7c9973d7347bdd48c94f2c58784e",
+      "visibility": {
+        "frames": 8,
+        "visible": 145,
+        "matched": 140,
+        "unmatchedTracks": 2,
+        "teamConflicts": 0,
+        "sameLinks": 61,
+        "changedLinks": 1,
+        "missingLinks": 0,
+        "trackOccupantChanges": 1
+      }
+    },
+    {
+      "id": "ucf",
+      "game": "ucf",
+      "view": "elevated-kickoff",
+      "split": "development",
+      "sha256": "59c55a9ee2bfaa375a37a4ad4ab4860ece372124183ad72a5b76728b20dd6f2a",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.178
+      },
+      "outcome": "film-only",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 539,
+          "fps": 59.9426,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 1.148,
+            "detection": 6.035,
+            "calibration": 0.141,
+            "film": 0.076,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        }
+      ],
+      "playerVerified": false,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 1.928,
+      "jobSeconds": 9.517
+    },
+    {
+      "id": "baker",
+      "game": "baker-benedictine",
+      "view": "sideline-kickoff",
+      "split": "development",
+      "sha256": "a7fc80cfdcaf657efe682b791ae8ed5fd57af7de83375f04bd94586d8f4bc991",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.162
+      },
+      "outcome": "film-only",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 289,
+          "stop": 888,
+          "fps": 29.97,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 1.336,
+            "detection": 9.715,
+            "calibration": 0.146,
+            "film": 0.191,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        }
+      ],
+      "playerVerified": false,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 3.029,
+      "jobSeconds": 14.619
+    },
+    {
+      "id": "burros",
+      "game": "burros-aguilas",
+      "view": "obstructed",
+      "split": "development",
+      "sha256": "b3bdbfb5af96c82c6a28e737a92d0b6ed820fe55af7f4dc249a5e1940c6203ed",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.244
+      },
+      "outcome": "no-field-shot",
+      "shots": [],
+      "playerVerified": false,
+      "jobState": "failed",
+      "lastStage": "scan",
+      "scanSeconds": null,
+      "jobSeconds": 0.434,
+      "error": "ValueError: no playable field shot found automatically"
+    },
+    {
+      "id": "packers",
+      "game": "ravens-packers",
+      "view": "low-frame-rate",
+      "split": "development",
+      "sha256": "0f32fc145b8ebbb81739da77c2afe700cd755c75d5b36859abfde6c882382ffd",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.145
+      },
+      "outcome": "no-field-shot",
+      "shots": [],
+      "playerVerified": false,
+      "jobState": "failed",
+      "lastStage": "scan",
+      "scanSeconds": null,
+      "jobSeconds": 0.272,
+      "error": "ValueError: no playable field shot found automatically"
+    },
+    {
+      "id": "devin",
+      "game": "singletary",
+      "view": "low-stadium",
+      "split": "development",
+      "sha256": "55588e10ee4080f58e2bd0b151b19ec7525abbef477957df22de51a9a63073e5",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.229
+      },
+      "outcome": "film-only",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 453,
+          "fps": 30.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 1.862,
+            "detection": 7.682,
+            "calibration": 0.139,
+            "film": 0.259,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        }
+      ],
+      "playerVerified": false,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 2.365,
+      "jobSeconds": 12.5
+    },
+    {
+      "id": "milton",
+      "game": "ucf",
+      "view": "low-stadium",
+      "split": "development",
+      "sha256": "ba24d65e7a1c41631a7ccf58fc7b7a39b9575b3f173d5c155d918a15aac66406",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.196
+      },
+      "outcome": "film-only",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 747,
+          "fps": 60.0,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 1.661,
+            "detection": 7.347,
+            "calibration": 0.129,
+            "film": 0.287,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        }
+      ],
+      "playerVerified": false,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 2.659,
+      "jobSeconds": 12.268
+    },
+    {
+      "id": "oregon-full",
+      "game": "oregon-wsu",
+      "view": "broadcast-highlights",
+      "split": "development",
+      "sha256": "2cdc3d12b086d4abf59e3b56a559500f628607d32e23917e64ee7e5500f0b1b2",
+      "timeout": 900,
+      "playerSeconds": {
+        "First frame": 0.227,
+        "First available play": 73.511,
+        "Replay ready": 203.545,
+        "Split view": 203.98
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 10,
+          "stop": 1209,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 1.235,
+            "detection": 9.238,
+            "calibration": 5.308,
+            "formationMotion": 0.039,
+            "formation": 0.255,
+            "identity": 2.817,
+            "jerseys": 2.444,
+            "verification": 1.268,
+            "ballMotion": 3.718,
+            "fieldCheck": 0.125,
+            "ball": 0.005,
+            "render": 0.001,
+            "export": 0.108,
+            "preview": 0.0,
+            "review": 0.484
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 10,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              605,
+              724,
+              843,
+              962,
+              1081,
+              1200
+            ],
+            "aligned": 5
+          }
+        },
+        {
+          "ordinal": 2,
+          "start": 1820,
+          "stop": 2982,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 1.314,
+            "detection": 8.839,
+            "calibration": 4.706,
+            "formationMotion": 0.05,
+            "formation": 0.227,
+            "identity": 2.976,
+            "jerseys": 2.268,
+            "verification": 1.544,
+            "ballMotion": 3.785,
+            "fieldCheck": 0.123,
+            "ball": 0.003,
+            "render": 0.001,
+            "export": 0.165,
+            "preview": 0.0,
+            "review": 0.464
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 1820,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              2516,
+              2748,
+              2864,
+              2980
+            ],
+            "aligned": 7
+          }
+        },
+        {
+          "ordinal": 3,
+          "start": 4164,
+          "stop": 5159,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 1.135,
+            "detection": 7.596,
+            "calibration": 4.029,
+            "formationMotion": 0.041,
+            "formation": 0.187,
+            "identity": 2.42,
+            "jerseys": 1.902,
+            "verification": 1.24,
+            "ballMotion": 4.293,
+            "fieldCheck": 0.123,
+            "ball": 0.004,
+            "render": 0.001,
+            "export": 0.105,
+            "preview": 0.0,
+            "review": 0.602
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 4164,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              4659,
+              4758,
+              4857,
+              4956,
+              5055,
+              5154
+            ],
+            "aligned": 5
+          }
+        },
+        {
+          "ordinal": 4,
+          "start": 5488,
+          "stop": 6214,
+          "fps": 59.9401,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.849,
+            "detection": 4.764,
+            "calibration": 0.139,
+            "film": 0.11,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 5,
+          "start": 7396,
+          "stop": 7867,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.535,
+            "detection": 3.787,
+            "calibration": 2.602,
+            "formationMotion": 0.017,
+            "formation": 0.084,
+            "identity": 1.08,
+            "jerseys": 1.792,
+            "verification": 0.546,
+            "ballMotion": 1.334,
+            "fieldCheck": 0.124,
+            "ball": 0.006,
+            "render": 0.001,
+            "export": 0.055,
+            "preview": 0.0,
+            "review": 0.389
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 7396,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              7678,
+              7725,
+              7772,
+              7819,
+              7866
+            ],
+            "aligned": 6
+          }
+        },
+        {
+          "ordinal": 6,
+          "start": 8556,
+          "stop": 9047,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.562,
+            "detection": 3.721,
+            "calibration": 3.662,
+            "formationMotion": 0.015,
+            "formation": 0.068,
+            "identity": 1.092,
+            "jerseys": 1.878,
+            "verification": 0.569,
+            "ballMotion": 1.182,
+            "fieldCheck": 0.122,
+            "ball": 0.003,
+            "render": 0.001,
+            "export": 0.049,
+            "preview": 0.0,
+            "review": 0.322
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 8556,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              8948,
+              8997,
+              9046
+            ],
+            "aligned": 8
+          }
+        },
+        {
+          "ordinal": 7,
+          "start": 9818,
+          "stop": 10377,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.683,
+            "detection": 4.364,
+            "calibration": 4.047,
+            "formationMotion": 0.024,
+            "formation": 0.132,
+            "identity": 1.9,
+            "jerseys": 2.267,
+            "verification": 1.182,
+            "ballMotion": 0.319,
+            "fieldCheck": 0.128,
+            "ball": 0.006,
+            "render": 0.001,
+            "export": 0.079,
+            "preview": 0.0,
+            "review": 0.408
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 9818,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              10093,
+              10258,
+              10313,
+              10368
+            ],
+            "aligned": 7
+          }
+        },
+        {
+          "ordinal": 8,
+          "start": 10724,
+          "stop": 11475,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.867,
+            "detection": 5.86,
+            "calibration": 4.077,
+            "formationMotion": 0.029,
+            "formation": 0.175,
+            "identity": 1.988,
+            "jerseys": 2.367,
+            "verification": 0.914,
+            "ballMotion": 2.293,
+            "fieldCheck": 0.122,
+            "ball": 0.007,
+            "render": 0.001,
+            "export": 0.087,
+            "preview": 0.0,
+            "review": 0.451
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 10724,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              11174,
+              11249,
+              11324,
+              11399,
+              11474
+            ],
+            "aligned": 6
+          }
+        },
+        {
+          "ordinal": 9,
+          "start": 12092,
+          "stop": 12573,
+          "fps": 59.9401,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.611,
+            "detection": 4.1,
+            "calibration": 2.481,
+            "formationMotion": 0.013,
+            "formation": 0.075,
+            "identity": 1.189,
+            "jerseys": 1.929,
+            "verification": 0.623,
+            "ballMotion": 0.619,
+            "fieldCheck": 0.123,
+            "ball": 0.004,
+            "render": 0.001,
+            "export": 0.044,
+            "preview": 0.0,
+            "review": 0.387
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 12092,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              12236,
+              12380,
+              12428,
+              12476,
+              12524,
+              12572
+            ],
+            "aligned": 5
+          }
+        },
+        {
+          "ordinal": 10,
+          "start": 13466,
+          "stop": 13714,
+          "fps": 59.9401,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.389,
+            "detection": 3.509,
+            "calibration": 5.939,
+            "film": 0.025,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 34.97,
+      "jobSeconds": 202.084
+    },
+    {
+      "id": "sf-full",
+      "game": "sf-sea",
+      "view": "broadcast-highlights",
+      "split": "development",
+      "sha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+      "timeout": 900,
+      "playerSeconds": {
+        "First frame": 0.294,
+        "First available play": 48.211,
+        "Replay ready": 162.497,
+        "Split view": 163.498
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 166,
+          "fps": 29.9702,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.388,
+            "detection": 2.313,
+            "calibration": 0.178,
+            "film": 0.103,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 2,
+          "start": 167,
+          "stop": 638,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 1.367,
+            "detection": 7.532,
+            "calibration": 4.568,
+            "formationMotion": 0.052,
+            "formation": 0.175,
+            "identity": 3.501,
+            "jerseys": 3.11,
+            "verification": 2.034,
+            "ballMotion": 2.728,
+            "fieldCheck": 0.277,
+            "ball": 0.003,
+            "render": 0.001,
+            "export": 0.114,
+            "preview": 0.0,
+            "review": 0.568
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 227,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              308,
+              637
+            ],
+            "aligned": 9
+          }
+        },
+        {
+          "ordinal": 3,
+          "start": 638,
+          "stop": 745,
+          "fps": 29.9702,
+          "state": "film",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "seconds": {
+            "decode": 0.588,
+            "detection": 1.683,
+            "calibration": 0.148,
+            "film": 0.058,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ]
+        },
+        {
+          "ordinal": 4,
+          "start": 1471,
+          "stop": 1973,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 1.315,
+            "detection": 9.196,
+            "calibration": 5.545,
+            "formationMotion": 0.038,
+            "formation": 0.353,
+            "identity": 5.214,
+            "jerseys": 3.926,
+            "verification": 2.479,
+            "ballMotion": 0.049,
+            "fieldCheck": 0.271,
+            "ball": 0.006,
+            "render": 0.001,
+            "export": 0.127,
+            "preview": 0.0,
+            "review": 0.728
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 1531,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              1821,
+              1871,
+              1921,
+              1971
+            ],
+            "aligned": 7
+          }
+        },
+        {
+          "ordinal": 5,
+          "start": 2599,
+          "stop": 3154,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 1.59,
+            "detection": 8.591,
+            "calibration": 4.96,
+            "formationMotion": 0.04,
+            "formation": 0.335,
+            "identity": 8.013,
+            "jerseys": 4.332,
+            "verification": 2.905,
+            "ballMotion": 0.05,
+            "fieldCheck": 0.273,
+            "ball": 0.003,
+            "render": 0.001,
+            "export": 0.14,
+            "preview": 0.0,
+            "review": 0.679
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 2599,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              2874,
+              2929,
+              2984,
+              3039,
+              3094,
+              3149
+            ],
+            "aligned": 5
+          }
+        },
+        {
+          "ordinal": 6,
+          "start": 3844,
+          "stop": 4380,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 1.309,
+            "detection": 8.374,
+            "calibration": 3.82,
+            "formationMotion": 0.037,
+            "formation": 0.286,
+            "identity": 5.468,
+            "jerseys": 3.162,
+            "verification": 2.335,
+            "ballMotion": 0.06,
+            "fieldCheck": 0.272,
+            "ball": 0.005,
+            "render": 0.001,
+            "export": 0.148,
+            "preview": 0.0,
+            "review": 0.598
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 3844,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              4056,
+              4109,
+              4268,
+              4321,
+              4374
+            ],
+            "aligned": 6
+          }
+        },
+        {
+          "ordinal": 7,
+          "start": 4382,
+          "stop": 4775,
+          "fps": 29.9702,
+          "state": "ready",
+          "analysisReady": false,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 1.322,
+            "detection": 6.001,
+            "calibration": 3.889,
+            "formationMotion": 0.024,
+            "formation": 0.218,
+            "identity": 5.766,
+            "jerseys": 3.898,
+            "verification": 2.138,
+            "ballMotion": 0.039,
+            "fieldCheck": 0.272,
+            "ball": 0.006,
+            "render": 0.001,
+            "export": 0.095,
+            "preview": 0.0,
+            "review": 0.766
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 4382,
+            "samples": 11,
+            "weakFrames": [],
+            "unscoredFrames": [
+              4499,
+              4538,
+              4577,
+              4616,
+              4655,
+              4694,
+              4733,
+              4772
+            ],
+            "aligned": 3
+          }
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 17.365,
+      "jobSeconds": 161.468
+    }
+  ],
+  "splits": {
+    "development": {
+      "recordings": 11,
+      "gameGroups": 8,
+      "firstFrame": 11,
+      "withCandidates": 9,
+      "verifiedSplit": 5,
+      "candidates": 39,
+      "replays": 23,
+      "filmOnly": 16,
+      "analysisReady": 7,
+      "labeledRecordings": 2,
+      "outcomes": {
+        "verified": 5,
+        "film-only": 4,
+        "no-field-shot": 2
+      },
+      "game": {
+        "baker-benedictine": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 1,
+          "verifiedSplit": 0,
+          "candidates": 1,
+          "replays": 0,
+          "filmOnly": 1,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "burros-aguilas": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "northwestern-michigan": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 1,
+          "verifiedSplit": 1,
+          "candidates": 16,
+          "replays": 8,
+          "filmOnly": 8,
+          "analysisReady": 1,
+          "labeledRecordings": 0
+        },
+        "oregon-wsu": {
+          "recordings": 2,
+          "gameGroups": 1,
+          "firstFrame": 2,
+          "withCandidates": 2,
+          "verifiedSplit": 2,
+          "candidates": 11,
+          "replays": 9,
+          "filmOnly": 2,
+          "analysisReady": 3,
+          "labeledRecordings": 1
+        },
+        "ravens-packers": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "sf-sea": {
+          "recordings": 2,
+          "gameGroups": 1,
+          "firstFrame": 2,
+          "withCandidates": 2,
+          "verifiedSplit": 2,
+          "candidates": 8,
+          "replays": 6,
+          "filmOnly": 2,
+          "analysisReady": 3,
+          "labeledRecordings": 1
+        },
+        "singletary": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 1,
+          "verifiedSplit": 0,
+          "candidates": 1,
+          "replays": 0,
+          "filmOnly": 1,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "ucf": {
+          "recordings": 2,
+          "gameGroups": 1,
+          "firstFrame": 2,
+          "withCandidates": 2,
+          "verifiedSplit": 0,
+          "candidates": 2,
+          "replays": 0,
+          "filmOnly": 2,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        }
+      },
+      "view": {
+        "broadcast-excerpt": {
+          "recordings": 2,
+          "gameGroups": 2,
+          "firstFrame": 2,
+          "withCandidates": 2,
+          "verifiedSplit": 2,
+          "candidates": 2,
+          "replays": 2,
+          "filmOnly": 0,
+          "analysisReady": 2,
+          "labeledRecordings": 2
+        },
+        "broadcast-highlights": {
+          "recordings": 3,
+          "gameGroups": 3,
+          "firstFrame": 3,
+          "withCandidates": 3,
+          "verifiedSplit": 3,
+          "candidates": 33,
+          "replays": 21,
+          "filmOnly": 12,
+          "analysisReady": 5,
+          "labeledRecordings": 0
+        },
+        "elevated-kickoff": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 1,
+          "verifiedSplit": 0,
+          "candidates": 1,
+          "replays": 0,
+          "filmOnly": 1,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "low-frame-rate": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "low-stadium": {
+          "recordings": 2,
+          "gameGroups": 2,
+          "firstFrame": 2,
+          "withCandidates": 2,
+          "verifiedSplit": 0,
+          "candidates": 2,
+          "replays": 0,
+          "filmOnly": 2,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "obstructed": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 0,
+          "verifiedSplit": 0,
+          "candidates": 0,
+          "replays": 0,
+          "filmOnly": 0,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        },
+        "sideline-kickoff": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 1,
+          "verifiedSplit": 0,
+          "candidates": 1,
+          "replays": 0,
+          "filmOnly": 1,
+          "analysisReady": 0,
+          "labeledRecordings": 0
+        }
+      },
+      "labeledGames": {
+        "sf-sea": {
+          "frames": 8,
+          "visible": 123,
+          "matched": 120,
+          "unmatchedTracks": 1,
+          "teamConflicts": 0,
+          "sameLinks": 34,
+          "changedLinks": 0,
+          "missingLinks": 0,
+          "trackOccupantChanges": 0,
+          "coverage": 0.975609756097561,
+          "continuity": 1.0
+        },
+        "oregon-wsu": {
+          "frames": 8,
+          "visible": 145,
+          "matched": 140,
+          "unmatchedTracks": 2,
+          "teamConflicts": 0,
+          "sameLinks": 61,
+          "changedLinks": 1,
+          "missingLinks": 0,
+          "trackOccupantChanges": 1,
+          "coverage": 0.9655172413793104,
+          "continuity": 0.9838709677419355
+        }
+      },
+      "coverageGameMean": 0.9706,
+      "continuityGameMean": 0.9919
+    },
+    "holdout": {
+      "recordings": 0,
+      "gameGroups": 0,
+      "firstFrame": 0,
+      "withCandidates": 0,
+      "verifiedSplit": 0,
+      "candidates": 0,
+      "replays": 0,
+      "filmOnly": 0,
+      "analysisReady": 0,
+      "labeledRecordings": 0,
+      "outcomes": {},
+      "game": {},
+      "view": {},
+      "labeledGames": {},
+      "coverageGameMean": null,
+      "continuityGameMean": null
+    }
+  },
+  "regressions": [
+    "northwestern lost analysisReady",
+    "northwestern lost tracked shots",
+    "oregon-full lost tracked shots"
+  ],
+  "date": "2026-12-14",
+  "startedDate": "2026-12-14",
+  "hardware": "Apple M3 Pro, 18 GB",
+  "acquisition": "Eleven sequential local desktop uploads. Fresh library, recorded source digest and automatic settings for every input.",
+  "baseline": "film-set-field-results.json",
+  "fieldMarks": {
+    "source": "film-set-field-marks.json",
+    "previous": [
+      {
+        "recording": "northwestern",
+        "landmark": "Far 10-yard stripe",
+        "frame": 2646,
+        "expectedYards": [
+          20,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            17.395,
+            52.084
+          ],
+          "error": 2.889
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far 10-yard stripe",
+        "frame": 2696,
+        "expectedYards": [
+          20,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            17.483,
+            52.341
+          ],
+          "error": 2.705
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far 10-yard stripe",
+        "frame": 2746,
+        "expectedYards": [
+          20,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            17.567,
+            52.351
+          ],
+          "error": 2.624
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far goal pylon",
+        "frame": 2696,
+        "expectedYards": [
+          10,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            2.635,
+            54.981
+          ],
+          "error": 7.548
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far goal pylon",
+        "frame": 2746,
+        "expectedYards": [
+          10,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            2.585,
+            55.134
+          ],
+          "error": 7.631
+        }
+      },
+      {
+        "recording": "sf-full",
+        "landmark": "Far goal pylon",
+        "frame": 384,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            109.725,
+            54.57
+          ],
+          "error": 1.267
+        }
+      },
+      {
+        "recording": "sf-full",
+        "landmark": "Far goal pylon",
+        "frame": 468,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            109.775,
+            55.394
+          ],
+          "error": 2.072
+        }
+      },
+      {
+        "recording": "sf-full",
+        "landmark": "Far goal pylon",
+        "frame": 543,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            109.876,
+            55.581
+          ],
+          "error": 2.251
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Far goal pylon",
+        "frame": 4722,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            111.858,
+            50.484
+          ],
+          "error": 3.402
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Far goal pylon",
+        "frame": 4806,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": null
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Far goal pylon",
+        "frame": 5154,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": null
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Near back pylon",
+        "frame": 7725,
+        "expectedYards": [
+          120,
+          0
+        ],
+        "measured": null
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Near back pylon",
+        "frame": 7772,
+        "expectedYards": [
+          120,
+          0
+        ],
+        "measured": null
+      }
+    ],
+    "current": [
+      {
+        "recording": "northwestern",
+        "landmark": "Far 10-yard stripe",
+        "frame": 2646,
+        "expectedYards": [
+          20,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            19.933,
+            50.486
+          ],
+          "error": 2.848
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far 10-yard stripe",
+        "frame": 2696,
+        "expectedYards": [
+          20,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            19.962,
+            50.52
+          ],
+          "error": 2.813
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far 10-yard stripe",
+        "frame": 2746,
+        "expectedYards": [
+          20,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            19.977,
+            50.576
+          ],
+          "error": 2.757
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far goal pylon",
+        "frame": 2696,
+        "expectedYards": [
+          10,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            10.078,
+            50.682
+          ],
+          "error": 2.653
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far goal pylon",
+        "frame": 2746,
+        "expectedYards": [
+          10,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            10.064,
+            50.616
+          ],
+          "error": 2.718
+        }
+      },
+      {
+        "recording": "sf-full",
+        "landmark": "Far goal pylon",
+        "frame": 384,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            109.736,
+            54.248
+          ],
+          "error": 0.952
+        }
+      },
+      {
+        "recording": "sf-full",
+        "landmark": "Far goal pylon",
+        "frame": 468,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            109.823,
+            54.992
+          ],
+          "error": 1.668
+        }
+      },
+      {
+        "recording": "sf-full",
+        "landmark": "Far goal pylon",
+        "frame": 543,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            109.945,
+            55.433
+          ],
+          "error": 2.101
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Far goal pylon",
+        "frame": 4722,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            110.049,
+            50.065
+          ],
+          "error": 3.268
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Far goal pylon",
+        "frame": 4806,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            110.093,
+            50.259
+          ],
+          "error": 3.076
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Far goal pylon",
+        "frame": 5154,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            110.057,
+            50.174
+          ],
+          "error": 3.16
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Near back pylon",
+        "frame": 7725,
+        "expectedYards": [
+          120,
+          0
+        ],
+        "measured": {
+          "xy": [
+            120.534,
+            1.703
+          ],
+          "error": 1.785
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Near back pylon",
+        "frame": 7772,
+        "expectedYards": [
+          120,
+          0
+        ],
+        "measured": {
+          "xy": [
+            120.598,
+            1.76
+          ],
+          "error": 1.858
+        }
+      }
+    ],
+    "beforePerspectiveGuard": [
+      {
+        "recording": "northwestern",
+        "landmark": "Far 10-yard stripe",
+        "frame": 2646,
+        "expectedYards": [
+          20,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            19.933,
+            50.486
+          ],
+          "error": 2.848
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far 10-yard stripe",
+        "frame": 2696,
+        "expectedYards": [
+          20,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            19.962,
+            50.52
+          ],
+          "error": 2.813
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far 10-yard stripe",
+        "frame": 2746,
+        "expectedYards": [
+          20,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            19.977,
+            50.576
+          ],
+          "error": 2.757
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far goal pylon",
+        "frame": 2696,
+        "expectedYards": [
+          10,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            10.078,
+            50.682
+          ],
+          "error": 2.653
+        }
+      },
+      {
+        "recording": "northwestern",
+        "landmark": "Far goal pylon",
+        "frame": 2746,
+        "expectedYards": [
+          10,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            10.064,
+            50.616
+          ],
+          "error": 2.718
+        }
+      },
+      {
+        "recording": "sf-full",
+        "landmark": "Far goal pylon",
+        "frame": 384,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            109.736,
+            54.248
+          ],
+          "error": 0.952
+        }
+      },
+      {
+        "recording": "sf-full",
+        "landmark": "Far goal pylon",
+        "frame": 468,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            109.823,
+            54.992
+          ],
+          "error": 1.668
+        }
+      },
+      {
+        "recording": "sf-full",
+        "landmark": "Far goal pylon",
+        "frame": 543,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            109.945,
+            55.433
+          ],
+          "error": 2.101
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Far goal pylon",
+        "frame": 4722,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            110.049,
+            50.065
+          ],
+          "error": 3.268
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Far goal pylon",
+        "frame": 4806,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            110.209,
+            50.401
+          ],
+          "error": 2.939
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Far goal pylon",
+        "frame": 5154,
+        "expectedYards": [
+          110,
+          53.3333
+        ],
+        "measured": {
+          "xy": [
+            110.206,
+            50.271
+          ],
+          "error": 3.07
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Near back pylon",
+        "frame": 7725,
+        "expectedYards": [
+          120,
+          0
+        ],
+        "measured": {
+          "xy": [
+            113.959,
+            3.853
+          ],
+          "error": 7.165
+        }
+      },
+      {
+        "recording": "oregon-full",
+        "landmark": "Near back pylon",
+        "frame": 7772,
+        "expectedYards": [
+          120,
+          0
+        ],
+        "measured": {
+          "xy": [
+            113.997,
+            3.938
+          ],
+          "error": 7.18
+        }
+      }
+    ],
+    "beforePerspectiveGuardBuild": {
+      "_CodeSignature/CodeResources": "5f7f085e15c66c9ab80fa953d6a1a499b9bd6d50c49f800e098e794728d0baba",
+      "Resources/Data/Managed/Assembly-CSharp.dll": "a50e28f0f89fae80771cbb27785be27b1652d63a65a68c9481739c38a55fd9b7",
+      "Resources/Backend/HindsightBackend": "732ee76832f1201b3c3f9f124d013d1808fe523faeb304f2463c9f53d877afcc",
+      "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+      "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+    }
+  },
+  "conditions": {
+    "power": "Battery, Low Power Mode",
+    "load": "Sequential uploads. Shared desktop, Low Power Mode. This combined build also includes identity and shot-selection changes.",
+    "priorRunPower": "AC"
+  },
+  "batteryControl": {
+    "build": {
+      "_CodeSignature/CodeResources": "e5c4dbaeced2c55da697978976f31304c3fab208443962379f1f3c98e81076d5",
+      "Resources/Data/Managed/Assembly-CSharp.dll": "a50e28f0f89fae80771cbb27785be27b1652d63a65a68c9481739c38a55fd9b7",
+      "Resources/Backend/HindsightBackend": "4951b479cd945b7d528e191dcd826d5c37b38cdf85e9f1f04bdd193bb83e34bb",
+      "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+      "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+    },
+    "recordings": [
+      {
+        "id": "sf",
+        "game": "sf-sea",
+        "view": "broadcast-excerpt",
+        "split": "development",
+        "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+        "timeout": 120,
+        "playerSeconds": {
+          "First frame": 2.891,
+          "Replay ready": 56.111,
+          "Split view": 59.964
+        },
+        "outcome": "verified",
+        "shots": [
+          {
+            "ordinal": 1,
+            "start": 0,
+            "stop": 290,
+            "fps": 29.97,
+            "state": "ready",
+            "analysisReady": true,
+            "stages": {
+              "scheduling": "streamed",
+              "detect": "computed",
+              "register": "computed+propagated",
+              "flight": "parallel",
+              "track": "computed",
+              "render": "on-demand"
+            },
+            "seconds": {
+              "decode": 2.802,
+              "detection": 17.665,
+              "calibration": 9.825,
+              "formationMotion": 0.04,
+              "formation": 0.91,
+              "identity": 7.446,
+              "jerseys": 6.922,
+              "verification": 1.664,
+              "ballMotion": 0.088,
+              "fieldCheck": 0.307,
+              "ball": 0.006,
+              "render": 0.001,
+              "export": 0.094,
+              "preview": 0.0,
+              "review": 1.191
+            },
+            "problems": [],
+            "fieldCheck": {
+              "minimum": 1.6,
+              "anchor": 0,
+              "samples": 10,
+              "weakFrames": [],
+              "unscoredFrames": [
+                261
+              ],
+              "aligned": 9
+            }
+          }
+        ],
+        "playerVerified": true,
+        "jobState": "done",
+        "lastStage": "done",
+        "scanSeconds": 4.536,
+        "jobSeconds": 54.605,
+        "labelSha256": "b05f26d625acd54c123937d1e101e7c00a5e800a63438d3e1fc45a7cecb8fc55",
+        "visibility": {
+          "frames": 8,
+          "visible": 123,
+          "matched": 120,
+          "unmatchedTracks": 1,
+          "teamConflicts": 0,
+          "sameLinks": 34,
+          "changedLinks": 0,
+          "missingLinks": 0,
+          "trackOccupantChanges": 0
+        }
+      },
+      {
+        "id": "oregon",
+        "game": "oregon-wsu",
+        "view": "broadcast-excerpt",
+        "split": "development",
+        "sha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+        "timeout": 120,
+        "playerSeconds": {
+          "First frame": 0.372,
+          "Replay ready": 18.861,
+          "Split view": 21.724
+        },
+        "outcome": "verified",
+        "shots": [
+          {
+            "ordinal": 1,
+            "start": 0,
+            "stop": 372,
+            "fps": 59.9401,
+            "state": "ready",
+            "analysisReady": true,
+            "stages": {
+              "scheduling": "streamed",
+              "detect": "computed",
+              "register": "computed+propagated",
+              "flight": "parallel",
+              "track": "computed",
+              "render": "on-demand"
+            },
+            "seconds": {
+              "decode": 0.478,
+              "detection": 10.388,
+              "calibration": 0.559,
+              "formationMotion": 0.029,
+              "formation": 0.393,
+              "identity": 1.589,
+              "jerseys": 2.55,
+              "verification": 0.304,
+              "ballMotion": 0.026,
+              "fieldCheck": 0.133,
+              "ball": 0.003,
+              "render": 0.001,
+              "export": 0.074,
+              "preview": 0.0,
+              "review": 0.311
+            },
+            "problems": [],
+            "fieldCheck": {
+              "minimum": 1.6,
+              "anchor": 0,
+              "samples": 11,
+              "weakFrames": [],
+              "unscoredFrames": [],
+              "aligned": 11
+            }
+          }
+        ],
+        "playerVerified": true,
+        "jobState": "done",
+        "lastStage": "done",
+        "scanSeconds": 1.151,
+        "jobSeconds": 18.369,
+        "labelSha256": "a526a72c118784040eab3e392e8e77e7334a7c9973d7347bdd48c94f2c58784e",
+        "visibility": {
+          "frames": 8,
+          "visible": 145,
+          "matched": 139,
+          "unmatchedTracks": 2,
+          "teamConflicts": 0,
+          "sameLinks": 61,
+          "changedLinks": 1,
+          "missingLinks": 0,
+          "trackOccupantChanges": 1
+        }
+      },
+      {
+        "id": "sf-full",
+        "game": "sf-sea",
+        "view": "broadcast-highlights",
+        "split": "development",
+        "sha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+        "timeout": 900,
+        "playerSeconds": {
+          "First frame": 0.394,
+          "First available play": 61.578,
+          "Replay ready": 196.799,
+          "Split view": 198.083
+        },
+        "outcome": "verified",
+        "shots": [
+          {
+            "ordinal": 1,
+            "start": 0,
+            "stop": 166,
+            "fps": 29.9702,
+            "state": "film",
+            "analysisReady": false,
+            "stages": {
+              "scheduling": "streamed",
+              "detect": "computed",
+              "register": "failed",
+              "film": "image"
+            },
+            "seconds": {
+              "decode": 0.495,
+              "detection": 3.458,
+              "calibration": 1.721,
+              "film": 0.117,
+              "preview": 0.0,
+              "review": 0.0
+            },
+            "problems": [
+              "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+              "no registration \u2014 nothing can be placed in yards"
+            ]
+          },
+          {
+            "ordinal": 2,
+            "start": 167,
+            "stop": 638,
+            "fps": 29.9702,
+            "state": "ready",
+            "analysisReady": false,
+            "stages": {
+              "scheduling": "streamed",
+              "detect": "computed",
+              "register": "computed+propagated",
+              "flight": "parallel",
+              "track": "computed",
+              "render": "on-demand"
+            },
+            "seconds": {
+              "decode": 1.657,
+              "detection": 12.629,
+              "calibration": 5.234,
+              "formationMotion": 0.105,
+              "formation": 0.289,
+              "identity": 4.464,
+              "jerseys": 3.408,
+              "verification": 2.281,
+              "ballMotion": 2.308,
+              "fieldCheck": 0.283,
+              "ball": 0.003,
+              "render": 0.001,
+              "export": 0.127,
+              "preview": 0.0,
+              "review": 0.605
+            },
+            "problems": [],
+            "fieldCheck": {
+              "minimum": 1.6,
+              "anchor": 227,
+              "samples": 11,
+              "weakFrames": [],
+              "unscoredFrames": [
+                308,
+                637
+              ],
+              "aligned": 9
+            }
+          },
+          {
+            "ordinal": 3,
+            "start": 638,
+            "stop": 745,
+            "fps": 29.9702,
+            "state": "film",
+            "analysisReady": false,
+            "stages": {
+              "scheduling": "streamed",
+              "detect": "computed",
+              "register": "failed",
+              "film": "image"
+            },
+            "seconds": {
+              "decode": 0.631,
+              "detection": 2.119,
+              "calibration": 5.861,
+              "film": 0.059,
+              "preview": 0.0,
+              "review": 0.0
+            },
+            "problems": [
+              "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+              "no registration \u2014 nothing can be placed in yards"
+            ]
+          },
+          {
+            "ordinal": 4,
+            "start": 1471,
+            "stop": 1973,
+            "fps": 29.9702,
+            "state": "ready",
+            "analysisReady": true,
+            "stages": {
+              "scheduling": "streamed",
+              "detect": "computed",
+              "register": "computed+propagated",
+              "flight": "parallel",
+              "track": "computed",
+              "render": "on-demand"
+            },
+            "seconds": {
+              "decode": 1.681,
+              "detection": 14.346,
+              "calibration": 3.908,
+              "formationMotion": 0.043,
+              "formation": 0.436,
+              "identity": 5.728,
+              "jerseys": 4.145,
+              "verification": 2.713,
+              "ballMotion": 0.056,
+              "fieldCheck": 0.29,
+              "ball": 0.006,
+              "render": 0.001,
+              "export": 0.159,
+              "preview": 0.0,
+              "review": 0.773
+            },
+            "problems": [],
+            "fieldCheck": {
+              "minimum": 1.6,
+              "anchor": 1531,
+              "samples": 11,
+              "weakFrames": [],
+              "unscoredFrames": [
+                1821,
+                1871,
+                1921,
+                1971
+              ],
+              "aligned": 7
+            }
+          },
+          {
+            "ordinal": 5,
+            "start": 2599,
+            "stop": 3154,
+            "fps": 29.9702,
+            "state": "ready",
+            "analysisReady": true,
+            "stages": {
+              "scheduling": "streamed",
+              "detect": "computed",
+              "register": "computed+propagated",
+              "flight": "parallel",
+              "track": "computed",
+              "render": "on-demand"
+            },
+            "seconds": {
+              "decode": 1.676,
+              "detection": 11.425,
+              "calibration": 2.24,
+              "formationMotion": 0.038,
+              "formation": 0.334,
+              "identity": 8.747,
+              "jerseys": 3.701,
+              "verification": 2.963,
+              "ballMotion": 0.051,
+              "fieldCheck": 0.276,
+              "ball": 0.003,
+              "render": 0.001,
+              "export": 0.155,
+              "preview": 0.0,
+              "review": 0.703
+            },
+            "problems": [],
+            "fieldCheck": {
+              "minimum": 1.6,
+              "anchor": 2599,
+              "samples": 11,
+              "weakFrames": [],
+              "unscoredFrames": [
+                2874,
+                2929,
+                2984,
+                3039,
+                3094,
+                3149
+              ],
+              "aligned": 5
+            }
+          },
+          {
+            "ordinal": 6,
+            "start": 3844,
+            "stop": 4380,
+            "fps": 29.9702,
+            "state": "ready",
+            "analysisReady": false,
+            "stages": {
+              "scheduling": "streamed",
+              "detect": "computed",
+              "register": "computed+propagated",
+              "flight": "parallel",
+              "track": "computed",
+              "render": "on-demand"
+            },
+            "seconds": {
+              "decode": 1.418,
+              "detection": 11.257,
+              "calibration": 2.327,
+              "formationMotion": 0.036,
+              "formation": 0.313,
+              "identity": 6.735,
+              "jerseys": 3.53,
+              "verification": 2.446,
+              "ballMotion": 0.07,
+              "fieldCheck": 0.277,
+              "ball": 0.004,
+              "render": 0.001,
+              "export": 0.156,
+              "preview": 0.0,
+              "review": 0.642
+            },
+            "problems": [],
+            "fieldCheck": {
+              "minimum": 1.6,
+              "anchor": 3844,
+              "samples": 11,
+              "weakFrames": [],
+              "unscoredFrames": [
+                4056,
+                4109,
+                4268,
+                4321,
+                4374
+              ],
+              "aligned": 6
+            }
+          },
+          {
+            "ordinal": 7,
+            "start": 4382,
+            "stop": 4775,
+            "fps": 29.9702,
+            "state": "ready",
+            "analysisReady": false,
+            "stages": {
+              "scheduling": "streamed",
+              "detect": "computed",
+              "register": "computed+propagated",
+              "flight": "parallel",
+              "track": "computed",
+              "render": "on-demand"
+            },
+            "seconds": {
+              "decode": 1.347,
+              "detection": 8.019,
+              "calibration": 1.55,
+              "formationMotion": 0.023,
+              "formation": 0.234,
+              "identity": 6.332,
+              "jerseys": 3.626,
+              "verification": 2.353,
+              "ballMotion": 0.046,
+              "fieldCheck": 0.285,
+              "ball": 0.004,
+              "render": 0.001,
+              "export": 0.101,
+              "preview": 0.0,
+              "review": 0.867
+            },
+            "problems": [],
+            "fieldCheck": {
+              "minimum": 1.6,
+              "anchor": 4382,
+              "samples": 11,
+              "weakFrames": [],
+              "unscoredFrames": [
+                4499,
+                4538,
+                4577,
+                4616,
+                4655,
+                4694,
+                4733,
+                4772
+              ],
+              "aligned": 3
+            }
+          }
+        ],
+        "playerVerified": true,
+        "jobState": "done",
+        "lastStage": "done",
+        "scanSeconds": 25.538,
+        "jobSeconds": 195.31
+      }
+    ],
+    "splits": {
+      "development": {
+        "recordings": 3,
+        "gameGroups": 2,
+        "firstFrame": 3,
+        "withCandidates": 3,
+        "verifiedSplit": 3,
+        "candidates": 9,
+        "replays": 7,
+        "filmOnly": 2,
+        "analysisReady": 4,
+        "labeledRecordings": 2,
+        "outcomes": {
+          "verified": 3
+        },
+        "game": {
+          "oregon-wsu": {
+            "recordings": 1,
+            "gameGroups": 1,
+            "firstFrame": 1,
+            "withCandidates": 1,
+            "verifiedSplit": 1,
+            "candidates": 1,
+            "replays": 1,
+            "filmOnly": 0,
+            "analysisReady": 1,
+            "labeledRecordings": 1
+          },
+          "sf-sea": {
+            "recordings": 2,
+            "gameGroups": 1,
+            "firstFrame": 2,
+            "withCandidates": 2,
+            "verifiedSplit": 2,
+            "candidates": 8,
+            "replays": 6,
+            "filmOnly": 2,
+            "analysisReady": 3,
+            "labeledRecordings": 1
+          }
+        },
+        "view": {
+          "broadcast-excerpt": {
+            "recordings": 2,
+            "gameGroups": 2,
+            "firstFrame": 2,
+            "withCandidates": 2,
+            "verifiedSplit": 2,
+            "candidates": 2,
+            "replays": 2,
+            "filmOnly": 0,
+            "analysisReady": 2,
+            "labeledRecordings": 2
+          },
+          "broadcast-highlights": {
+            "recordings": 1,
+            "gameGroups": 1,
+            "firstFrame": 1,
+            "withCandidates": 1,
+            "verifiedSplit": 1,
+            "candidates": 7,
+            "replays": 5,
+            "filmOnly": 2,
+            "analysisReady": 2,
+            "labeledRecordings": 0
+          }
+        },
+        "labeledGames": {
+          "sf-sea": {
+            "frames": 8,
+            "visible": 123,
+            "matched": 120,
+            "unmatchedTracks": 1,
+            "teamConflicts": 0,
+            "sameLinks": 34,
+            "changedLinks": 0,
+            "missingLinks": 0,
+            "trackOccupantChanges": 0,
+            "coverage": 0.975609756097561,
+            "continuity": 1.0
+          },
+          "oregon-wsu": {
+            "frames": 8,
+            "visible": 145,
+            "matched": 139,
+            "unmatchedTracks": 2,
+            "teamConflicts": 0,
+            "sameLinks": 61,
+            "changedLinks": 1,
+            "missingLinks": 0,
+            "trackOccupantChanges": 1,
+            "coverage": 0.9586206896551724,
+            "continuity": 0.9838709677419355
+          }
+        },
+        "coverageGameMean": 0.9671,
+        "continuityGameMean": 0.9919
+      },
+      "holdout": {
+        "recordings": 0,
+        "gameGroups": 0,
+        "firstFrame": 0,
+        "withCandidates": 0,
+        "verifiedSplit": 0,
+        "candidates": 0,
+        "replays": 0,
+        "filmOnly": 0,
+        "analysisReady": 0,
+        "labeledRecordings": 0,
+        "outcomes": {},
+        "game": {},
+        "view": {},
+        "labeledGames": {},
+        "coverageGameMean": null,
+        "continuityGameMean": null
+      }
+    },
+    "power": {
+      "source": "Now drawing from 'Battery Power'",
+      "lowPowerMode": true
+    }
+  },
+  "sfPositionChecks": {
+    "previous": {
+      "sf": {
+        "summary": {
+          "reviewed": 14,
+          "available": 14,
+          "withinOneYard": 14,
+          "medianYards": 0.247,
+          "worstYards": 0.918
+        },
+        "points": [
+          {
+            "sourceFrame": 120,
+            "role": "passerId",
+            "track": "p11",
+            "yards": 0.1460081015882791
+          },
+          {
+            "sourceFrame": 135,
+            "role": "passerId",
+            "track": "p11",
+            "yards": 0.21293938179520178
+          },
+          {
+            "sourceFrame": 155,
+            "role": "passerId",
+            "track": "p11",
+            "yards": 0.21113315415538833
+          },
+          {
+            "sourceFrame": 175,
+            "role": "passerId",
+            "track": "p11",
+            "yards": 0.3052918335194766
+          },
+          {
+            "sourceFrame": 194,
+            "role": "passerId",
+            "track": "p11",
+            "yards": 0.6931324078232882
+          },
+          {
+            "sourceFrame": 120,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.1761022064453053
+          },
+          {
+            "sourceFrame": 135,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.08787969169539175
+          },
+          {
+            "sourceFrame": 155,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.25011574712199297
+          },
+          {
+            "sourceFrame": 175,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.015807226756500474
+          },
+          {
+            "sourceFrame": 194,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.24311048855308295
+          },
+          {
+            "sourceFrame": 205,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.32397967620438245
+          },
+          {
+            "sourceFrame": 213,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.3078784466780316
+          },
+          {
+            "sourceFrame": 225,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.2863837539587784
+          },
+          {
+            "sourceFrame": 235,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.9181099235415072
+          }
+        ]
+      },
+      "sf-full": {
+        "summary": {
+          "reviewed": 14,
+          "available": 13,
+          "withinOneYard": 12,
+          "medianYards": 0.344,
+          "worstYards": 1.726
+        },
+        "points": [
+          {
+            "sourceFrame": 1695,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.6803571332692544
+          },
+          {
+            "sourceFrame": 1710,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.1694952661094366
+          },
+          {
+            "sourceFrame": 1730,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.47574262949754115
+          },
+          {
+            "sourceFrame": 1750,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.34445047963518377
+          },
+          {
+            "sourceFrame": 1769,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.5778963766912977
+          },
+          {
+            "sourceFrame": 1695,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": null
+          },
+          {
+            "sourceFrame": 1710,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 1.7260287199409814
+          },
+          {
+            "sourceFrame": 1730,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.575764811387256
+          },
+          {
+            "sourceFrame": 1750,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.15169534759243014
+          },
+          {
+            "sourceFrame": 1769,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.0024653660775469234
+          },
+          {
+            "sourceFrame": 1780,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.1143375939121945
+          },
+          {
+            "sourceFrame": 1788,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.12322691880984686
+          },
+          {
+            "sourceFrame": 1800,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.26186413485759913
+          },
+          {
+            "sourceFrame": 1810,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.41234393801426233
+          }
+        ]
+      }
+    },
+    "isolatedCamera": {
+      "sf": {
+        "summary": {
+          "reviewed": 14,
+          "available": 14,
+          "withinOneYard": 13,
+          "medianYards": 0.276,
+          "worstYards": 2.619
+        },
+        "points": [
+          {
+            "sourceFrame": 120,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 0.144877156410028
+          },
+          {
+            "sourceFrame": 135,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 0.20477060520797044
+          },
+          {
+            "sourceFrame": 155,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 0.18443681401316353
+          },
+          {
+            "sourceFrame": 175,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 2.618528059749057
+          },
+          {
+            "sourceFrame": 194,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 0.6908938604758751
+          },
+          {
+            "sourceFrame": 120,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.17610545714049017
+          },
+          {
+            "sourceFrame": 135,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.0973559428925765
+          },
+          {
+            "sourceFrame": 155,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.26570322483085174
+          },
+          {
+            "sourceFrame": 175,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.03489604076190233
+          },
+          {
+            "sourceFrame": 194,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.2864853730785401
+          },
+          {
+            "sourceFrame": 205,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.35488704858342957
+          },
+          {
+            "sourceFrame": 213,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.2966606134160298
+          },
+          {
+            "sourceFrame": 225,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.29868836025280304
+          },
+          {
+            "sourceFrame": 235,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.9336567222407188
+          }
+        ]
+      },
+      "sf-full": {
+        "summary": {
+          "reviewed": 14,
+          "available": 13,
+          "withinOneYard": 12,
+          "medianYards": 0.318,
+          "worstYards": 1.758
+        },
+        "points": [
+          {
+            "sourceFrame": 1695,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.6787427142617788
+          },
+          {
+            "sourceFrame": 1710,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.14902577958977525
+          },
+          {
+            "sourceFrame": 1730,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.4381836277069087
+          },
+          {
+            "sourceFrame": 1750,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.3142238623287531
+          },
+          {
+            "sourceFrame": 1769,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.554466247284021
+          },
+          {
+            "sourceFrame": 1695,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": null
+          },
+          {
+            "sourceFrame": 1710,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 1.7575362529760334
+          },
+          {
+            "sourceFrame": 1730,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.5462675556247344
+          },
+          {
+            "sourceFrame": 1750,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.16700501376390586
+          },
+          {
+            "sourceFrame": 1769,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.08413510063499977
+          },
+          {
+            "sourceFrame": 1780,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.147881716504165
+          },
+          {
+            "sourceFrame": 1788,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.1785581238857899
+          },
+          {
+            "sourceFrame": 1800,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.31840163928109133
+          },
+          {
+            "sourceFrame": 1810,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.3866943353942178
+          }
+        ]
+      }
+    },
+    "combined": {
+      "sf": {
+        "summary": {
+          "reviewed": 14,
+          "available": 14,
+          "withinOneYard": 14,
+          "medianYards": 0.276,
+          "worstYards": 0.934
+        },
+        "points": [
+          {
+            "sourceFrame": 120,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 0.144877156410028
+          },
+          {
+            "sourceFrame": 135,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 0.20477060520797044
+          },
+          {
+            "sourceFrame": 155,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 0.18443681401316353
+          },
+          {
+            "sourceFrame": 175,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 0.3033973502725468
+          },
+          {
+            "sourceFrame": 194,
+            "role": "passerId",
+            "track": "p14",
+            "yards": 0.6908938604758751
+          },
+          {
+            "sourceFrame": 120,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.17610545714049017
+          },
+          {
+            "sourceFrame": 135,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.0973559428925765
+          },
+          {
+            "sourceFrame": 155,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.26570322483085174
+          },
+          {
+            "sourceFrame": 175,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.03489604076190233
+          },
+          {
+            "sourceFrame": 194,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.2864853730785401
+          },
+          {
+            "sourceFrame": 205,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.35488704858342957
+          },
+          {
+            "sourceFrame": 213,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.2966606134160298
+          },
+          {
+            "sourceFrame": 225,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.29868836025280304
+          },
+          {
+            "sourceFrame": 235,
+            "role": "receiverId",
+            "track": "p01",
+            "yards": 0.9336567222407188
+          }
+        ]
+      },
+      "sf-full": {
+        "summary": {
+          "reviewed": 14,
+          "available": 12,
+          "withinOneYard": 12,
+          "medianYards": 0.316,
+          "worstYards": 0.679
+        },
+        "points": [
+          {
+            "sourceFrame": 1695,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.6787427142617788
+          },
+          {
+            "sourceFrame": 1710,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.14902577958977525
+          },
+          {
+            "sourceFrame": 1730,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.4381836277069087
+          },
+          {
+            "sourceFrame": 1750,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.3142238623287531
+          },
+          {
+            "sourceFrame": 1769,
+            "role": "passerId",
+            "track": "p04",
+            "yards": 0.554466247284021
+          },
+          {
+            "sourceFrame": 1695,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": null
+          },
+          {
+            "sourceFrame": 1710,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": null
+          },
+          {
+            "sourceFrame": 1730,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.5462675556247344
+          },
+          {
+            "sourceFrame": 1750,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.16700501376390586
+          },
+          {
+            "sourceFrame": 1769,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.08413510063499977
+          },
+          {
+            "sourceFrame": 1780,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.147881716504165
+          },
+          {
+            "sourceFrame": 1788,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.1785581238857899
+          },
+          {
+            "sourceFrame": 1800,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.31840163928109133
+          },
+          {
+            "sourceFrame": 1810,
+            "role": "receiverId",
+            "track": "p02",
+            "yards": 0.3866943353942178
+          }
+        ]
+      }
+    }
+  },
+  "sameWindowComparison": {
+    "development": {
+      "views": {
+        "broadcast-excerpt": {
+          "originalWindows": 2,
+          "previousReplayWindows": 2,
+          "nowComplete": 2,
+          "nowPartial": 0,
+          "nowNone": 0,
+          "originalSeconds": 15.883,
+          "previousReplaySeconds": 15.883,
+          "retainedReplaySeconds": 15.883,
+          "currentReplaySeconds": 15.883,
+          "additionalReplaySecondsOutsideOriginal": 0.0,
+          "cameraSeconds": {
+            "original": 15.883,
+            "previous": 15.883,
+            "retained": 15.883,
+            "currentInOriginal": 15.883,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "broadcast-highlights": {
+          "originalWindows": 35,
+          "previousReplayWindows": 18,
+          "nowComplete": 21,
+          "nowPartial": 0,
+          "nowNone": 14,
+          "originalSeconds": 372.178,
+          "previousReplaySeconds": 232.698,
+          "retainedReplaySeconds": 232.698,
+          "currentReplaySeconds": 267.967,
+          "additionalReplaySecondsOutsideOriginal": 0.0,
+          "cameraSeconds": {
+            "original": 372.178,
+            "previous": 210.377,
+            "retained": 210.377,
+            "currentInOriginal": 267.816,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "elevated-kickoff": {
+          "originalWindows": 1,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 1,
+          "originalSeconds": 8.992,
+          "previousReplaySeconds": 0.0,
+          "retainedReplaySeconds": 0.0,
+          "currentReplaySeconds": 0.0,
+          "additionalReplaySecondsOutsideOriginal": 0.0,
+          "cameraSeconds": {
+            "original": 8.992,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "low-frame-rate": {
+          "originalWindows": 0,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 0,
+          "originalSeconds": 0,
+          "previousReplaySeconds": 0,
+          "retainedReplaySeconds": 0,
+          "currentReplaySeconds": 0,
+          "additionalReplaySecondsOutsideOriginal": 0,
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "low-stadium": {
+          "originalWindows": 2,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 2,
+          "originalSeconds": 27.55,
+          "previousReplaySeconds": 0.0,
+          "retainedReplaySeconds": 0.0,
+          "currentReplaySeconds": 0.0,
+          "additionalReplaySecondsOutsideOriginal": 0.0,
+          "cameraSeconds": {
+            "original": 27.55,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "obstructed": {
+          "originalWindows": 0,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 0,
+          "originalSeconds": 0,
+          "previousReplaySeconds": 0,
+          "retainedReplaySeconds": 0,
+          "currentReplaySeconds": 0,
+          "additionalReplaySecondsOutsideOriginal": 0,
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "sideline-kickoff": {
+          "originalWindows": 1,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 1,
+          "originalSeconds": 19.987,
+          "previousReplaySeconds": 0.0,
+          "retainedReplaySeconds": 0.0,
+          "currentReplaySeconds": 0.0,
+          "additionalReplaySecondsOutsideOriginal": 0.0,
+          "cameraSeconds": {
+            "original": 19.987,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        }
+      },
+      "recordings": [
+        {
+          "id": "northwestern",
+          "view": "broadcast-highlights",
+          "game": "northwestern-michigan",
+          "fps": 30.0,
+          "originalFrames": 4812,
+          "previousReplayFrames": 2522,
+          "currentReplayFrames": 2522,
+          "retainedReplayFrames": 2522,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 395,
+              "previousReplay": true,
+              "currentReplayFrames": 395
+            },
+            {
+              "originalShot": 2,
+              "frames": 404,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 3,
+              "frames": 259,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 4,
+              "frames": 372,
+              "previousReplay": true,
+              "currentReplayFrames": 372
+            },
+            {
+              "originalShot": 5,
+              "frames": 149,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 6,
+              "frames": 163,
+              "previousReplay": true,
+              "currentReplayFrames": 163
+            },
+            {
+              "originalShot": 7,
+              "frames": 239,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 8,
+              "frames": 259,
+              "previousReplay": true,
+              "currentReplayFrames": 259
+            },
+            {
+              "originalShot": 9,
+              "frames": 196,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 10,
+              "frames": 364,
+              "previousReplay": true,
+              "currentReplayFrames": 364
+            },
+            {
+              "originalShot": 11,
+              "frames": 145,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 12,
+              "frames": 446,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 13,
+              "frames": 342,
+              "previousReplay": true,
+              "currentReplayFrames": 342
+            },
+            {
+              "originalShot": 14,
+              "frames": 370,
+              "previousReplay": true,
+              "currentReplayFrames": 370
+            },
+            {
+              "originalShot": 15,
+              "frames": 276,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 16,
+              "frames": 176,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 17,
+              "frames": 257,
+              "previousReplay": true,
+              "currentReplayFrames": 257
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [
+            {
+              "originalShot": 13,
+              "currentShot": 12,
+              "start": 4689,
+              "stop": 5031,
+              "previous": true,
+              "current": false
+            },
+            {
+              "originalShot": 17,
+              "currentShot": 16,
+              "start": 6125,
+              "stop": 6382,
+              "previous": true,
+              "current": false
+            }
+          ],
+          "cameraSeconds": {
+            "original": 160.4,
+            "previous": 83.1667,
+            "retained": 83.1667,
+            "currentInOriginal": 84.0667,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "sf",
+          "view": "broadcast-excerpt",
+          "game": "sf-sea",
+          "fps": 29.97,
+          "originalFrames": 290,
+          "previousReplayFrames": 290,
+          "currentReplayFrames": 290,
+          "retainedReplayFrames": 290,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 290,
+              "previousReplay": true,
+              "currentReplayFrames": 290
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 9.6763,
+            "previous": 9.6763,
+            "retained": 9.6763,
+            "currentInOriginal": 9.6763,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "oregon",
+          "view": "broadcast-excerpt",
+          "game": "oregon-wsu",
+          "fps": 59.9401,
+          "originalFrames": 372,
+          "previousReplayFrames": 372,
+          "currentReplayFrames": 372,
+          "retainedReplayFrames": 372,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 372,
+              "previousReplay": true,
+              "currentReplayFrames": 372
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 6.2062,
+            "previous": 6.2062,
+            "retained": 6.2062,
+            "currentInOriginal": 6.2062,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "ucf",
+          "view": "elevated-kickoff",
+          "game": "ucf",
+          "fps": 59.9426,
+          "originalFrames": 539,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 539,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 8.9919,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "baker",
+          "view": "sideline-kickoff",
+          "game": "baker-benedictine",
+          "fps": 29.97,
+          "originalFrames": 599,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 599,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 19.9867,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "burros",
+          "view": "obstructed",
+          "game": "burros-aguilas",
+          "fps": null,
+          "originalFrames": 0,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "packers",
+          "view": "low-frame-rate",
+          "game": "ravens-packers",
+          "fps": null,
+          "originalFrames": 0,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "devin",
+          "view": "low-stadium",
+          "game": "singletary",
+          "fps": 30.0,
+          "originalFrames": 453,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 453,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 15.1,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "milton",
+          "view": "low-stadium",
+          "game": "ucf",
+          "fps": 60.0,
+          "originalFrames": 747,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 747,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 12.45,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "oregon-full",
+          "view": "broadcast-highlights",
+          "game": "oregon-wsu",
+          "fps": 59.9401,
+          "originalFrames": 7234,
+          "previousReplayFrames": 3995,
+          "currentReplayFrames": 6109,
+          "retainedReplayFrames": 3995,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 1199,
+              "previousReplay": true,
+              "currentReplayFrames": 1199
+            },
+            {
+              "originalShot": 2,
+              "frames": 1162,
+              "previousReplay": false,
+              "currentReplayFrames": 1162
+            },
+            {
+              "originalShot": 3,
+              "frames": 995,
+              "previousReplay": true,
+              "currentReplayFrames": 995
+            },
+            {
+              "originalShot": 4,
+              "frames": 726,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 5,
+              "frames": 471,
+              "previousReplay": false,
+              "currentReplayFrames": 471
+            },
+            {
+              "originalShot": 6,
+              "frames": 491,
+              "previousReplay": true,
+              "currentReplayFrames": 491
+            },
+            {
+              "originalShot": 7,
+              "frames": 559,
+              "previousReplay": true,
+              "currentReplayFrames": 559
+            },
+            {
+              "originalShot": 8,
+              "frames": 751,
+              "previousReplay": true,
+              "currentReplayFrames": 751
+            },
+            {
+              "originalShot": 9,
+              "frames": 151,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 10,
+              "frames": 481,
+              "previousReplay": false,
+              "currentReplayFrames": 481
+            },
+            {
+              "originalShot": 11,
+              "frames": 248,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [
+            {
+              "originalShot": 8,
+              "currentShot": 8,
+              "start": 10724,
+              "stop": 11475,
+              "previous": true,
+              "current": false
+            },
+            {
+              "originalShot": 10,
+              "currentShot": 9,
+              "start": 12092,
+              "stop": 12573,
+              "previous": false,
+              "current": true
+            }
+          ],
+          "cameraSeconds": {
+            "original": 120.6872,
+            "previous": 45.6289,
+            "retained": 45.6289,
+            "currentInOriginal": 101.9017,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "sf-full",
+          "view": "broadcast-highlights",
+          "game": "sf-sea",
+          "fps": 29.9702,
+          "originalFrames": 2730,
+          "previousReplayFrames": 2457,
+          "currentReplayFrames": 2457,
+          "retainedReplayFrames": 2457,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 166,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 2,
+              "frames": 471,
+              "previousReplay": true,
+              "currentReplayFrames": 471
+            },
+            {
+              "originalShot": 3,
+              "frames": 107,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 4,
+              "frames": 502,
+              "previousReplay": true,
+              "currentReplayFrames": 502
+            },
+            {
+              "originalShot": 5,
+              "frames": 555,
+              "previousReplay": true,
+              "currentReplayFrames": 555
+            },
+            {
+              "originalShot": 6,
+              "frames": 536,
+              "previousReplay": true,
+              "currentReplayFrames": 536
+            },
+            {
+              "originalShot": 7,
+              "frames": 393,
+              "previousReplay": true,
+              "currentReplayFrames": 393
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 91.0905,
+            "previous": 81.581,
+            "retained": 81.581,
+            "currentInOriginal": 81.848,
+            "currentOutsideOriginal": 0.0
+          }
+        }
+      ]
+    },
+    "holdout": {
+      "views": {},
+      "recordings": []
+    }
+  },
+  "originalWindowComparison": {
+    "development": {
+      "views": {
+        "broadcast-excerpt": {
+          "originalWindows": 2,
+          "previousReplayWindows": 2,
+          "nowComplete": 2,
+          "nowPartial": 0,
+          "nowNone": 0,
+          "originalSeconds": 15.883,
+          "previousReplaySeconds": 15.883,
+          "retainedReplaySeconds": 15.883,
+          "currentReplaySeconds": 15.883,
+          "additionalReplaySecondsOutsideOriginal": 0.0,
+          "cameraSeconds": {
+            "original": 15.883,
+            "previous": 15.883,
+            "retained": 15.883,
+            "currentInOriginal": 15.883,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "broadcast-highlights": {
+          "originalWindows": 23,
+          "previousReplayWindows": 6,
+          "nowComplete": 9,
+          "nowPartial": 5,
+          "nowNone": 9,
+          "originalSeconds": 297.009,
+          "previousReplaySeconds": 101.985,
+          "retainedReplaySeconds": 101.985,
+          "currentReplaySeconds": 183.276,
+          "additionalReplaySecondsOutsideOriginal": 84.69,
+          "cameraSeconds": {
+            "original": 297.009,
+            "previous": 95.211,
+            "retained": 95.211,
+            "currentInOriginal": 183.143,
+            "currentOutsideOriginal": 84.674
+          }
+        },
+        "elevated-kickoff": {
+          "originalWindows": 0,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 0,
+          "originalSeconds": 0.0,
+          "previousReplaySeconds": 0.0,
+          "retainedReplaySeconds": 0.0,
+          "currentReplaySeconds": 0.0,
+          "additionalReplaySecondsOutsideOriginal": 0.0,
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "low-frame-rate": {
+          "originalWindows": 0,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 0,
+          "originalSeconds": 0,
+          "previousReplaySeconds": 0,
+          "retainedReplaySeconds": 0,
+          "currentReplaySeconds": 0,
+          "additionalReplaySecondsOutsideOriginal": 0,
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "low-stadium": {
+          "originalWindows": 2,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 2,
+          "originalSeconds": 27.55,
+          "previousReplaySeconds": 0.0,
+          "retainedReplaySeconds": 0.0,
+          "currentReplaySeconds": 0.0,
+          "additionalReplaySecondsOutsideOriginal": 0.0,
+          "cameraSeconds": {
+            "original": 27.55,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "obstructed": {
+          "originalWindows": 0,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 0,
+          "originalSeconds": 0,
+          "previousReplaySeconds": 0,
+          "retainedReplaySeconds": 0,
+          "currentReplaySeconds": 0,
+          "additionalReplaySecondsOutsideOriginal": 0,
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        "sideline-kickoff": {
+          "originalWindows": 0,
+          "previousReplayWindows": 0,
+          "nowComplete": 0,
+          "nowPartial": 0,
+          "nowNone": 0,
+          "originalSeconds": 0.0,
+          "previousReplaySeconds": 0.0,
+          "retainedReplaySeconds": 0.0,
+          "currentReplaySeconds": 0.0,
+          "additionalReplaySecondsOutsideOriginal": 0.0,
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        }
+      },
+      "recordings": [
+        {
+          "id": "northwestern",
+          "view": "broadcast-highlights",
+          "game": "northwestern-michigan",
+          "fps": 30.0,
+          "originalFrames": 4634,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 1695,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 827,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 398,
+              "previousReplay": false,
+              "currentReplayFrames": 395
+            },
+            {
+              "originalShot": 2,
+              "frames": 439,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 3,
+              "frames": 600,
+              "previousReplay": false,
+              "currentReplayFrames": 254
+            },
+            {
+              "originalShot": 4,
+              "frames": 413,
+              "previousReplay": false,
+              "currentReplayFrames": 163
+            },
+            {
+              "originalShot": 5,
+              "frames": 600,
+              "previousReplay": false,
+              "currentReplayFrames": 259
+            },
+            {
+              "originalShot": 6,
+              "frames": 149,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 7,
+              "frames": 600,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 8,
+              "frames": 600,
+              "previousReplay": false,
+              "currentReplayFrames": 367
+            },
+            {
+              "originalShot": 9,
+              "frames": 376,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 10,
+              "frames": 202,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 11,
+              "frames": 257,
+              "previousReplay": false,
+              "currentReplayFrames": 257
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 154.4667,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 56.5,
+            "currentOutsideOriginal": 27.5667
+          }
+        },
+        {
+          "id": "sf",
+          "view": "broadcast-excerpt",
+          "game": "sf-sea",
+          "fps": 29.97,
+          "originalFrames": 290,
+          "previousReplayFrames": 290,
+          "currentReplayFrames": 290,
+          "retainedReplayFrames": 290,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 290,
+              "previousReplay": true,
+              "currentReplayFrames": 290
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 9.6763,
+            "previous": 9.6763,
+            "retained": 9.6763,
+            "currentInOriginal": 9.6763,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "oregon",
+          "view": "broadcast-excerpt",
+          "game": "oregon-wsu",
+          "fps": 59.9401,
+          "originalFrames": 372,
+          "previousReplayFrames": 372,
+          "currentReplayFrames": 372,
+          "retainedReplayFrames": 372,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 372,
+              "previousReplay": true,
+              "currentReplayFrames": 372
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 6.2062,
+            "previous": 6.2062,
+            "retained": 6.2062,
+            "currentInOriginal": 6.2062,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "ucf",
+          "view": "elevated-kickoff",
+          "game": "ucf",
+          "fps": 59.9426,
+          "originalFrames": 0,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "baker",
+          "view": "sideline-kickoff",
+          "game": "baker-benedictine",
+          "fps": 29.97,
+          "originalFrames": 0,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "burros",
+          "view": "obstructed",
+          "game": "burros-aguilas",
+          "fps": null,
+          "originalFrames": 0,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "packers",
+          "view": "low-frame-rate",
+          "game": "ravens-packers",
+          "fps": null,
+          "originalFrames": 0,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 0.0,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "devin",
+          "view": "low-stadium",
+          "game": "singletary",
+          "fps": 30.0,
+          "originalFrames": 453,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 453,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 15.1,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "milton",
+          "view": "low-stadium",
+          "game": "ucf",
+          "fps": 60.0,
+          "originalFrames": 747,
+          "previousReplayFrames": 0,
+          "currentReplayFrames": 0,
+          "retainedReplayFrames": 0,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 747,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 12.45,
+            "previous": 0.0,
+            "retained": 0.0,
+            "currentInOriginal": 0.0,
+            "currentOutsideOriginal": 0.0
+          }
+        },
+        {
+          "id": "oregon-full",
+          "view": "broadcast-highlights",
+          "game": "oregon-wsu",
+          "fps": 59.9401,
+          "originalFrames": 3084,
+          "previousReplayFrames": 1199,
+          "currentReplayFrames": 2685,
+          "retainedReplayFrames": 1199,
+          "outsideOriginalFrames": 3424,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 1199,
+              "previousReplay": true,
+              "currentReplayFrames": 1199
+            },
+            {
+              "originalShot": 2,
+              "frames": 995,
+              "previousReplay": false,
+              "currentReplayFrames": 995
+            },
+            {
+              "originalShot": 3,
+              "frames": 491,
+              "previousReplay": false,
+              "currentReplayFrames": 491
+            },
+            {
+              "originalShot": 4,
+              "frames": 151,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 5,
+              "frames": 248,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [
+            {
+              "originalShot": 2,
+              "currentShot": 3,
+              "start": 4164,
+              "stop": 5159,
+              "previous": false,
+              "current": true
+            }
+          ],
+          "cameraSeconds": {
+            "original": 51.4514,
+            "previous": 13.6303,
+            "retained": 13.6303,
+            "currentInOriginal": 44.7947,
+            "currentOutsideOriginal": 57.107
+          }
+        },
+        {
+          "id": "sf-full",
+          "view": "broadcast-highlights",
+          "game": "sf-sea",
+          "fps": 29.9702,
+          "originalFrames": 2730,
+          "previousReplayFrames": 2457,
+          "currentReplayFrames": 2457,
+          "retainedReplayFrames": 2457,
+          "outsideOriginalFrames": 0,
+          "windows": [
+            {
+              "originalShot": 1,
+              "frames": 166,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 2,
+              "frames": 471,
+              "previousReplay": true,
+              "currentReplayFrames": 471
+            },
+            {
+              "originalShot": 3,
+              "frames": 107,
+              "previousReplay": false,
+              "currentReplayFrames": 0
+            },
+            {
+              "originalShot": 4,
+              "frames": 502,
+              "previousReplay": true,
+              "currentReplayFrames": 502
+            },
+            {
+              "originalShot": 5,
+              "frames": 555,
+              "previousReplay": true,
+              "currentReplayFrames": 555
+            },
+            {
+              "originalShot": 6,
+              "frames": 536,
+              "previousReplay": true,
+              "currentReplayFrames": 536
+            },
+            {
+              "originalShot": 7,
+              "frames": 393,
+              "previousReplay": true,
+              "currentReplayFrames": 393
+            }
+          ],
+          "analysisChangesOnIdenticalWindows": [],
+          "cameraSeconds": {
+            "original": 91.0905,
+            "previous": 81.581,
+            "retained": 81.581,
+            "currentInOriginal": 81.848,
+            "currentOutsideOriginal": 0.0
+          }
+        }
+      ]
+    },
+    "holdout": {
+      "views": {},
+      "recordings": []
+    }
+  }
+}

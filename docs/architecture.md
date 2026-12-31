@@ -113,3 +113,5 @@ the client grows a badge, and [apps/desktop/README.md](../apps/desktop/README.md
 records that it has not yet. **A renderer that draws a forecast unlabelled is the
 one outcome this whole repository is arranged to prevent, and right now only the
 exporter is holding that line.**
+
+User-selected pass/run illustrations extend schemaVersion 1 with an optional `scenario` block and preserve original play/clip identity. Model reviews remain separate; see [play choices and API contract](play-choices-2026-11-30.md).

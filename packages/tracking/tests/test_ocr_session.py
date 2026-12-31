@@ -1,0 +1,121 @@
+"""The native helper's transport is testable on POSIX without Apple Vision."""
+import json
+import os
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from gridiron_tracking import jerseys
+
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="Vision uses POSIX pipes")
+
+
+@pytest.fixture
+def helper(tmp_path):
+    path = tmp_path / "fake-ocr"
+    path.write_text(f"#!{sys.executable}\n" + r"""
+import json, os, sys
+from pathlib import Path
+mode = os.getenv("TEST_OCR_MODE")
+stream = "--stream" in sys.argv
+with Path(__file__).with_suffix(".starts").open("a") as log:
+    print("stream" if stream else "single", file=log)
+
+def recognize(data):
+    image = json.loads(data)["png"]
+    print(json.dumps([{"number": 42, "confidence": .95, "length": len(image)}]), flush=True)
+
+if stream and mode != "legacy":
+    print("jersey-ocr-v1", flush=True)
+    for line in sys.stdin:
+        if mode == "crash":
+            sys.exit(1)
+        recognize(line)
+else:
+    data = sys.stdin.read()
+    if data:
+        recognize(data)
+""")
+    path.chmod(0o700)
+    return path
+
+
+def test_stream_handles_large_requests_and_reaps_worker_on_cancellation(helper):
+    with pytest.raises(RuntimeError, match="cancelled"):
+        with jerseys.native_session(helper) as session:
+            assert session.worker is None
+            for size in (7, 1024 * 1024, 5):
+                payload = json.dumps({"png": "a"*size}).encode()
+                assert json.loads(session.read(payload))[0]["length"] == size
+            worker = session.worker
+            raise RuntimeError("cancelled")
+    assert worker.returncode == 0
+    assert worker.stdin.closed and worker.stdout.closed
+    assert helper.with_suffix(".starts").read_text().splitlines() == ["stream"]
+
+
+@pytest.mark.parametrize("mode", ["legacy", "crash"])
+def test_old_or_exited_helper_retries_current_crop_and_stops_probing(helper, monkeypatch, mode):
+    monkeypatch.setenv("TEST_OCR_MODE", mode)
+    with jerseys.native_session(helper) as session:
+        for image in ("small", "larger"):
+            data = json.dumps({"png": image}).encode()
+            assert json.loads(session.read(data))[0]["length"] == len(image)
+        assert session.worker is None
+    assert helper.with_suffix(".starts").read_text().splitlines() == ["stream", "single", "single"]
+
+
+def test_jersey_consensus_uses_one_process_across_independent_frames(helper, monkeypatch, tmp_path):
+    pytest.importorskip("cv2")
+    monkeypatch.setattr(jerseys, "native_binary", lambda _: helper)
+    frames = {i: np.full((100, 100, 3), i, np.uint8) for i in (0, 15, 30, 45)}
+    boxes = {i: {"a": [10, 0, 80, 90]} for i in frames}
+    track = SimpleNamespace(meta={}, roster={"a": SimpleNamespace(team="A")})
+    accepted = jerseys.annotate(track, frames, boxes, fps=30, cache_dir=tmp_path)
+    assert accepted["a"] == {"number": 42, "frames": 4, "confidence": 1}
+    assert track.roster["a"].num == 42
+    assert helper.with_suffix(".starts").read_text().splitlines() == ["stream"]
+
+
+@pytest.mark.parametrize("method", ["paint", "words"])
+def test_field_calibration_shares_and_closes_one_worker_across_frames(helper, monkeypatch, tmp_path, method):
+    pytest.importorskip("cv2")
+    from gridiron_tracking.registration import paint_auto, word_calibration
+
+    monkeypatch.setattr(jerseys, "native_binary", lambda _: helper)
+    calls = []
+
+    def landmarks(image, boxes, native):
+        assert json.loads(native.read(b'{"png":"test"}'))[0]["number"] == 42
+        calls.append(native.worker)
+        return ([], [], []) if method == "paint" else []
+
+    if method == "paint":
+        calibrate = paint_auto.calibrate
+        monkeypatch.setattr(paint_auto, "number_candidates", landmarks)
+    else:
+        calibrate = word_calibration.calibrate
+        monkeypatch.setattr(word_calibration, "numbers", landmarks)
+    frames = {i: np.zeros((10, 10, 3), np.uint8) for i in range(25)}
+    assert calibrate(frames, {}, fps=30, cache_dir=tmp_path, level="nfl") is None
+    assert len(calls) >= 2 and len(set(calls)) == 1
+    assert calls[0].returncode == 0
+
+
+def test_fixed_score_strip_is_excluded_only_on_moving_footage():
+    rng = np.random.default_rng(14)
+    clips = [(i, rng.integers(0, 255, (90,160,3), dtype=np.uint8)) for i in range(8)]
+    for i, image in clips:
+        image[73:78,30:130] = 33
+    rows = jerseys._overlay_rows(clips)
+    assert rows[73] and rows[77] and not rows[40]
+    assert not jerseys._overlay_rows([clips[0]] * 8).any()
+    assert not jerseys._overlay_rows(clips[:3]).any()
+
+
+def test_nonfinite_confidence_cannot_confirm_a_jersey():
+    assert jerseys.consensus([dict(number=41, frame=i, confidence=conf)
+                              for i,conf in enumerate([1,1,float("nan"),float("inf"),1.2])]) is None

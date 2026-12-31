@@ -80,6 +80,33 @@ def transform(H: Array, pts) -> Array:
     return xy
 
 
+def _four_point_batch(src, dst):
+    """Hartley-normalized DLT for a stack of four-point hypotheses."""
+    def normalized(points):
+        center = points.mean(axis=1)
+        delta = points - center[:,None,:]
+        distance = np.sqrt((delta**2).sum(axis=2)).mean(axis=1)
+        scale = np.divide(np.sqrt(2.), distance, out=np.ones_like(distance), where=distance>1e-12)
+        basis = np.zeros((len(points),3,3))
+        basis[:,0,0] = basis[:,1,1] = scale
+        basis[:,:2,2] = -scale[:,None] * center
+        basis[:,2,2] = 1.
+        homogeneous = np.concatenate((points, np.ones((*points.shape[:2],1))),axis=2)
+        return homogeneous @ basis.transpose(0,2,1), basis
+
+    source, ts = normalized(src)
+    target, td = normalized(dst)
+    rows = np.zeros((len(src),8,9))
+    rows[:,0::2,:3] = -source
+    rows[:,1::2,3:6] = -source
+    rows[:,0::2,6:] = target[:,:,0:1] * source
+    rows[:,1::2,6:] = target[:,:,1:2] * source
+    vt = np.linalg.svd(rows)[2]
+    fitted = np.linalg.inv(td) @ vt[:,-1].reshape(-1,3,3) @ ts
+    scale = fitted[:,2,2]
+    return fitted / np.where(abs(scale)>1e-12,scale,1.)[:,None,None]
+
+
 def ransac_homography(
     src,
     dst,
@@ -106,17 +133,33 @@ def ransac_homography(
     rng = np.random.default_rng(seed)
     best_H, best_inliers = None, np.zeros(n, dtype=bool)
 
-    for _ in range(iterations):
-        idx = rng.choice(n, size=4, replace=False)
+    # Keep the original sample sequence, threshold and first-best tie
+    # break. A single consensus refit below still uses every accepted point.
+    homogeneous = np.column_stack((src,np.ones(n)))
+    width = min(96, max(1, 32768//n))
+    done = 0
+    while done < iterations:
+        count = min(iterations-done, width if done else 6)
+        indices = np.array([rng.choice(n,size=4,replace=False) for _ in range(count)])
+        done += count
         try:
-            H = dlt_homography(src[idx], dst[idx])
+            models = _four_point_batch(src[indices],dst[indices])
         except np.linalg.LinAlgError:
-            continue
-        proj = transform(H, src)
-        err = np.sqrt(((proj - dst) ** 2).sum(axis=1))
-        inliers = np.nan_to_num(err, nan=np.inf) < threshold
-        if inliers.sum() > best_inliers.sum():
-            best_H, best_inliers = H, inliers
+            # One singular sample must not discard the rest of the batch.
+            models = np.full((count,3,3),np.nan)
+            for j,idx in enumerate(indices):
+                try:
+                    models[j] = dlt_homography(src[idx],dst[idx])
+                except np.linalg.LinAlgError:
+                    continue
+        image = homogeneous @ models.transpose(0,2,1)
+        w = image[:,:,2:3]
+        xy = image[:,:,:2] / np.where(abs(w)<1e-9,np.nan,w)
+        matches = np.sqrt(((xy-dst)**2).sum(axis=2)) < threshold
+        counts = matches.sum(axis=1)
+        winner = counts.argmax()
+        if counts[winner] > best_inliers.sum():
+            best_H, best_inliers = models[winner],matches[winner]
             if best_inliers.all():
                 break
 

@@ -68,7 +68,7 @@ def run(client,origin,upload,out,*,timeout,poll):
         (out/"job.json").write_text(json.dumps(job,indent=2))
         if state!=last:
             print(out.name,state,flush=True);last=state
-        if job["state"]!="running":break
+        if job["state"] not in ("queued","running"):break
         if time.monotonic()-started>timeout:
             return {"error":"validation wait timed out; the server job is still running", "jobId":upload["analysisJobId"]}
         time.sleep(poll)

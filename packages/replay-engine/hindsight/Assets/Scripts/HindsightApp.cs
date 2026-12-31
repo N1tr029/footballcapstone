@@ -19,11 +19,16 @@ namespace Hindsight
         [SerializeField] Material unlitMaterial;
         [SerializeField] PlayerView playerPrefab;
         [SerializeField] BallView ballPrefab;
+        [Tooltip("Optional: placed on both end lines.")]
+        [SerializeField] GameObject goalPostPrefab;
+        [SerializeField] GameObject stadiumPrefab;
 
         PlayLoader loader;
         PlaybackController playback;
         FieldBuilder field;
         CameraRig cameras;
+
+        UploadBenchmark uploadBenchmark;
 
         void Awake()
         {
@@ -35,15 +40,19 @@ namespace Hindsight
             }
 
             loader = GetComponent<PlayLoader>();
+            uploadBenchmark = UploadBenchmark.FromCommandLine(loader);
             playback = GetComponent<PlaybackController>();
             field = GetComponent<FieldBuilder>();
             cameras = GetComponent<CameraRig>();
 
-            field.Build(unlitMaterial);
-            cameras.Build();
+            Application.targetFrameRate=60;
+            if(stadiumPrefab!=null)Instantiate(stadiumPrefab,transform);
+
+            field.Build(unlitMaterial, goalPostPrefab);
+            cameras.Build(playback);
             playback.Configure(playerPrefab, ballPrefab);
             GetComponent<PlaybackInput>().Init(playback, loader, cameras);
-            GetComponent<PlaybackHud>().Init(playback, loader);
+            GetComponent<PlaybackHud>().Init(playback, loader, cameras);
 
             loader.PlayLoaded += OnPlayLoaded;
         }
@@ -51,24 +60,22 @@ namespace Hindsight
         async void Start()
         {
             if (!enabled) return;
-            await loader.InitializeAsync();
-        }
-
-        /// <summary>Whose view to offer first: the quarterback, else the first player.
-        ///
-        /// Position is the only hint in the play file that survives for a vision track as
-        /// well as a release one, and on a vision track there is none — so this falls back
-        /// rather than insisting.</summary>
-        Transform PickPovTarget(PlayData play)
-        {
-            var players = playback.Players;
-            if (players == null || players.Count == 0) return null;
-
-            foreach (var view in players)
+#if HINDSIGHT_TEST_MEETINGS
+            await Awaitable.NextFrameAsync();
+            MeetingBenchmark.Run(GetComponentInChildren<ReviewWorkspace>(true), playback);
+#else
+            var runtime=GetComponent<DesktopRuntime>()??gameObject.AddComponent<DesktopRuntime>();
+            bool connected = await runtime.EnsureAsync(loader.ApiBaseUrl);
+            if (this == null || playback.Film != null || loader.Index != null || loader.IsLoading) return;
+            if (connected)
             {
-                if (view.Info != null && view.Info.position == "QB") return view.transform;
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
+                if (this != null && uploadBenchmark != null)
+                    StartCoroutine(uploadBenchmark.Run(GetComponentInChildren<ReviewWorkspace>(true),
+                        GetComponentInChildren<VideoUploadPanel>(true), playback, loader));
             }
-            return players[0].transform;
+            else GetComponentInChildren<ReviewWorkspace>(true)?.OpenData();
+#endif
         }
 
         void OnDestroy()
@@ -78,14 +85,11 @@ namespace Hindsight
 
         void OnPlayLoaded(PlayData play)
         {
+            if (play == null) { playback.Clear(); field.SetMarkers(-1,-1); return; }
             playback.SetPlay(play);
+            if(FindAnyObjectByType<ReviewWorkspace>()?.IsNavigationOpen==true)playback.Scrub(playback.CurrentFrame);
             field.SetMarkers(play.lineOfScrimmage, play.firstDownLine);
             cameras.SetTarget(playback.Ball.transform);
-
-            // Pre-select whose helmet V rides, so the player view is one keypress away
-            // rather than needing a player chosen first. The passer is the useful default
-            // on a pass: he is the man whose decision the review is about.
-            cameras.SetPovTarget(PickPovTarget(play));
         }
     }
 }

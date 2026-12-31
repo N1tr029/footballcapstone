@@ -102,6 +102,8 @@ def prepared(raw: PlayTrack, options: dict | None = None, annotation: dict | Non
     config = out.meta["bdb"]
     if annotation:
         apply_review(out, annotation)
+    from .ball import revise_play
+    revise_play(out)
     if config.get("playDirection"):
         out.meta.setdefault("play_direction", config["playDirection"])
     out, report = prepare(out, offense=out.meta.get("possessionTeam"))
@@ -110,6 +112,14 @@ def prepared(raw: PlayTrack, options: dict | None = None, annotation: dict | Non
         report.sides.confidence=out.meta["automatic_pass"].get("confidence",0.)
     if len(raw.roster) > 22 and raw.meta.get("identity",{}).get("anchorSourceFrame") is None:
         report.blockers.append("fragmented video identities: select a checked fullRosterFrame and rerun before model analysis")
+    # Playback and model eligibility have different evidence requirements.
+    # Keep weak-camera shots available for split view but never use either
+    # pass or spatial recommendations when field positions are in doubt.
+    camera_warnings = [warning for warning in raw.meta.get("render_problems", [])
+                       if warning.startswith(("camera motion only solved", "field paint alignment below",
+                                              "field markings disagree with camera placement"))]
+    if camera_warnings:
+        report.blockers.append("Unstable field alignment. Verify the original film before comparing positions.")
     reviewed = out.meta.get("reviewed_pass")
     if reviewed:
         for key,event in (("passerId","pass_forward"),("receiverId","pass_arrived")):
@@ -136,7 +146,7 @@ def prepared(raw: PlayTrack, options: dict | None = None, annotation: dict | Non
     out.meta["game_id"] = identifiers["gameId"]
     out.meta["play_id"] = identifiers["playId"]
     out.meta["video_identifiers"] = {k:identifiers[k] for k in ("syntheticGameId","syntheticPlayId","playerIdMap")}
-    quality = {"rosterSize":len(out.roster),"perTeam":dict(Counter(e.team for e in out.roster.values())),
+    quality = {"cameraWarnings":camera_warnings, "rosterSize":len(out.roster),"perTeam":dict(Counter(e.team for e in out.roster.values())),
         "meanObservedPlayers":round(sum(len(f.players) for f in out.frames)/len(out.frames),2),
         "ballFrames":sum(f.ball is not None for f in out.frames),"totalFrames":len(out.frames),
         "ballSources":dict(Counter(f.ball.source or "unverified" for f in out.frames if f.ball)),
@@ -156,6 +166,8 @@ def prepared(raw: PlayTrack, options: dict | None = None, annotation: dict | Non
             f = out.frame_at(t)
             quality[f"missingAt{label}"] = [pid for pid in out.roster if pid not in f.players]
     out.meta["tracking_quality"] = quality
+    from .film_read import analyze
+    out.meta["filmRead"] = analyze(out, report)
     from .hindsight import nfl_ids
     out.meta["export_nfl_ids"] = nfl_ids(out)
     return out, report
@@ -169,7 +181,7 @@ def play_json(raw: PlayTrack, options: dict | None = None, annotation: dict | No
 def document(out, report):
     from .hindsight import to_play_json
     doc = to_play_json(out)
-    doc.update(analysisReady=report.reviewable,analysisBlockers=report.blockers,
+    doc.update(filmRead=out.meta.get("filmRead"), analysisReady=report.reviewable,analysisBlockers=report.blockers,
                trackingQuality=out.meta["tracking_quality"])
     doc["provenance"]["reviewedPass"] = out.meta.get("reviewed_pass")
     doc["provenance"]["automaticPass"] = out.meta.get("automatic_pass")

@@ -93,9 +93,26 @@ class PlayerInfo(_Loose):
     name: str
     jerseyNumber: int
     jerseyNumberKnown: Optional[bool] = None
+    padScale: Optional[float] = None
     club: str
     position: str
     side: str
+
+
+class FilmKit(BaseModel):
+    club: str
+    jersey: str
+    helmet: str
+    pants: str
+    trim: str
+    sampledPlayers: int
+
+
+class SourceVideo(BaseModel):
+    url: str
+    snapSeconds: float
+    startSeconds: float = 0.
+    videoId: str = ""
 
 
 class PlayDetail(_Loose):
@@ -117,6 +134,12 @@ class PlayDetail(_Loose):
     passResult: Optional[str] = None
     frameRate: int
     snapFrameId: int
+    sourceVideo: Optional[SourceVideo] = None
+    filmKits: Optional[List[FilmKit]] = None
+    analysisReady: Optional[bool] = None
+    analysisMode: Optional[Literal["pass", "spatial"]] = None
+    analysisBlockers: Optional[List[str]] = None
+    analysisNote: Optional[str] = None
     players: List[PlayerInfo]
     frames: List[Frame]
 

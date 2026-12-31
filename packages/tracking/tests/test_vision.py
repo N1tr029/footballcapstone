@@ -488,3 +488,9 @@ def test_a_50_flanked_by_a_40_is_still_trusted():
         "left_half", "left_half", "unclear", "right_half", "right_half"]
     xs = [V.field_x_for(n.number, n.side) for n in by_x]
     assert xs == [40.0, 50.0, 60.0, 70.0, 80.0]
+
+
+def test_desktop_rejects_hosted_model_before_encoding_any_image(monkeypatch):
+    monkeypatch.setenv("HINDSIGHT_DESKTOP","1")
+    result=V._ask_once(None, None, "field", None, 100, "gemini-flash-latest")
+    assert result.reading is None and "on-device" in result.error

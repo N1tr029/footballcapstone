@@ -1,0 +1,7 @@
+-r ../api/requirements.txt
+-e ../../packages/tracking[video,detect,local-vision]
+-e ../../packages/counterfactual
+# The shipped joblib estimators were fitted with this version.
+scikit-learn==1.8.0
+pyinstaller==6.22.3
+pillow>=10

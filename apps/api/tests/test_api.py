@@ -248,8 +248,9 @@ def test_suggested_fills_down_and_distance_from_the_review(tmp_path):
 
 def test_list_suggested(client):
     plays = client.get("/suggested").json()["plays"]
-    assert [p["playId"] for p in plays] == ["2023091002_101", "2023091002_202"]
-    assert plays[0]["targetNflId"] == 3 and plays[0]["reason"]
+    assert [p["playId"] for p in plays] == ["2022090800_56", "2023091002_101", "2023091002_202"]
+    assert plays[0]["reviewOnly"] and plays[0]["reason"]
+    assert plays[1]["targetNflId"] == 3 and plays[1]["reason"] and not plays[1]["reviewOnly"]
 
 
 def test_missing_suggested_explains_where_it_comes_from(client):

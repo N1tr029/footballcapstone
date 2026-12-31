@@ -8,7 +8,7 @@ namespace Hindsight.Data
     /// Loads plays over UnityWebRequest from a base URL:
     ///   {baseUrl}/index.json      -> PlayIndex
     ///   {baseUrl}/{playId}.json   -> PlayData
-    /// Works for StreamingAssets (file:// or http:// in WebGL) and for a remote backend.
+    /// Used for StreamingAssets (file:// or http:// in WebGL); the backend uses ApiPlaySource.
     /// No System.IO, so it is WebGL safe.
     /// </summary>
     public class WebPlaySource : IPlaySource
@@ -42,6 +42,17 @@ namespace Hindsight.Data
             string json = await GetTextAsync($"{baseUrl}/{UnityWebRequest.EscapeURL(playId)}.json");
             return JsonUtility.FromJson<PlayData>(json);
         }
+
+        // Suggested plays are converted by the backend, so offline there are none.
+        public Awaitable<SuggestedList> LoadSuggestedListAsync()
+        {
+            var done = new AwaitableCompletionSource<SuggestedList>();
+            done.SetResult(new SuggestedList { plays = Array.Empty<SuggestedEntry>() });
+            return done.Awaitable;
+        }
+
+        public Awaitable<PlayData> LoadSuggestedAsync(string playId) =>
+            throw new NotSupportedException("Suggested plays come from the backend; set PlayLoader's Source to Backend.");
 
         static async Awaitable<string> GetTextAsync(string url)
         {

@@ -24,6 +24,8 @@ _lock = Lock()
 def release():
     """Free the field reader before loading the video tracker on shared memory."""
     with _lock:
+        from .ollama import release as release_ollama
+        release_ollama()
         _load.cache_clear()
         _constraint_tokenizer.cache_clear()
         gc.collect()
@@ -120,6 +122,9 @@ def generate_json(img, system: str, prompt: str, schema: dict, *,
     # The API can schedule two clips concurrently. A single shared model keeps
     # their weights from filling memory twice; the lock also protects its state.
     with _lock:
+        if model.startswith("ollama:"):
+            from .ollama import generate_json as generate_ollama
+            return generate_ollama(img,system,prompt,schema,model=model,max_tokens=max_tokens)
         loaded, processor, config = _load(model)
         from mlx_vlm import generate
         from mlx_vlm.prompt_utils import apply_chat_template

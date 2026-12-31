@@ -1,6 +1,7 @@
 """Automatic fixed roster tracking and later-to-earlier identity reconciliation."""
 from __future__ import annotations
 
+import time
 import math
 import json
 from itertools import combinations
@@ -71,6 +72,10 @@ def reconcile_window(forward,backward,start,stop,pids,minimum_iou=.3):
     rows,cols=linear_sum_assignment(1-overlap)
     if min(overlap[rows,cols])<minimum_iou:
         return {"accepted":False,"reason":"later observations do not match the earlier identity seam"}
+    for row, col in zip(rows,cols):
+        competing = max((overlap[row,j] for j in range(len(pids)) if j!=col),default=0.)
+        if competing >= overlap[row,col]-.1 and competing > .2:
+            return {"accepted":False,"reason":"earlier identity seam is ambiguous between teammates"}
     mapping={pids[i]:pids[j] for i,j in zip(rows,cols)}
     corrected=[];recovered=[]
     for frame in sorted(forward):
@@ -97,14 +102,63 @@ def reconcile_window(forward,backward,start,stop,pids,minimum_iou=.3):
         "laterEvidenceFrame":stop,"earlierSeamFrame":start}
 
 
-def resample(roster,boxes,registration,*,fps,snap,first,last,rate=10):
+def _hidden_feet(boxes, fps):
+    """Keep visible torsos for identity but withhold truncated ground points.
+
+    During a crossing the bottom of a detector box can track a defender's
+    shoulder. Look for an abrupt loss of height, a continuous head path and
+    an overlapping body in front. Require full-height support on both sides.
+    """
+    ticks = sorted(boxes)
+    hidden = {}
+    for i, left in enumerate(ticks):
+        for pid, a in boxes[left].items():
+            for count in (2, 1):
+                j = i + count + 1
+                if j >= len(ticks):
+                    continue
+                right = ticks[j]
+                b = boxes[right].get(pid)
+                if not b or right-left > .36*fps or a[3]-a[1] < 48:
+                    continue
+                if not .8 < (b[3]-b[1])/(a[3]-a[1]) < 1.25:
+                    continue
+
+                def clipped(f):
+                    box = boxes[f].get(pid)
+                    if not box:
+                        return False
+                    x, y, r, base = box
+                    t = (f-left)/(right-left)
+                    height = (1-t)*(a[3]-a[1]) + t*(b[3]-b[1])
+                    if not .52*height < base-y < .83*height:
+                        return False
+                    dx = .5*(x+r - (1-t)*(a[0]+a[2]) - t*(b[0]+b[2]))
+                    if abs(dx) > .18*height or abs(y - (1-t)*a[1] - t*b[1]) > .09*height:
+                        return False
+                    if (1-t)*a[3] + t*b[3] - base < .14*height:
+                        return False
+                    return any(bottom > base+.25*height and top < base-.12*height and
+                               min(r, end) - max(x, start) > .5*(r-x)
+                               for start, top, end, bottom in boxes[f].values())
+
+                middle = ticks[i+1:j]
+                if all(clipped(f) for f in middle):
+                    for f in middle:
+                        hidden.setdefault(pid, set()).add(f)
+                    break
+    return hidden
+
+
+def resample(roster,boxes,registration,*,fps,snap,first,last,rate=10,hidden_feet=None):
     from . import kinematics
     times=np.arange(math.ceil((first-snap)/fps*rate),math.floor((last-snap)/fps*rate)+1)/rate
     output=[TrackingFrame(t=round(float(t),3),events=["ball_snap"] if abs(t)<1e-9 else []) for t in times]
     for pid in roster:
         observed=[]
+        hidden = (hidden_feet or {}).get(pid, ())
         for frame,identities in sorted(boxes.items()):
-            if pid not in identities:
+            if pid not in identities or frame in hidden:
                 continue
             x1,y1,x2,y2=identities[pid]
             xy=registration.to_field(frame,[[(x1+x2)/2,y2]])[0]
@@ -122,7 +176,13 @@ def resample(roster,boxes,registration,*,fps,snap,first,last,rate=10):
                 if abs(ts[nearest]-t)<=.5/rate+1e-7:
                     indices.append(i);path.append(xy[nearest])
                 continue
-            if ts[at]-ts[at-1]>.25:
+            if ts[at]-ts[at-1]>.25 or any(ts[at-1] < (f-snap)/fps < ts[at] for f in hidden):
+                # At 29.97/59.94 fps, even a sampled source frame drifts a
+                # few milliseconds from the replay clock. Keep that sighting
+                # within its own frame interval without bridging the absence.
+                nearest = at if ts[at]-t < t-ts[at-1] else at-1
+                if abs(ts[nearest]-t) <= .5/fps + 1e-7:
+                    indices.append(i);path.append(xy[nearest])
                 continue
             a=(t-ts[at-1])/(ts[at]-ts[at-1]);indices.append(i);path.append(xy[at-1]*(1-a)+xy[at]*a)
         cuts=[0]+[i for i in range(1,len(indices)) if indices[i]-indices[i-1]>1]+[len(indices)]
@@ -139,24 +199,48 @@ def resample(roster,boxes,registration,*,fps,snap,first,last,rate=10):
 
 
 def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
-          backward=True,jerseys=True,role_check=True,detector_spec=None,role_model=None,field_cuts=None,snap_known=True,log=lambda *a:None):
+          backward=True,jerseys=True,role_check=True,detector_spec=None,role_model=None,field_cuts=None,snap_known=True,log=lambda *a:None,fast=False,timings=None):
     from .automatic import choose_formation
     from .identity import from_video
     from .sam_video import track_boxes
 
-    anchor=choose_formation(boxes,frames,registration,fps,capacity,before=snap if snap_known else None,allow_officials=role_check)
+    started = time.perf_counter()
+    if timings is None:
+        timings = {}
     role_evidence=None
-    if role_check:
+    if fast:
+        from .flow_identity import deduplicate,formation_candidates
+        # Formation and the primary association pass use unique bodies.
+        # Keep the underlying proposals for a later two-sided overlap check.
+        proposals = boxes
+        boxes = {f: deduplicate(dets) for f,dets in boxes.items()}
+    if fast and role_check:
+        candidates=formation_candidates(frames,boxes,registration,fps,field_cuts)
+        try:
+            anchor=choose_formation(candidates,frames,registration,fps,capacity,
+                                    before=snap if snap_known else None)
+            boxes[anchor]=candidates[anchor]
+            role_evidence={"available":True,"method":"on-field geometry and repeated striped-shirt checks",
+                           "initialPeople":len(candidates[anchor]),"tiled":False}
+        except ValueError:
+            pass  # Unclear or overcrowded views still get the local model check.
+    if role_evidence is None:
+        seeds = {f:[d for d in ds if d.score >= .14] for f,ds in boxes.items()} if fast else boxes
+        anchor=choose_formation(seeds,frames,registration,fps,capacity,before=snap if snap_known else None,allow_officials=role_check)
+        boxes[anchor] = seeds[anchor]
+    if role_check and role_evidence is None:
         from .athlete_roles import refine
         from .registration.local import release
         try:
             boxes[anchor],role_evidence=refine(frames[anchor],boxes[anchor],registration,anchor,
-                cache_dir=Path(cache_dir)/"roles",detector_spec=detector_spec,
+                cache_dir=Path(cache_dir)/"roles",detector_spec=None if fast else detector_spec,
                 model=role_model,capacity=capacity,field_cuts=field_cuts,log=log)
         except (RuntimeError,ValueError,OSError) as error:
             role_evidence={"available":False,"reason":str(error)}
             log(f"    role check unavailable: {error}")
         finally:release()
+    if fast:
+        boxes[anchor] = deduplicate(boxes[anchor])
     if len(boxes[anchor])<6:raise ValueError("too few verified athletes in the automatic formation")
     if len(boxes[anchor])>capacity*2:
         raise ValueError("automatic uniform-role verification could not establish a roster within football team capacity")
@@ -183,37 +267,60 @@ def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
     evidence.parent.mkdir(parents=True,exist_ok=True)
     evidence.write_text(json.dumps({"frame":anchor,"roster":{pid:e.to_json() for pid,e in roster.items()},"boxes":seeds,"roleCheck":role_evidence}))
     log(f"    automatic formation: source {anchor}, {len(roster)} identities")
-    tracked=track_boxes(frames,anchor,seeds,fps=fps,weights=weights,cache_dir=cache_dir,log=log)
-    if anchor>min(frames):
-        tracked.update(track_boxes(frames,anchor,seeds,fps=fps,weights=weights,cache_dir=cache_dir,reverse=True,log=log))
-    teams={pid:e.team for pid,e in roster.items()};reconciliations=[]
-    if backward:
-        for window in crossing_windows(tracked,teams,fps):
-            start,stop=window["start"],window["stop"];pids=window["players"]
-            later={pid:tracked[stop][pid] for pid in pids}
-            reverse=track_boxes(frames,stop,later,fps=fps,weights=weights,cache_dir=cache_dir,
-                                reverse=True,stop=start,log=log)
-            result=reconcile_window(tracked,reverse,start,stop,pids)
-            reconciliations.append({**window,**result})
-    from .identity_observations import reconcile
-    original_masks=tracked
-    tracked,observation_checks=reconcile(tracked,boxes,registration,roster,anchor,fps)
-    log(f"    identity observations: {observation_checks}")
-    reacquisitions=[]
-    if backward:
-        from .reacquisition import recover
-        reacquisitions=recover(tracked,original_masks,boxes,frames,fps=fps,weights=weights,
-            cache_dir=cache_dir,log=log)
+    timings["formation"] = round(time.perf_counter()-started, 3)
+    started = time.perf_counter()
+    if fast:
+        from .flow_identity import associate
+        tracked,observation_checks = associate(frames, {**proposals, anchor: boxes[anchor]},
+            registration, roster, anchor, fps, log, capacity=capacity, bounds=field_cuts)
+        reconciliations, reacquisitions = [], []
+        method = "formation with bidirectional optical flow and unique detector assignments"
+        note = "Image motion predicts search areas. Assigned boxes support samples. Same-kit crossings can switch identities."
+        if observation_checks.get("contactPaths"):
+            observation_checks["contactClock"] = {"fps":float(fps), "snap":int(snap)}
+            note += " Visible uniform motion guides some contact gaps in replay only. These positions remain estimated."
+        if observation_checks["lateEntries"]:
+            note += " Separate athletes entering the image were confirmed after formation. They appear in replay from their first observation."
+    else:
+        method = "automatic detector-seeded SAM 2 with backward crossing and single-player reacquisition checks"
+        note = "Fixed IDs and teams persist. Hidden poses are absent from observation data and filled explicitly for replay; backward corrections require a matching earlier identity seam."
+        tracked=track_boxes(frames,anchor,seeds,fps=fps,weights=weights,cache_dir=cache_dir,log=log)
+        if anchor>min(frames):
+            tracked.update(track_boxes(frames,anchor,seeds,fps=fps,weights=weights,cache_dir=cache_dir,reverse=True,log=log))
+        teams={pid:e.team for pid,e in roster.items()};reconciliations=[]
+        if backward:
+            for window in crossing_windows(tracked,teams,fps):
+                start,stop=window["start"],window["stop"];pids=window["players"]
+                later={pid:tracked[stop][pid] for pid in pids}
+                reverse=track_boxes(frames,stop,later,fps=fps,weights=weights,cache_dir=cache_dir,
+                                    reverse=True,stop=start,log=log)
+                result=reconcile_window(tracked,reverse,start,stop,pids)
+                reconciliations.append({**window,**result})
+        from .identity_observations import reconcile
+        original_masks=tracked
+        tracked,observation_checks=reconcile(tracked,boxes,registration,roster,anchor,fps)
+        log(f"    identity observations: {observation_checks}")
+        reacquisitions=[]
+        if backward:
+            from .reacquisition import recover
+            reacquisitions=recover(tracked,original_masks,boxes,frames,fps=fps,weights=weights,
+                cache_dir=cache_dir,log=log,registration=registration)
+    hidden = _hidden_feet(tracked, fps) if fast else {}
+    if hidden:
+        observation_checks["hiddenFeet"] = {pid: sorted(keys) for pid, keys in hidden.items()}
+        note += " Truncated boxes keep the image identity but have no measured field location."
     out=PlayTrack(roster=roster,frames=resample(roster,tracked,registration,fps=fps,snap=snap,
-        first=min(frames),last=max(frames)),meta={"source":"vision","rate":10,"fps_in":fps,
-        "identity":{"method":"automatic detector-seeded SAM 2 with backward crossing and single-player reacquisition checks",
+        first=min(frames),last=max(frames),hidden_feet=hidden),meta={"source":"vision","rate":10,"fps_in":fps,
+        "identity":{"method":method,
             "automatic":True,"anchorSourceFrame":anchor,"rosterSize":len(roster),
-            "newIdentitiesAfterAnchor":0,"operatorAnchors":[],
+            "newIdentitiesAfterAnchor":len(roster)-len(seeds),"operatorAnchors":[],
             "sourceBoxes":{str(f):b for f,b in tracked.items()},"backwardChecks":reconciliations,
             "observationChecks":observation_checks,"teamLocked":True,
             "reacquisitionChecks":reacquisitions,
             "roleCheck":role_evidence,
-            "note":"Fixed IDs and teams persist. Hidden poses are absent from observation data and filled explicitly for replay; backward corrections require a matching earlier identity seam."}})
+            "note":note}})
+    timings["identity"] = round(time.perf_counter()-started, 3)
+    started = time.perf_counter()
     if jerseys:
         from .jerseys import annotate
         ocr_boxes={}
@@ -228,4 +335,5 @@ def track(frames,boxes,registration,*,fps,snap,weights,cache_dir,capacity=11,
             ocr_boxes[frame]={pids[i]:proposals[j] for i,j in zip(rows,cols)
                 if overlap[i,j]>.35 and detections[j].score>.5}
         annotate(out,frames,ocr_boxes,fps=fps,cache_dir=Path(cache_dir)/"ocr",log=log)
+    timings["jerseys"] = round(time.perf_counter()-started, 3)
     return out

@@ -23,6 +23,7 @@ and the contract both recognise.
 
 from __future__ import annotations
 
+import os
 import importlib.util
 import sys
 from dataclasses import dataclass
@@ -36,7 +37,7 @@ from gridiron_tracking.contract import PlayTrack
 from . import features, forecast, roles
 from .recommendation import Recommendation, from_report
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(os.environ["HINDSIGHT_RESOURCE_ROOT"])/"packages/counterfactual" if os.environ.get("HINDSIGHT_RESOURCE_ROOT") else Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = PACKAGE_ROOT / "models/coordinate_model.joblib"
 
 

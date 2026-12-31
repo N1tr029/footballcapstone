@@ -201,6 +201,10 @@ def infer_situation(frames,registration):
     measured=check_markers(frames,registration,0.)
     if not measured.samples or measured.straightness>1.5 or measured.attacks is None:
         return None
+    # A goal-to-go shot may have no first-down graphic at all. Two
+    # straight edges in the stands cannot describe a playable situation.
+    if not (10 <= measured.line_of_scrimmage <= 110 and 10 <= measured.first_down_line <= 110):
+        return None
     return {"lineOfScrimmage":round(measured.line_of_scrimmage,2),
         "firstDownLine":round(measured.first_down_line,2),"attacks":measured.attacks,
         "measured_gap_yards":round(measured.measured,2),"frames":len(measured.samples),

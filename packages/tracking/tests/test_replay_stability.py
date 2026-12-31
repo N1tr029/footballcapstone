@@ -104,3 +104,12 @@ def test_a_single_formation_sighting_survives_alignment_to_the_replay_clock():
     frames=resample(roster,{1:{"a":[39,10,41,20]}},registration,
         fps=30,snap=0,first=0,last=10)
     assert any("a" in f.players for f in frames)
+
+
+def test_late_entrant_appears_only_when_observed_and_can_still_coast():
+    track=sparse()
+    track.meta["identity"]={"observationChecks":{"lateEntries":[{"playerId":"b"}]}}
+    shown=display_track(track)
+    assert all("b" not in f.players for f in shown.frames[:2])
+    assert all("b" in f.players for f in shown.frames[2:])
+    assert "b" not in track.frames[-1].players

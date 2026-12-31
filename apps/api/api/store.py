@@ -31,7 +31,7 @@ from .suggested import to_hindsight
 
 log = logging.getLogger("api.store")
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(os.environ.get("HINDSIGHT_RESOURCE_ROOT") or Path(__file__).resolve().parents[3])
 # Where plays may live, in order. The Unity app is moving to its own repository
 # (PR #4): the whatif command then writes to data/unity-plays/ and the real plays
 # are pinned under tests/fixtures/. Checking each lets the API work on either side

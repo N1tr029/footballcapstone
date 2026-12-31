@@ -60,18 +60,50 @@ def recovery_windows(accepted, masks, detections, fps, maximum=None):
     return windows if maximum is None else windows[:maximum]
 
 
-def repair_one(accepted, reverse, pid, start, stop, minimum_iou=.35):
+def repair_one(accepted, reverse, pid, start, stop, minimum_iou=.35, *, registration=None, fps=None):
     """Require a backward trace to reconnect to this athlete's earlier identity."""
     earlier=accepted.get(start,{}).get(pid);traced=reverse.get(start,{}).get(pid)
     if earlier is None or traced is None or iou(earlier,traced)<minimum_iou:
         return {"accepted":False,"reason":"single-player reverse trace did not reconnect to the earlier identity"}
     own=iou(earlier,traced)
     competing=max((iou(box,traced) for other,box in accepted[start].items() if other!=pid),default=0.)
-    if competing>own+.1:
-        return {"accepted":False,"reason":"reverse trace fits another earlier identity better"}
+    if competing >= own-.1 and competing > .2:
+        return {"accepted":False,"reason":"reverse trace does not uniquely identify the earlier athlete"}
+    partial = set()
+    if registration is not None and fps:
+        ending = next((reverse[f][pid] for f in sorted(reverse, reverse=True)
+                       if start <= f <= stop and pid in reverse[f]), traced)
+        minimum_height = .65 * min(earlier[3]-earlier[1], ending[3]-ending[1])
+        previous = None
+        for frame in sorted(reverse):
+            if not start <= frame <= stop or pid not in reverse[frame]:
+                continue
+            box = reverse[frame][pid]
+            # An occluded mask may retain the correct head/torso but lose its
+            # legs. Its bottom is no longer a foot observation. Keep the other
+            # verified parts of this athlete's reverse trace and estimate this gap.
+            if frame > start and box[3]-box[1] < minimum_height:
+                partial.add(frame)
+                continue
+            if frame > start and any(iou(other_box,box)>=.8 for other,other_box in accepted.get(frame,{}).items() if other!=pid):
+                continue
+            try:
+                point = np.asarray(registration.to_field(frame,[[(box[0]+box[2])/2,box[3]]]), dtype=float).reshape(-1, 2)[0]
+            except (ValueError, TypeError, IndexError):
+                return {"accepted":False,"reason":"reverse trace has no reliable field position"}
+            if not np.isfinite(point).all():
+                return {"accepted":False,"reason":"reverse trace has no reliable field position"}
+            if previous is not None:
+                last_frame, last_point = previous
+                if np.linalg.norm(point-last_point) > 1.+12*(frame-last_frame)/fps:
+                    return {"accepted":False,"reason":"reverse trace makes an implausible jump between bodies"}
+            previous = frame, point
     recovered=[];corrected=[];conflicts=[]
     for frame,people in reverse.items():
         if not start<frame<=stop or pid not in people:continue
+        if frame in partial:
+            accepted.setdefault(frame,{}).pop(pid,None)
+            continue
         old=accepted.setdefault(frame,{}).get(pid)
         if any(iou(box,people[pid])>=.8 for other,box in accepted[frame].items() if other!=pid):
             conflicts.append(frame)
@@ -81,10 +113,10 @@ def repair_one(accepted, reverse, pid, start, stop, minimum_iou=.35):
         accepted[frame][pid]=deepcopy(people[pid])
     return {"accepted":True,"earlierSeamIoU":round(own,3),
         "recoveredFrames":sorted(recovered),"correctedFrames":sorted(corrected),
-        "conflictedFrames":sorted(conflicts)}
+        "conflictedFrames":sorted(conflicts),"partialBodyFrames":sorted(partial)}
 
 
-def recover(accepted,masks,detections,frames,*,fps,weights,cache_dir,log=lambda *a:None,tracker=None):
+def recover(accepted,masks,detections,frames,*,fps,weights,cache_dir,log=lambda *a:None,tracker=None,registration=None):
     """Each call prompts exactly one player and runs only the affected interval."""
     if tracker is None:
         from .sam_video import track_boxes
@@ -95,7 +127,7 @@ def recover(accepted,masks,detections,frames,*,fps,weights,cache_dir,log=lambda 
         log(f"    reacquisition: tracing only {pid} backward from {stop} to {start}")
         reverse=tracker(frames,stop,{pid:window["box"]},fps=fps,weights=weights,
             cache_dir=cache_dir,reverse=True,stop=start,log=log)
-        result=repair_one(accepted,reverse,pid,start,stop)
+        result=repair_one(accepted,reverse,pid,start,stop,registration=registration,fps=fps)
         # Once an earlier drift is established, don't resume its conflicting old
         # boxes after the repaired interval. Keep the actor as an explicit display
         # estimate until the identity agrees with a new observation again.

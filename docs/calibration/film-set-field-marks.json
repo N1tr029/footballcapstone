@@ -1,0 +1,159 @@
+{
+  "method": "Approximate positions marked by eye on 768 x 432 film views and scaled to original pixels. Error in yards is the distance between the known field corner and its position under the inverse saved camera transform. Samples chosen for debugging, with limited precision and no independent test split. A missing projection is null.",
+  "recordings": [
+    {
+      "id": "northwestern",
+      "sha256": "abb22d59dcb5bfa5f9225e42288245c6dcab4eed877e12395e605377e5611d9f",
+      "landmarks": [
+        {
+          "name": "Far 10-yard stripe",
+          "expectedYards": [
+            20,
+            53.3333
+          ],
+          "samples": [
+            {
+              "frame": 2646,
+              "pixel": [
+                218.33,
+                146.67
+              ]
+            },
+            {
+              "frame": 2696,
+              "pixel": [
+                845.0,
+                188.33
+              ]
+            },
+            {
+              "frame": 2746,
+              "pixel": [
+                1061.67,
+                170.0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Far goal pylon",
+          "expectedYards": [
+            10,
+            53.3333
+          ],
+          "samples": [
+            {
+              "frame": 2696,
+              "pixel": [
+                471.67,
+                158.33
+              ]
+            },
+            {
+              "frame": 2746,
+              "pixel": [
+                530.0,
+                126.67
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sf-full",
+      "sha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+      "landmarks": [
+        {
+          "name": "Far goal pylon",
+          "expectedYards": [
+            110,
+            53.3333
+          ],
+          "samples": [
+            {
+              "frame": 384,
+              "pixel": [
+                1245.0,
+                330.0
+              ]
+            },
+            {
+              "frame": 468,
+              "pixel": [
+                980.0,
+                262.5
+              ]
+            },
+            {
+              "frame": 543,
+              "pixel": [
+                625.0,
+                120.0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "oregon-full",
+      "sha256": "2cdc3d12b086d4abf59e3b56a559500f628607d32e23917e64ee7e5500f0b1b2",
+      "landmarks": [
+        {
+          "name": "Far goal pylon",
+          "expectedYards": [
+            110,
+            53.3333
+          ],
+          "samples": [
+            {
+              "frame": 4722,
+              "pixel": [
+                620.0,
+                365.0
+              ]
+            },
+            {
+              "frame": 4806,
+              "pixel": [
+                540.0,
+                541.67
+              ]
+            },
+            {
+              "frame": 5154,
+              "pixel": [
+                645.0,
+                398.33
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Near back pylon",
+          "expectedYards": [
+            120,
+            0
+          ],
+          "samples": [
+            {
+              "frame": 7725,
+              "pixel": [
+                814.0,
+                456.0
+              ]
+            },
+            {
+              "frame": 7772,
+              "pixel": [
+                145.0,
+                441.0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

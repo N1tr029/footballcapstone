@@ -144,9 +144,15 @@ def test_an_absorbed_track_only_fills_gaps_it_does_not_move_anyone():
 
 @pytest.mark.skipif(not CLIP.exists(), reason="the reference clip has not been rendered")
 def test_the_reference_clip_comes_out_eleven_a_side():
-    """46 tracks in, 22 players out, on the real thing."""
+    """Both the legacy consolidation and the repaired automatic clip cap teams at 11."""
     track = PlayTrack.from_json(json.loads(CLIP.read_text()))
-    assert len(track.roster) > 30, "this clip no longer has the problem; retune the test"
+    if track.meta.get("identity",{}).get("automatic"):
+        from collections import Counter
+        assert Counter(p.team for p in track.roster.values())=={"teamA":11,"teamB":11}
+        assert track.meta["identity"]["newIdentitiesAfterAnchor"]==0
+        assert not track.meta["identity"].get("operatorAnchors")
+        return
+    assert len(track.roster) > 30, "legacy fixture must exercise fragmented identities"
 
     out, report = roster.consolidate(track)
 

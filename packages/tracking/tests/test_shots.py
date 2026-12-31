@@ -99,3 +99,40 @@ def test_field_region_does_not_hide_a_large_foreground_person_or_tiny_turf_slive
     assert shot.playlike()==0
     turf[:]=False;turf[84:]=True
     assert shots.field_region(turf)==(0.,1.)
+
+
+@pytest.mark.parametrize("stride", [1, 3])
+def test_prefetched_descriptors_preserve_every_selected_frame(monkeypatch, tmp_path, stride):
+    p = tmp_path / "scan.mp4"
+    _video(p, [((30, 100, 30), 7), ((100, 40, 20), 16)])
+    monkeypatch.setenv("HINDSIGHT_SERIAL_TRACKING", "1")
+    expected = list(shots._descriptors(p, stride))
+    monkeypatch.delenv("HINDSIGHT_SERIAL_TRACKING")
+    actual = list(shots._descriptors(p, stride))
+    assert [row[0] for row in actual] == list(range(0, 23, stride))
+    for old, new in zip(expected, actual, strict=True):
+        np.testing.assert_array_equal(old[1], new[1])
+        assert old[2:] == new[2:]
+
+
+def test_scan_stops_reader_before_releasing_capture(monkeypatch):
+    from threading import Event
+
+    released = Event()
+
+    class Reader:
+        def isOpened(self):
+            return True
+
+        def read(self):
+            assert not released.is_set()
+            return True, np.zeros((90, 160, 3), np.uint8)
+
+        def release(self):
+            released.set()
+
+    monkeypatch.setattr(cv2, "VideoCapture", lambda p: Reader())
+    scan = shots._descriptors("stream")
+    assert next(scan)[0] == 0
+    scan.close()
+    assert released.is_set()

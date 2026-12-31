@@ -47,6 +47,8 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
+import platform
 from dataclasses import dataclass, field as dc_field
 from typing import Any, Literal
 
@@ -55,7 +57,7 @@ import numpy as np
 from .. import field as fieldmod
 from .local import DEFAULT_MODEL
 
-MODEL = f"mlx:{DEFAULT_MODEL}"
+MODEL = f"mlx:{DEFAULT_MODEL}" if sys.platform == 'darwin' and platform.machine().lower() in ('arm64','aarch64') else "ollama:qwen3.5:9b"
 GEMINI_MODEL = "gemini-flash-latest"
 QWEN_MODEL = "qwen3-vl-plus"
 QWEN_BASE_URL = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
@@ -118,7 +120,7 @@ endpoint at the same time and un-jittered backoff keeps them in lockstep."""
 # tuning a prompt is the model.
 def backend_for(model: str) -> str:
     m = (model or "").lower()
-    if m.startswith("mlx:"):
+    if m.startswith(("mlx:","ollama:")):
         return "mlx"
     if m.startswith(("gemini", "models/gemini")):
         return "gemini"
@@ -420,6 +422,8 @@ def _ask_once(client, img, prompt: str, schema, max_tokens: int,
     and never reaches the wire — the two were one name until they collided.
     """
     backend = backend_for(model)
+    if os.environ.get("HINDSIGHT_DESKTOP") == "1" and backend != "mlx":
+        return VisionResult(None, "", "Desktop film review requires an on-device vision model")
     if backend == "mlx":
         return _ask_mlx(img, prompt, schema, model=model, max_tokens=max_tokens)
     if backend == "gemini":
@@ -1014,31 +1018,32 @@ def paint_alignment(img, h, spec: fieldmod.FieldSpec, band_px: int = 6) -> float
     it than a clean one. Above about 1.6 the lines are on the paint; near 1.0 the fit is
     finding no more paint than chance.
     """
-    try:
-        import cv2
-    except ImportError as e:  # pragma: no cover
-        raise ImportError("this check needs opencv") from e
     from .lines import paint_mask, turf_mask
 
-    hgt, wid = img.shape[:2]
     paint = paint_mask(img, turf_mask(img))
-    paint = cv2.dilate(paint, np.ones((3, 3), np.uint8))
+    return _score_paint(_paint_band(paint, band_px), h, spec, band_px)
+
+
+def _paint_band(paint, band_px=6):
+    """Combine the one-pixel dilation and the square search radius."""
+    import cv2
+    width = 2 * band_px + 3
+    return cv2.dilate(paint, np.ones((width, width), np.uint8))
+
+
+def _score_paint(paint, h, spec, band_px=6):
+    """Score successive candidate projections against one immutable mask."""
+    hgt, wid = paint.shape[:2]
+    x = np.arange(spec.goal_a, spec.goal_b + 0.01, 5.0)
+    y = np.linspace(2.0, spec.width - 2.0, 40)
+    grid = np.column_stack((np.repeat(x, len(y)), np.tile(y, len(x))))
 
     def hits(offset_yards: float) -> tuple[int, int]:
-        on = tot = 0
-        for x in np.arange(spec.goal_a, spec.goal_b + 0.01, 5.0):
-            ys = np.linspace(2.0, spec.width - 2.0, 40)
-            px = h.to_image(np.column_stack([np.full_like(ys, x + offset_yards), ys]))
-            for u, v in px:
-                if not (np.isfinite(u) and np.isfinite(v)):
-                    continue
-                iu, iv = int(round(u)), int(round(v))
-                if not (band_px <= iu < wid - band_px and band_px <= iv < hgt - band_px):
-                    continue
-                tot += 1
-                win = paint[iv - band_px:iv + band_px + 1, iu - band_px:iu + band_px + 1]
-                on += int(win.any())
-        return on, tot
+        pixels = np.rint(h.to_image(grid + [offset_yards, 0.]))
+        u, v = pixels.T
+        valid = (u >= band_px) & (u < wid-band_px) & (v >= band_px) & (v < hgt-band_px)
+        x, y = pixels[valid].astype(int).T
+        return int(np.count_nonzero(paint[y, x])), len(x)
 
     on, tot = hits(0.0)
     if tot < 40:
@@ -1405,44 +1410,33 @@ def snap_to_paint(img, h, spec: fieldmod.FieldSpec, rounds: int = 3,
     from .homography import Homography
     from .lines import paint_mask, turf_mask
 
-    paint = paint_mask(img, turf_mask(img)).astype(np.float32)
-    paint = cv2.GaussianBlur(paint, (5, 5), 0)
+    mask = paint_mask(img, turf_mask(img))
+    band = _paint_band(mask)
+    paint = cv2.GaussianBlur(mask.astype(np.float32), (5, 5), 0)
     hgt, wid = img.shape[:2]
-    best, best_score = h, paint_alignment(img, h, spec)
+    best, best_score = h, _score_paint(band, h, spec)
 
+    xs = np.arange(spec.goal_a,spec.goal_b+.01,5.)
+    ys = np.linspace(1.,spec.width-1.,14)
+    grid = np.column_stack((np.repeat(xs,len(ys)),np.tile(ys,len(xs))))
+    offsets = np.arange(-search_px,search_px+1,dtype=float)
     for _ in range(rounds):
-        fld_pts, img_pts = [], []
-        for x in np.arange(spec.goal_a, spec.goal_b + 0.01, 5.0):
-            ys = np.linspace(1.0, spec.width - 1.0, 14)
-            fl = np.column_stack([np.full_like(ys, x), ys])
-            px = best.to_image(fl)
-            # Which way is "sideways" for this line in the image: along the field's
-            # x direction, so the search crosses the line rather than running down it.
-            px2 = best.to_image(np.column_stack([np.full_like(ys, x + 1.0), ys]))
-            for f, p, q in zip(fl, px, px2):
-                if not (np.isfinite(p).all() and np.isfinite(q).all()):
-                    continue
-                d = q - p
-                n = np.linalg.norm(d)
-                if n < 1e-6:
-                    continue
-                d = d / n
-                offs = np.arange(-search_px, search_px + 1, 1.0)
-                cand = p[None, :] + offs[:, None] * d[None, :]
-                iu = np.round(cand[:, 0]).astype(int)
-                iv = np.round(cand[:, 1]).astype(int)
-                ok = (iu >= 0) & (iu < wid) & (iv >= 0) & (iv < hgt)
-                if ok.sum() < 8:
-                    continue
-                vals = np.where(ok, paint[np.clip(iv, 0, hgt - 1), np.clip(iu, 0, wid - 1)], 0.0)
-                if vals.max() < 40.0:
-                    continue
-                # Nearest strong peak, not the strongest: a neighbouring line is
-                # brighter as often as not, and taking it moves the fit five yards.
-                strong = np.flatnonzero(vals >= 0.6 * vals.max())
-                pick = strong[np.argmin(np.abs(offs[strong]))]
-                fld_pts.append(f)
-                img_pts.append(cand[pick])
+        px = best.to_image(grid)
+        direction = best.to_image(grid + [1.,0.]) - px
+        length = np.linalg.norm(direction,axis=1)
+        good = np.isfinite(length) & (length >= 1e-6)
+        ray = direction[good] / length[good,None]
+        candidates = px[good,None,:] + offsets[None,:,None]*ray[:,None,:]
+        u,v = np.rint(candidates).astype(int).transpose(2,0,1)
+        inside = (u>=0)&(u<wid)&(v>=0)&(v<hgt)
+        values = np.where(inside,paint[np.clip(v,0,hgt-1),np.clip(u,0,wid-1)],0.)
+        peaks = values.max(axis=1)
+        valid = (inside.sum(axis=1)>=8)&(peaks>=40.)
+        # First nearest strong peak, preserving the signed-offset tie break.
+        choices = np.where(values>=.6*peaks[:,None],abs(offsets),np.inf)
+        picks = np.argmin(choices[valid],axis=1)
+        fld_pts = grid[good][valid]
+        img_pts = candidates[valid,picks]
 
         if len(fld_pts) < min_points:
             break
@@ -1452,7 +1446,7 @@ def snap_to_paint(img, h, spec: fieldmod.FieldSpec, rounds: int = 3,
             break
         if sanity_problems(cand_h, (wid, hgt), spec):
             break
-        score = paint_alignment(img, cand_h, spec)
+        score = _score_paint(band, cand_h, spec)
         if not (score > best_score):
             break
         best, best_score = cand_h, score

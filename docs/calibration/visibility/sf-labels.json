@@ -1,0 +1,731 @@
+{
+  "clip": "upload_3e72868d0c3a_01",
+  "sourceWidth": 1920,
+  "sourceHeight": 1080,
+  "frames": {
+    "16": {
+      "athletes": [
+        {
+          "x": 86,
+          "y": 300,
+          "team": "teamB",
+          "person": "dark-top-deep"
+        },
+        {
+          "x": 244,
+          "y": 552,
+          "team": "teamB",
+          "person": "dark-near-deep"
+        },
+        {
+          "x": 694,
+          "y": 316,
+          "team": "teamB"
+        },
+        {
+          "x": 804,
+          "y": 416,
+          "team": "teamB"
+        },
+        {
+          "x": 900,
+          "y": 224,
+          "team": "teamB"
+        },
+        {
+          "x": 988,
+          "y": 248,
+          "team": "teamB"
+        },
+        {
+          "x": 1026,
+          "y": 366,
+          "team": "teamB"
+        },
+        {
+          "x": 1082,
+          "y": 422,
+          "team": "teamB"
+        },
+        {
+          "x": 1110,
+          "y": 444,
+          "team": "teamB"
+        },
+        {
+          "x": 1152,
+          "y": 508,
+          "team": "teamB",
+          "person": "dark-pink-shoes"
+        },
+        {
+          "x": 1018,
+          "y": 574,
+          "team": "teamB",
+          "person": "dark-21"
+        },
+        {
+          "x": 1098,
+          "y": 222,
+          "team": "teamA"
+        },
+        {
+          "x": 1184,
+          "y": 310,
+          "team": "teamA"
+        },
+        {
+          "x": 1188,
+          "y": 352,
+          "team": "teamA"
+        },
+        {
+          "x": 1168,
+          "y": 380,
+          "team": "teamA"
+        },
+        {
+          "x": 1226,
+          "y": 410,
+          "team": "teamA"
+        },
+        {
+          "x": 1286,
+          "y": 416,
+          "team": "teamA"
+        },
+        {
+          "x": 1384,
+          "y": 466,
+          "team": "teamA"
+        },
+        {
+          "x": 1348,
+          "y": 554,
+          "team": "teamA",
+          "person": "light-near-wideout"
+        },
+        {
+          "x": 1478,
+          "y": 500,
+          "team": "teamA",
+          "person": "light-motion"
+        },
+        {
+          "x": 1572,
+          "y": 332,
+          "team": "teamA",
+          "person": "light-passer"
+        },
+        {
+          "x": 1676,
+          "y": 400,
+          "team": "teamA",
+          "person": "light-receiver"
+        }
+      ],
+      "unclear": []
+    },
+    "55": {
+      "athletes": [
+        {
+          "x": 112,
+          "y": 310,
+          "team": "teamB",
+          "person": "dark-top-deep"
+        },
+        {
+          "x": 196,
+          "y": 556,
+          "team": "teamB",
+          "person": "dark-near-deep"
+        },
+        {
+          "x": 722,
+          "y": 326,
+          "team": "teamB"
+        },
+        {
+          "x": 806,
+          "y": 410,
+          "team": "teamB"
+        },
+        {
+          "x": 902,
+          "y": 230,
+          "team": "teamB"
+        },
+        {
+          "x": 990,
+          "y": 260,
+          "team": "teamB"
+        },
+        {
+          "x": 1028,
+          "y": 368,
+          "team": "teamB"
+        },
+        {
+          "x": 1080,
+          "y": 432,
+          "team": "teamB"
+        },
+        {
+          "x": 1118,
+          "y": 456,
+          "team": "teamB"
+        },
+        {
+          "x": 1160,
+          "y": 512,
+          "team": "teamB",
+          "person": "dark-pink-shoes"
+        },
+        {
+          "x": 1014,
+          "y": 586,
+          "team": "teamB",
+          "person": "dark-21"
+        },
+        {
+          "x": 1098,
+          "y": 222,
+          "team": "teamA"
+        },
+        {
+          "x": 1184,
+          "y": 310,
+          "team": "teamA"
+        },
+        {
+          "x": 1190,
+          "y": 352,
+          "team": "teamA"
+        },
+        {
+          "x": 1168,
+          "y": 380,
+          "team": "teamA"
+        },
+        {
+          "x": 1226,
+          "y": 412,
+          "team": "teamA"
+        },
+        {
+          "x": 1286,
+          "y": 416,
+          "team": "teamA"
+        },
+        {
+          "x": 1384,
+          "y": 466,
+          "team": "teamA"
+        },
+        {
+          "x": 1348,
+          "y": 554,
+          "team": "teamA",
+          "person": "light-near-wideout"
+        },
+        {
+          "x": 1472,
+          "y": 444,
+          "team": "teamA",
+          "person": "light-motion"
+        },
+        {
+          "x": 1572,
+          "y": 332,
+          "team": "teamA",
+          "person": "light-passer"
+        },
+        {
+          "x": 1676,
+          "y": 400,
+          "team": "teamA",
+          "person": "light-receiver"
+        }
+      ],
+      "unclear": []
+    },
+    "91": {
+      "athletes": [
+        {
+          "x": 126,
+          "y": 292,
+          "team": "teamB",
+          "person": "dark-top-deep"
+        },
+        {
+          "x": 160,
+          "y": 560,
+          "team": "teamB",
+          "person": "dark-near-deep"
+        },
+        {
+          "x": 718,
+          "y": 322,
+          "team": "teamB"
+        },
+        {
+          "x": 806,
+          "y": 404,
+          "team": "teamB"
+        },
+        {
+          "x": 844,
+          "y": 226,
+          "team": "teamB"
+        },
+        {
+          "x": 994,
+          "y": 264,
+          "team": "teamB"
+        },
+        {
+          "x": 1028,
+          "y": 368,
+          "team": "teamB"
+        },
+        {
+          "x": 1078,
+          "y": 432,
+          "team": "teamB"
+        },
+        {
+          "x": 1140,
+          "y": 478,
+          "team": "teamB"
+        },
+        {
+          "x": 1024,
+          "y": 498,
+          "team": "teamB",
+          "person": "dark-pink-shoes"
+        },
+        {
+          "x": 1012,
+          "y": 584,
+          "team": "teamB",
+          "person": "dark-21"
+        },
+        {
+          "x": 1098,
+          "y": 222,
+          "team": "teamA"
+        },
+        {
+          "x": 1184,
+          "y": 310,
+          "team": "teamA"
+        },
+        {
+          "x": 1190,
+          "y": 352,
+          "team": "teamA"
+        },
+        {
+          "x": 1168,
+          "y": 380,
+          "team": "teamA"
+        },
+        {
+          "x": 1226,
+          "y": 412,
+          "team": "teamA"
+        },
+        {
+          "x": 1286,
+          "y": 416,
+          "team": "teamA"
+        },
+        {
+          "x": 1384,
+          "y": 466,
+          "team": "teamA"
+        },
+        {
+          "x": 1348,
+          "y": 554,
+          "team": "teamA",
+          "person": "light-near-wideout"
+        },
+        {
+          "x": 1336,
+          "y": 332,
+          "team": "teamA",
+          "person": "light-motion"
+        },
+        {
+          "x": 1570,
+          "y": 334,
+          "team": "teamA",
+          "person": "light-passer"
+        },
+        {
+          "x": 1676,
+          "y": 400,
+          "team": "teamA",
+          "person": "light-receiver"
+        }
+      ],
+      "unclear": []
+    },
+    "127": {
+      "athletes": [
+        {
+          "x": 270,
+          "y": 242,
+          "team": "teamB"
+        },
+        {
+          "x": 516,
+          "y": 324,
+          "team": "teamB"
+        },
+        {
+          "x": 558,
+          "y": 430,
+          "team": "teamB"
+        },
+        {
+          "x": 664,
+          "y": 532,
+          "team": "teamB",
+          "person": "dark-pink-shoes"
+        },
+        {
+          "x": 756,
+          "y": 654,
+          "team": "teamB",
+          "person": "dark-21"
+        },
+        {
+          "x": 884,
+          "y": 372,
+          "team": "teamB"
+        },
+        {
+          "x": 950,
+          "y": 266,
+          "team": "teamB"
+        },
+        {
+          "x": 1086,
+          "y": 422,
+          "team": "teamB"
+        },
+        {
+          "x": 1150,
+          "y": 520,
+          "team": "teamB"
+        },
+        {
+          "x": 590,
+          "y": 250,
+          "team": "teamA"
+        },
+        {
+          "x": 856,
+          "y": 622,
+          "team": "teamA",
+          "person": "light-near-wideout"
+        },
+        {
+          "x": 968,
+          "y": 356,
+          "team": "teamA"
+        },
+        {
+          "x": 996,
+          "y": 284,
+          "team": "teamA"
+        },
+        {
+          "x": 1156,
+          "y": 462,
+          "team": "teamA"
+        },
+        {
+          "x": 1248,
+          "y": 514,
+          "team": "teamA"
+        },
+        {
+          "x": 1342,
+          "y": 394,
+          "team": "teamA",
+          "person": "light-receiver"
+        },
+        {
+          "x": 1390,
+          "y": 388,
+          "team": "teamA",
+          "person": "light-passer"
+        }
+      ],
+      "unclear": [
+        [
+          1124,
+          408
+        ]
+      ]
+    },
+    "163": {
+      "athletes": [
+        {
+          "x": 30,
+          "y": 294,
+          "team": "teamB"
+        },
+        {
+          "x": 184,
+          "y": 590,
+          "team": "teamB",
+          "person": "dark-pink-shoes"
+        },
+        {
+          "x": 650,
+          "y": 276,
+          "team": "teamB"
+        },
+        {
+          "x": 782,
+          "y": 390,
+          "team": "teamB"
+        },
+        {
+          "x": 1152,
+          "y": 574,
+          "team": "teamB"
+        },
+        {
+          "x": 1352,
+          "y": 464,
+          "team": "teamB"
+        },
+        {
+          "x": 488,
+          "y": 432,
+          "team": "teamA",
+          "person": "light-receiver"
+        },
+        {
+          "x": 590,
+          "y": 196,
+          "team": "teamA"
+        },
+        {
+          "x": 794,
+          "y": 274,
+          "team": "teamA"
+        },
+        {
+          "x": 816,
+          "y": 366,
+          "team": "teamA"
+        },
+        {
+          "x": 890,
+          "y": 354,
+          "team": "teamA"
+        },
+        {
+          "x": 1166,
+          "y": 512,
+          "team": "teamA"
+        },
+        {
+          "x": 1260,
+          "y": 456,
+          "team": "teamA"
+        },
+        {
+          "x": 1290,
+          "y": 570,
+          "team": "teamA"
+        },
+        {
+          "x": 1376,
+          "y": 420,
+          "team": "teamA",
+          "person": "light-passer"
+        }
+      ],
+      "unclear": [
+        [
+          6,
+          796
+        ]
+      ]
+    },
+    "199": {
+      "athletes": [
+        {
+          "x": 50,
+          "y": 906,
+          "team": "teamB"
+        },
+        {
+          "x": 120,
+          "y": 620,
+          "team": "teamB"
+        },
+        {
+          "x": 124,
+          "y": 214,
+          "team": "teamB"
+        },
+        {
+          "x": 1082,
+          "y": 388,
+          "team": "teamB"
+        },
+        {
+          "x": 1276,
+          "y": 496,
+          "team": "teamB"
+        },
+        {
+          "x": 1570,
+          "y": 442,
+          "team": "teamB"
+        },
+        {
+          "x": 528,
+          "y": 108,
+          "team": "teamA"
+        },
+        {
+          "x": 512,
+          "y": 482,
+          "team": "teamA",
+          "person": "light-receiver"
+        },
+        {
+          "x": 1210,
+          "y": 388,
+          "team": "teamA"
+        },
+        {
+          "x": 1254,
+          "y": 346,
+          "team": "teamA"
+        },
+        {
+          "x": 1382,
+          "y": 478,
+          "team": "teamA"
+        },
+        {
+          "x": 1488,
+          "y": 420,
+          "team": "teamA",
+          "person": "light-passer"
+        },
+        {
+          "x": 1606,
+          "y": 700,
+          "team": "teamA"
+        }
+      ],
+      "unclear": [
+        [
+          10,
+          698
+        ],
+        [
+          1914,
+          416
+        ]
+      ]
+    },
+    "235": {
+      "athletes": [
+        {
+          "x": 660,
+          "y": 46,
+          "team": "teamB"
+        },
+        {
+          "x": 858,
+          "y": 442,
+          "team": "teamB"
+        },
+        {
+          "x": 1042,
+          "y": 534,
+          "team": "teamB",
+          "person": "dark-pink-shoes"
+        },
+        {
+          "x": 818,
+          "y": 772,
+          "team": "teamB",
+          "person": "dark-21"
+        },
+        {
+          "x": 1896,
+          "y": 384,
+          "team": "teamB"
+        },
+        {
+          "x": 960,
+          "y": 440,
+          "team": "teamA",
+          "person": "light-receiver"
+        }
+      ],
+      "unclear": [
+        [
+          94,
+          24
+        ],
+        [
+          844,
+          8
+        ]
+      ]
+    },
+    "271": {
+      "athletes": [
+        {
+          "x": 698,
+          "y": 494,
+          "team": "teamB",
+          "person": "dark-21"
+        },
+        {
+          "x": 954,
+          "y": 456,
+          "team": "teamB"
+        },
+        {
+          "x": 1208,
+          "y": 438,
+          "team": "teamB",
+          "person": "dark-pink-shoes"
+        },
+        {
+          "x": 1602,
+          "y": 296,
+          "team": "teamB"
+        },
+        {
+          "x": 1100,
+          "y": 506,
+          "team": "teamA",
+          "person": "light-receiver"
+        }
+      ],
+      "unclear": [
+        [
+          322,
+          26
+        ]
+      ]
+    }
+  },
+  "sourceSha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478"
+}

@@ -73,12 +73,16 @@ def fit(image,labels,level):
 
 
 def calibrate(frames,boxes,*,fps,cache_dir,level,log=lambda *a:None):
-    from ..jerseys import native_binary
+    from ..jerseys import native_binary, native_session
+    with native_session(native_binary(cache_dir)) as native:
+        if native is None:return None
+        return _calibrate(frames,boxes,fps,native,level,log)
+
+
+def _calibrate(frames,boxes,fps,native,level,log):
     from .paint_auto import image_registration
     from .homography import transform
     from .vision import AutoRegistration
-    native=native_binary(cache_dir)
-    if native is None:return None
     evidence=[];reference=None
     order=sorted(frames);step=max(1,round(fps*.4))
     for frame in order[::step][:6]:

@@ -1,0 +1,350 @@
+[
+  {
+    "sourceSha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+    "annotations": "or-fast-labels",
+    "changePercent": -27.6,
+    "changedOutputs": [],
+    "before": {
+      "seconds": 29.306,
+      "scanSeconds": 0.533,
+      "plays": [
+        {
+          "outputHashes": {
+            "roster": "9efc2998aa8bcaafabb1092979fa3798b8b288ad0156a8dd53fa6151fee879fb",
+            "frames": "2d4213a96b241b8dc2b90bb041e881fd674ead139837a37c3e7ec731aef29d1e",
+            "sourceBoxes": "742b6970e863e807c329a3337b6fb016bbcc18c6dd37e42192ceaa3754cde43e",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "98010bd9270f9b100b6214a21754fd33bdc8d41b2bc9f9dd16ff54d3c34ffd71"
+          },
+          "roster": 21,
+          "frames": 62,
+          "directBoxes": 961,
+          "snap": 48,
+          "throw": null,
+          "arrival": null,
+          "visibility": {
+            "frames": 8,
+            "roster": 21,
+            "fullRosterSlots": 176,
+            "visible": 145,
+            "unclear": 5,
+            "visibleFraction": 0.8239,
+            "tracks": 124,
+            "matched": 123,
+            "matchedVisibleFraction": 0.8483,
+            "matchedFullRosterFraction": 0.6989,
+            "unmatchedTracks": 1,
+            "teamConflicts": 3,
+            "trackOccupantChanges": 2,
+            "sameLinks": 46,
+            "changedLinks": 2,
+            "missingLinks": 14,
+            "sameFractionOfAllLinks": 0.7419,
+            "sameFractionOfPairedLinks": 0.9583
+          },
+          "identityReview": [
+            {
+              "track": "p19",
+              "start": 114,
+              "end": 210,
+              "people": [
+                "light-90",
+                "dark-63"
+              ]
+            },
+            {
+              "track": "p16",
+              "start": 162,
+              "end": 258,
+              "people": [
+                "light-9",
+                "light-5"
+              ]
+            }
+          ],
+          "window": [
+            0,
+            372
+          ],
+          "stageSeconds": {
+            "decode": 0.196,
+            "detection": 12.284,
+            "calibration": 8.888,
+            "formationMotion": 0.008,
+            "formation": 0.155,
+            "identity": 0.609,
+            "jerseys": 1.547,
+            "verification": 0.181,
+            "ball": 1.876,
+            "render": 1.26,
+            "export": 0.468,
+            "preview": 1.046,
+            "review": 0.153
+          },
+          "scheduling": "serial",
+          "analysisReady": false,
+          "problems": []
+        }
+      ]
+    },
+    "after": {
+      "seconds": 21.218,
+      "scanSeconds": 0.529,
+      "plays": [
+        {
+          "outputHashes": {
+            "roster": "9efc2998aa8bcaafabb1092979fa3798b8b288ad0156a8dd53fa6151fee879fb",
+            "frames": "2d4213a96b241b8dc2b90bb041e881fd674ead139837a37c3e7ec731aef29d1e",
+            "sourceBoxes": "742b6970e863e807c329a3337b6fb016bbcc18c6dd37e42192ceaa3754cde43e",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "98010bd9270f9b100b6214a21754fd33bdc8d41b2bc9f9dd16ff54d3c34ffd71"
+          },
+          "roster": 21,
+          "frames": 62,
+          "directBoxes": 961,
+          "snap": 48,
+          "throw": null,
+          "arrival": null,
+          "visibility": {
+            "frames": 8,
+            "roster": 21,
+            "fullRosterSlots": 176,
+            "visible": 145,
+            "unclear": 5,
+            "visibleFraction": 0.8239,
+            "tracks": 124,
+            "matched": 123,
+            "matchedVisibleFraction": 0.8483,
+            "matchedFullRosterFraction": 0.6989,
+            "unmatchedTracks": 1,
+            "teamConflicts": 3,
+            "trackOccupantChanges": 2,
+            "sameLinks": 46,
+            "changedLinks": 2,
+            "missingLinks": 14,
+            "sameFractionOfAllLinks": 0.7419,
+            "sameFractionOfPairedLinks": 0.9583
+          },
+          "identityReview": [
+            {
+              "track": "p19",
+              "start": 114,
+              "end": 210,
+              "people": [
+                "light-90",
+                "dark-63"
+              ]
+            },
+            {
+              "track": "p16",
+              "start": 162,
+              "end": 258,
+              "people": [
+                "light-9",
+                "light-5"
+              ]
+            }
+          ],
+          "window": [
+            0,
+            372
+          ],
+          "stageSeconds": {
+            "decode": 0.194,
+            "detection": 12.579,
+            "calibration": 0.454,
+            "formationMotion": 0.008,
+            "formation": 0.153,
+            "identity": 0.606,
+            "jerseys": 1.545,
+            "verification": 0.179,
+            "ball": 1.934,
+            "render": 1.265,
+            "export": 0.468,
+            "preview": 1.037,
+            "review": 0.161
+          },
+          "scheduling": "streamed",
+          "analysisReady": false,
+          "problems": []
+        }
+      ]
+    }
+  },
+  {
+    "sourceSha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+    "annotations": "sf-fast-labels",
+    "changePercent": -28.1,
+    "changedOutputs": [],
+    "before": {
+      "seconds": 54.679,
+      "scanSeconds": 0.8,
+      "plays": [
+        {
+          "outputHashes": {
+            "roster": "40ede0bff8c1925656fe25f93d03babb574e2029e5621473c6b98aed78d799f3",
+            "frames": "4863d7622a55d355828a237e008176fc02007e5375ccdceeb9c2f16f509376d8",
+            "sourceBoxes": "bf4144cd321e7cef50ddaa64411f9a7ce6b9c1c866a29caad154cc121fa2adc7",
+            "pass": "c23ca9fec00968a200be7c4b6bf95db2ff0955b61f6732abc28323b23ec0d0de",
+            "ballSightings": "10cd31ead136e3d72de2d57fa17b240a46ae7630591d4b42f10a0d93ed14fc94",
+            "snap": "7b1a278f5abe8e9da907fc9c29dfd432d60dc76e17b0fabab659d2a508bc65c4"
+          },
+          "roster": 22,
+          "frames": 97,
+          "directBoxes": 1352,
+          "snap": 96,
+          "throw": 189,
+          "arrival": 204,
+          "visibility": {
+            "frames": 8,
+            "roster": 22,
+            "fullRosterSlots": 176,
+            "visible": 123,
+            "unclear": 5,
+            "visibleFraction": 0.6989,
+            "tracks": 107,
+            "matched": 105,
+            "matchedVisibleFraction": 0.8537,
+            "matchedFullRosterFraction": 0.5966,
+            "unmatchedTracks": 2,
+            "teamConflicts": 2,
+            "trackOccupantChanges": 2,
+            "sameLinks": 29,
+            "changedLinks": 2,
+            "missingLinks": 3,
+            "sameFractionOfAllLinks": 0.8529,
+            "sameFractionOfPairedLinks": 0.9355
+          },
+          "identityReview": [
+            {
+              "track": "p04",
+              "start": 90,
+              "end": 126,
+              "people": [
+                "light-receiver",
+                "light-passer"
+              ]
+            },
+            {
+              "track": "p04",
+              "start": 126,
+              "end": 162,
+              "people": [
+                "light-passer",
+                "light-receiver"
+              ]
+            }
+          ],
+          "window": [
+            0,
+            290
+          ],
+          "stageSeconds": {
+            "decode": 0.34,
+            "detection": 16.659,
+            "calibration": 18.088,
+            "formationMotion": 0.01,
+            "formation": 0.155,
+            "identity": 2.009,
+            "jerseys": 3.902,
+            "verification": 0.275,
+            "ball": 3.395,
+            "render": 3.841,
+            "export": 1.29,
+            "preview": 3.491,
+            "review": 0.307
+          },
+          "scheduling": "serial",
+          "analysisReady": true,
+          "problems": []
+        }
+      ]
+    },
+    "after": {
+      "seconds": 39.297,
+      "scanSeconds": 0.804,
+      "plays": [
+        {
+          "outputHashes": {
+            "roster": "40ede0bff8c1925656fe25f93d03babb574e2029e5621473c6b98aed78d799f3",
+            "frames": "4863d7622a55d355828a237e008176fc02007e5375ccdceeb9c2f16f509376d8",
+            "sourceBoxes": "bf4144cd321e7cef50ddaa64411f9a7ce6b9c1c866a29caad154cc121fa2adc7",
+            "pass": "c23ca9fec00968a200be7c4b6bf95db2ff0955b61f6732abc28323b23ec0d0de",
+            "ballSightings": "10cd31ead136e3d72de2d57fa17b240a46ae7630591d4b42f10a0d93ed14fc94",
+            "snap": "7b1a278f5abe8e9da907fc9c29dfd432d60dc76e17b0fabab659d2a508bc65c4"
+          },
+          "roster": 22,
+          "frames": 97,
+          "directBoxes": 1352,
+          "snap": 96,
+          "throw": 189,
+          "arrival": 204,
+          "visibility": {
+            "frames": 8,
+            "roster": 22,
+            "fullRosterSlots": 176,
+            "visible": 123,
+            "unclear": 5,
+            "visibleFraction": 0.6989,
+            "tracks": 107,
+            "matched": 105,
+            "matchedVisibleFraction": 0.8537,
+            "matchedFullRosterFraction": 0.5966,
+            "unmatchedTracks": 2,
+            "teamConflicts": 2,
+            "trackOccupantChanges": 2,
+            "sameLinks": 29,
+            "changedLinks": 2,
+            "missingLinks": 3,
+            "sameFractionOfAllLinks": 0.8529,
+            "sameFractionOfPairedLinks": 0.9355
+          },
+          "identityReview": [
+            {
+              "track": "p04",
+              "start": 90,
+              "end": 126,
+              "people": [
+                "light-receiver",
+                "light-passer"
+              ]
+            },
+            {
+              "track": "p04",
+              "start": 126,
+              "end": 162,
+              "people": [
+                "light-passer",
+                "light-receiver"
+              ]
+            }
+          ],
+          "window": [
+            0,
+            290
+          ],
+          "stageSeconds": {
+            "decode": 0.336,
+            "detection": 17.041,
+            "calibration": 2.454,
+            "formationMotion": 0.01,
+            "formation": 0.156,
+            "identity": 1.999,
+            "jerseys": 3.988,
+            "verification": 0.273,
+            "ball": 3.347,
+            "render": 3.769,
+            "export": 1.281,
+            "preview": 3.419,
+            "review": 0.303
+          },
+          "scheduling": "streamed",
+          "analysisReady": true,
+          "problems": []
+        }
+      ]
+    }
+  }
+]

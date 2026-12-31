@@ -1,0 +1,388 @@
+{
+  "weightsSha256": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+  "device": "mps",
+  "imgsz": 1280,
+  "conf": 0.05,
+  "batch": 4,
+  "recordings": [
+    {
+      "id": "northwestern",
+      "sha256": "abb22d59dcb5bfa5f9225e42288245c6dcab4eed877e12395e605377e5611d9f",
+      "frames": [
+        225,
+        676,
+        1127,
+        1577,
+        2028,
+        2479,
+        2930,
+        3381,
+        3831,
+        4282,
+        4733,
+        5184,
+        5635,
+        6085,
+        6536,
+        6987
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp32": {
+        "seconds": 0.776247,
+        "boxes": 457
+      },
+      "fp16": {
+        "seconds": 0.875375,
+        "boxes": 459
+      }
+    },
+    {
+      "id": "sf",
+      "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+      "frames": [
+        9,
+        27,
+        45,
+        63,
+        81,
+        99,
+        117,
+        135,
+        154,
+        172,
+        190,
+        208,
+        226,
+        244,
+        262,
+        280
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp16": {
+        "seconds": 0.836708,
+        "boxes": 697
+      },
+      "fp32": {
+        "seconds": 0.978855,
+        "boxes": 693
+      }
+    },
+    {
+      "id": "oregon",
+      "sha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+      "frames": [
+        11,
+        34,
+        58,
+        81,
+        104,
+        127,
+        151,
+        174,
+        197,
+        220,
+        244,
+        267,
+        290,
+        313,
+        337,
+        360
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp32": {
+        "seconds": 0.992682,
+        "boxes": 647
+      },
+      "fp16": {
+        "seconds": 0.767547,
+        "boxes": 649
+      }
+    },
+    {
+      "id": "ucf",
+      "sha256": "59c55a9ee2bfaa375a37a4ad4ab4860ece372124183ad72a5b76728b20dd6f2a",
+      "frames": [
+        16,
+        50,
+        84,
+        118,
+        151,
+        185,
+        219,
+        253,
+        286,
+        320,
+        354,
+        388,
+        421,
+        455,
+        489,
+        523
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp16": {
+        "seconds": 0.714893,
+        "boxes": 932
+      },
+      "fp32": {
+        "seconds": 0.910883,
+        "boxes": 928
+      }
+    },
+    {
+      "id": "baker",
+      "sha256": "a7fc80cfdcaf657efe682b791ae8ed5fd57af7de83375f04bd94586d8f4bc991",
+      "frames": [
+        29,
+        88,
+        147,
+        206,
+        265,
+        324,
+        383,
+        442,
+        500,
+        559,
+        618,
+        677,
+        736,
+        795,
+        854,
+        913
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp32": {
+        "seconds": 0.872094,
+        "boxes": 1114
+      },
+      "fp16": {
+        "seconds": 0.71465,
+        "boxes": 1117
+      }
+    },
+    {
+      "id": "burros",
+      "sha256": "b3bdbfb5af96c82c6a28e737a92d0b6ed820fe55af7f4dc249a5e1940c6203ed",
+      "frames": [
+        21,
+        64,
+        107,
+        150,
+        193,
+        236,
+        279,
+        322,
+        364,
+        407,
+        450,
+        493,
+        536,
+        579,
+        622,
+        665
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp16": {
+        "seconds": 0.703572,
+        "boxes": 594
+      },
+      "fp32": {
+        "seconds": 0.924678,
+        "boxes": 596
+      }
+    },
+    {
+      "id": "packers",
+      "sha256": "0f32fc145b8ebbb81739da77c2afe700cd755c75d5b36859abfde6c882382ffd",
+      "frames": [
+        2,
+        8,
+        14,
+        20,
+        26,
+        32,
+        38,
+        44,
+        49,
+        55,
+        61,
+        67,
+        73,
+        79,
+        85,
+        91
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp32": {
+        "seconds": 0.925573,
+        "boxes": 78
+      },
+      "fp16": {
+        "seconds": 0.716601,
+        "boxes": 78
+      }
+    },
+    {
+      "id": "devin",
+      "sha256": "55588e10ee4080f58e2bd0b151b19ec7525abbef477957df22de51a9a63073e5",
+      "frames": [
+        14,
+        42,
+        70,
+        99,
+        127,
+        155,
+        184,
+        212,
+        240,
+        268,
+        297,
+        325,
+        353,
+        382,
+        410,
+        438
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp16": {
+        "seconds": 0.611907,
+        "boxes": 1035
+      },
+      "fp32": {
+        "seconds": 1.004749,
+        "boxes": 1028
+      }
+    },
+    {
+      "id": "milton",
+      "sha256": "ba24d65e7a1c41631a7ccf58fc7b7a39b9575b3f173d5c155d918a15aac66406",
+      "frames": [
+        23,
+        70,
+        117,
+        164,
+        211,
+        258,
+        305,
+        352,
+        398,
+        445,
+        492,
+        539,
+        586,
+        633,
+        680,
+        727
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp32": {
+        "seconds": 0.959426,
+        "boxes": 977
+      },
+      "fp16": {
+        "seconds": 0.739068,
+        "boxes": 977
+      }
+    },
+    {
+      "id": "oregon-full",
+      "sha256": "2cdc3d12b086d4abf59e3b56a559500f628607d32e23917e64ee7e5500f0b1b2",
+      "frames": [
+        510,
+        1531,
+        2553,
+        3574,
+        4595,
+        5616,
+        6638,
+        7659,
+        8680,
+        9701,
+        10723,
+        11744,
+        12765,
+        13786,
+        14808,
+        15829
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp16": {
+        "seconds": 0.716704,
+        "boxes": 399
+      },
+      "fp32": {
+        "seconds": 1.048402,
+        "boxes": 398
+      }
+    },
+    {
+      "id": "sf-full",
+      "sha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+      "frames": [
+        169,
+        507,
+        845,
+        1184,
+        1522,
+        1861,
+        2199,
+        2537,
+        2876,
+        3214,
+        3552,
+        3891,
+        4229,
+        4568,
+        4906,
+        5244
+      ],
+      "power": {
+        "source": "Now drawing from 'Battery Power'",
+        "lowPowerMode": true
+      },
+      "fp32": {
+        "seconds": 0.889441,
+        "boxes": 586
+      },
+      "fp16": {
+        "seconds": 0.96726,
+        "boxes": 584
+      }
+    }
+  ],
+  "seconds": {
+    "fp32": 10.28303,
+    "fp16": 8.364285
+  },
+  "frames": 176
+}

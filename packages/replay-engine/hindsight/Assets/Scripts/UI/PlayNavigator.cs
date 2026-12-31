@@ -13,7 +13,9 @@ namespace Hindsight.UI
     /// Exactly one quarter and one drive are open at a time, always the ones containing the
     /// current play, so the bar follows keyboard navigation too. Opening a node takes width
     /// from its collapsed siblings; the bar's total width never changes. Clicking a quarter or
-    /// drive jumps to its first play.
+    /// drive jumps to its first play. Film clips (VideoPlaySource) have no quarter or drive, so
+    /// they share one "Film" group and each cell shows the clip's title. Rebuilt when the
+    /// loader's play list changes.
     /// </summary>
     public class PlayNavigator : MonoBehaviour
     {
@@ -65,6 +67,22 @@ namespace Hindsight.UI
             hoverChanged = onHoverChanged;
             bar = (RectTransform)transform;
             gameObject.AddComponent<Image>().color = BarColor;
+            loader.IndexChanged += Clear;
+        }
+
+        void OnDestroy()
+        {
+            if (loader != null) loader.IndexChanged -= Clear;
+        }
+
+        /// <summary>Drop the cells; LateUpdate builds them again from the new list.</summary>
+        void Clear()
+        {
+            foreach (Node q in quarters) Destroy(q.Rect.gameObject);
+            quarters.Clear();
+            shownIndex = -1;
+            if (hovered != null) hoverChanged?.Invoke(null);
+            hovered = null;
         }
 
         void LateUpdate()
@@ -206,7 +224,7 @@ namespace Hindsight.UI
 
             foreach (Node q in quarters)
             {
-                string name = QuarterName(plays[q.First].quarter);
+                string name = plays[q.First].quarter<=0?loader.CurrentSourceLabel:QuarterName(plays[q.First].quarter);
                 q.CollapsedText = $"{name}\n<size=70%><color=#{Hex(MutedText)}>{q.Children.Count} drives</color></size>";
                 q.ExpandedText = $"<b>{name}</b>";
                 q.HoverText = $"{name}: {q.Children.Count} drives, {q.Last - q.First + 1} plays";
@@ -214,6 +232,15 @@ namespace Hindsight.UI
                 {
                     PlayIndexEntry first = plays[d.First], last = plays[d.Last];
                     int count = d.Last - d.First + 1;
+                    if (IsFilm(first))
+                    {
+                        q.CollapsedText = $"{name}\n<size=70%><color=#{Hex(MutedText)}>{count} clips</color></size>";
+                        q.HoverText = $"{loader.CurrentSourceLabel}: {count} clips";
+                        d.CollapsedText = "Clips";
+                        d.ExpandedText = $"<b>{loader.CurrentSourceLabel}</b>  <color=#{Hex(MutedText)}>choose a clip</color>";
+                        d.HoverText = $"{count} clips. Positions are estimated from video, not recorded.";
+                        continue;
+                    }
                     d.CollapsedText = $"D{first.driveNumber}\n<size=75%>{first.possessionTeam}</size>";
                     d.ExpandedText = $"<b>Drive {first.driveNumber}</b>  {first.possessionTeam}  " +
                                      $"<color=#{Hex(MutedText)}>{count} plays</color>";
@@ -253,7 +280,7 @@ namespace Hindsight.UI
 
         Node CreatePlay(RectTransform parent, PlayIndexEntry e, int index)
         {
-            var node = new Node { Kind = Kind.Play, First = index, Last = index, BaseColor = PlayColor(e) };
+            var node = new Node { Kind = Kind.Play, First = index, Last = index, BaseColor = loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf?new Color32(35,58,75,255):PlayColor(e) };
             node.Rect = CreateRect($"Play {e.playId}", parent);
             node.Background = node.Rect.gameObject.AddComponent<Image>();
             node.Background.color = node.BaseColor;
@@ -272,9 +299,19 @@ namespace Hindsight.UI
             node.Label.fontSizeMin = 8f;
             node.Label.fontSizeMax = 15f;
             node.Label.color = e.touchdown ? new Color32(0x1A, 0x1A, 0x1A, 0xFF) : Color.white;
-            node.Label.text = $"<size=80%>{e.down}&{e.yardsToGo}</size>\n{ResultText(e)}";
+            if (IsFilm(e))
+            {
+                node.Label.text = ReviewUi.Safe(e.clipLabel??e.description);
+                node.HoverText = $"{e.sourceName} · {e.clipLabel}";
+                Hook(node);
+                return node;
+            }
+            bool whatIf=loader.Kind==PlayLoader.SourceKind.ReceiverWhatIf;
+            node.Label.text = whatIf
+                ? $"<size=75%>WHAT-IF CASE · {Ordinal(e.down)} & {e.yardsToGo}</size>\n{ReviewUi.Safe(e.whatIfLabel??"Receiver alternative")}\n<size=80%>Actual result: {ActualResultText(e)}</size>"
+                : $"<size=80%>{e.down}&{e.yardsToGo}</size>\n{ResultText(e)}";
 
-            node.HoverText = $"{QuarterName(e.quarter)} {e.gameClock}  {e.possessionTeam} {Ordinal(e.down)} & {e.yardsToGo}  " +
+            node.HoverText = (whatIf?"What-if case: "+ReviewUi.Safe(e.whatIfLabel)+" · Actual result: "+ActualResultText(e)+"\n":"") + $"{QuarterName(e.quarter)} {e.gameClock}  {e.possessionTeam} {Ordinal(e.down)} & {e.yardsToGo}  " +
                              $"<color=#{Hex(MutedText)}>{e.description}</color>";
             Hook(node);
             return node;
@@ -337,6 +374,7 @@ namespace Hindsight.UI
             if (e.touchdown) return new Color32(0xD9, 0xA8, 0x21, 0xFF);
             switch (e.playType)
             {
+                case "film": return new Color32(0x4A, 0x52, 0x5C, 0xFF);
                 case "pass":
                     return e.passResult switch
                     {
@@ -351,15 +389,23 @@ namespace Hindsight.UI
             }
         }
 
+        static string ActualResultText(PlayIndexEntry e)
+        {
+            string result=ResultText(e);
+            return result=="Inc"?"incomplete pass":result=="INT"?"interception":result=="TD"?"touchdown":result+" yd";
+        }
+
         static string ResultText(PlayIndexEntry e)
         {
             if (e.touchdown) return "TD";
             if (e.passResult == "IN") return "INT";
+            if (string.IsNullOrEmpty(e.playType)) return string.IsNullOrEmpty(e.passResult) ? "—" : e.passResult;
             if (e.playType == "pass" && e.passResult == "I") return "Inc";
             return e.yardsGained > 0 ? $"+{e.yardsGained}" : e.yardsGained.ToString();
         }
 
-        static string QuarterName(int quarter) => quarter <= 4 ? $"Q{quarter}" : "OT";
+        static string QuarterName(int quarter) => quarter <= 0 ? "Film" : quarter <= 4 ? $"Q{quarter}" : "OT";
+        static bool IsFilm(PlayIndexEntry e) => e.playType == "film";
         static string Ordinal(int n) => n switch { 1 => "1st", 2 => "2nd", 3 => "3rd", _ => $"{n}th" };
         static string Hex(Color c) => ColorUtility.ToHtmlStringRGB(c);
     }

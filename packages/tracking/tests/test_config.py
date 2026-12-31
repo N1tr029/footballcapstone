@@ -48,3 +48,12 @@ def test_it_searches_upward(tmp_path, monkeypatch):
     deep.mkdir(parents=True)
     monkeypatch.chdir(deep)
     assert find_env() == (tmp_path / ".env").resolve()
+
+
+def test_frozen_desktop_does_not_discover_ancestor_environment(tmp_path,monkeypatch):
+    import sys
+    (tmp_path/".env").write_text("UNRELATED_SECRET=not-for-this-app\n")
+    monkeypatch.chdir(tmp_path);monkeypatch.setattr(sys,"frozen",True,raising=False)
+    monkeypatch.delenv("UNRELATED_SECRET",raising=False)
+    assert load_env()==[]
+    assert "UNRELATED_SECRET" not in __import__('os').environ

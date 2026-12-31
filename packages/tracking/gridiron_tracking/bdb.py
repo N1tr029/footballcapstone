@@ -129,10 +129,12 @@ def convert(track: PlayTrack, options: dict | None = None) -> tuple[list[dict], 
         "sourceFps": track.meta.get("fps_in"),
         "snapSourceFrame": track.meta.get("clip", {}).get("snap_source_frame"),
         "ballImageObservations": track.meta.get("ball", {}).get("image_observations", {}),
+        "ballConsistency": track.meta.get("ball", {}).get("consistency", {}),
         "orientationSourcesByFrame": orientation_sources, "eventsByFrame": events,
         "note": "Video coordinates are estimates; coordinatesMeasured identifies league measurements. "
                 "Synthetic IDs are local identifiers, not verified NFL identities. "
-                "Null timestamps, jerseys and absent ball rows mean unknown; no missing positions are filled.",
+                "Null timestamps, jerseys and absent ball rows mean unknown. Player gaps remain absent; "
+                "short ball-gap estimates are labeled in ballSourcesByFrame.",
     }
     return rows, metadata
 

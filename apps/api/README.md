@@ -14,6 +14,9 @@ reviews, and runs uploaded footage through the tracking pipeline:
   ball/pass inference and optional jersey OCR. Poll `analysisJobId`, then consume
   Hindsight replay JSON or model inference. Optional assisted routes, Big Data
   Bowl CSV/rows and browser replay/ball previews remain available.
+  Job payloads, progress and results persist in `data/runs/video-jobs.sqlite3`;
+  interrupted jobs resume after API restart. `GET /video/jobs` lists tickets and
+  `POST /video/jobs/{id}/retry` or `/cancel` controls them.
   The [frontend integration guide](../../docs/video-analysis-api.md) includes the
   request sequence, JSON shape, setup and a checked example for developing the UI.
 
@@ -42,9 +45,9 @@ positions. Original observation data remains available for model analysis.
 
 ## Point Hindsight at it
 
-No Unity code changes. On the scene's `PlayLoader`, set **Source** to `Remote`
-and **Remote Base Url** to `http://localhost:8000/plays`. `WebPlaySource` then
-requests `/plays/index.json` and `/plays/{id}.json`, which this API serves.
+On the scene's `PlayLoader`, set **Source** to `Backend` and **API Base Url**
+to `http://localhost:8000`. The app requests this API's game index and play routes.
+Use **Film** for analyzed clips and **What if** for receiver alternatives.
 
 In a WebGL build the page runs on another origin; CORS is open, so that works.
 

@@ -200,7 +200,11 @@ namespace Hindsight.UI
                 // and UI live without submitting a hidden stadium to the GPU.
                 bool visible = mode != SourcePreview.Layout.Footage && playback.Timeline != null;
                 if (cam.enabled != visible) cam.enabled = visible;
-                if (cam.rect != viewport) cam.rect = viewport;
+                if (cam.rect != viewport)
+                {
+                    cam.rect = viewport;
+                    if (cam == cameras.Broadcast && visible) cameras.ViewportChanged();
+                }
             }
         }
 

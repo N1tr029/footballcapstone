@@ -91,7 +91,10 @@ namespace Hindsight.Cameras
         float playerZoom = 1f;
         float offenseZoom = 1f, offenseSide, offenseHeight;
         Vector2 formationCenter;
-        float formationWidth, backfieldDepth;
+        // Distance needed to frame the nearest and widest players changes
+        // with the aspect ratio, especially when the film pane is open.
+        float setupAspect, setupDistance;
+        bool setupReversed;
         bool reverseOffense;
         Vector3[] sidelineSubjects; // field x, field y, availability of a ball or carrier
 
@@ -308,8 +311,7 @@ namespace Hindsight.Cameras
         // measured roots alone. A lone stray track cannot force a stadium-wide shot.
         void ReadFormation(PlayTimeline t)
         {
-            formationWidth = 14f;
-            backfieldDepth = 5f;
+            setupAspect = 0f;
             if (t == null) return;
             int f = t.SnapIndex;
             Vector2 spot = t.BallVisible(f) ? t.BallPosition(f) : FocusAt(t, f);
@@ -325,11 +327,44 @@ namespace Hindsight.Cameras
                 if (depth < -6f || depth > 10f || point.y < 0f || point.y > FieldBuilder.Width) continue;
                 left = Mathf.Min(left,point.y);
                 right = Mathf.Max(right,point.y);
-                backfieldDepth = Mathf.Max(backfieldDepth,depth);
             }
             spot.y += Mathf.Clamp((left+right)*.5f-spot.y,-3.25f,3.25f);
-            formationWidth = Mathf.Clamp(Mathf.Max(right-spot.y,spot.y-left)+1.5f,14f,22f);
             formationCenter = spot;
+        }
+
+        // Fit pads and cleats in perspective. A wideout at the line and
+        // a safety twelve yards deeper do not require the same lens width.
+        // Fit once at the snap so tracking noise cannot pump the zoom.
+        float PocketDistance(PlayTimeline play, float direction, float aspect, float lens)
+        {
+            if (setupAspect == aspect && setupReversed == reverseOffense) return setupDistance;
+            setupAspect = aspect;
+            setupReversed = reverseOffense;
+            float distance = 15.4f;
+            int snap = play.SnapIndex;
+            for (int i = 0; i < play.Players.Length; i++)
+            {
+                if (!play.PlayerObserved(i, snap)) continue;
+                Vector2 offset = play.PlayerPosition(i, snap) - formationCenter;
+                float near = -direction * offset.x;
+                if (near > (reverseOffense ? 20f : 11f) || Mathf.Abs(offset.y) > FieldBuilder.Width * .6f) continue;
+                float across = (Mathf.Abs(offset.y) + .7f) / (.91f * lens * aspect);
+                // View depth at helmet height with the lens tilted down
+                // roughly 22 degrees. Allow room below backs for controls.
+                float horizontal = (across + .94f * near + .84f) / 1.106f;
+                float vertical = 2.5f * near + 2.1f;
+                distance = Mathf.Max(distance, Mathf.Max(horizontal, vertical));
+            }
+            return setupDistance = Mathf.Min(distance, 50f);
+        }
+
+        // PlaybackHud fits the film panes after the camera LateUpdate.
+        // Refit immediately so the first full-frame view doesn't render
+        // from the previous half-width camera (or crop when splitting).
+        internal void ViewportChanged()
+        {
+            if (Current == View.Offense) UpdateOffense();
+            if (Current == View.Broadcast) UpdateBroadcast();
         }
 
         void UpdateOffense()
@@ -351,13 +386,12 @@ namespace Hindsight.Cameras
             float aspect = Mathf.Clamp(Broadcast.pixelWidth/(float)Mathf.Max(1,Broadcast.pixelHeight),.55f,3f);
             // Leave room below the QB for the backfield, and above the
             // safeties for developing routes. Narrow split panes dolly back.
-            const float fov = 41f;
-            float fit = formationWidth / (Mathf.Tan(.5f*fov*Mathf.Deg2Rad)*aspect);
-            float formation = Mathf.Clamp(fit,Mathf.Max(18f,backfieldDepth+11.5f),30f);
-            float trailing = Mathf.Lerp(formation,Mathf.Clamp(12f/aspect,11.7f,19f),live*.67f + pursuit*.33f);
-            trailing = (trailing+.43f*flight)*offenseZoom;
-            float height = Mathf.Max(4.1f,trailing*Mathf.Lerp(.55f,.515f,pursuit)+offenseHeight);
-            float offset = Mathf.Lerp(2.5f,3.1f,live);
+            const float fov = 40f;
+            float formation = PocketDistance(t,direction,aspect,Mathf.Tan(.5f*fov*Mathf.Deg2Rad));
+            float trailing = Mathf.Lerp(formation,Mathf.Clamp(12f/aspect,10.8f,20f),live*.61f + pursuit*.39f);
+            trailing = (trailing+.53f*flight)*offenseZoom;
+            float height = Mathf.Max(4.1f,trailing*Mathf.Lerp(.49f,.435f,pursuit)+offenseHeight);
+            float offset = Mathf.Lerp(1.75f,2.75f,live);
             Vector3 eye = new(center.x-direction*trailing,height,center.y-direction*offenseSide);
             Vector3 aim = new(center.x+direction*offset,.76f+.18f*flight,eye.z);
             Broadcast.fieldOfView = fov;

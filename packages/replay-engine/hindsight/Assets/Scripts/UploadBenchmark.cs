@@ -178,6 +178,20 @@ namespace Hindsight
                     var picture=ScreenCapture.CaptureScreenshotAsTexture();
                     File.WriteAllBytes(Path.Combine(directory,$"formation-{item.number}.jpg"),picture.EncodeToJPG(96));
                     UnityEngine.Object.Destroy(picture);
+                    var flight = player.Timeline.Throw;
+                    if (flight.IsValid && Environment.GetEnvironmentVariable("HINDSIGHT_CHECK_FLIGHT")=="1")
+                    {
+                        foreach (var sample in new[] { ("release",flight.Start), ("air",(flight.Start+flight.End)/2), ("arrival",flight.End) })
+                        {
+                            player.Scrub(sample.Item2);
+                            yield return null;
+                            yield return new WaitForEndOfFrame();
+                            var shot = ScreenCapture.CaptureScreenshotAsTexture();
+                            File.WriteAllBytes(Path.Combine(directory,$"{sample.Item1}-{item.number}.jpg"),shot.EncodeToJPG(96));
+                            UnityEngine.Object.Destroy(shot);
+                        }
+                        player.Scrub(player.Timeline.SnapIndex);
+                    }
                     if (restoreFocus) workspace.ToggleFocus();
                     preview.SetLayout(SourcePreview.Layout.Split);
                 }

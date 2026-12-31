@@ -75,13 +75,19 @@ Shader "Hindsight/Turf"
                 half grain = .081*fieldTone.b + .107*broad.r + .16*tuft.g + .32*blade.b;
                 half band = _Mown*Mowing(i.positionWS.x);
                 // Map the serialized display colors to diffuse fescue and chalk.
-                half3 tint = lerp(half3(.92,.64,.67), half3(.56,.59,.52), _Paint);
+                half3 tint = lerp(half3(.86,.69,.63), half3(.56,.59,.52), _Paint);
                 half3 albedo = _BaseColor.rgb * tint * (1+.085*band);
                 half wear = saturate((.8*fieldTone.a+.62*broad.b+.36*tuft.r)-.28);
                 // Dry blade tips and scattered flecks of grass showing
                 // through line paint remain registered as the camera moves.
                 albedo *= 1 + (grain + blade.a*half3(.13,.02,-.06))*lerp(1,.43,_Paint);
-                albedo *= 1 + wear*lerp(half3(.43,.018,-.14),half3(-.12,-.07,-.14),_Paint);
+                // Repeated traffic wears two irregular paths inside the
+                // hashes. Keep the surface continuous across yard bands.
+                float lateral = abs(i.positionWS.z - 26.667 + .54*fieldTone.r);
+                half traffic = saturate(1-abs(lateral-3.2)*.28);
+                half load = .32+.46*traffic+.22*saturate(.5+broad.a);
+                albedo *= 1 + wear*lerp(half3(.38,.043,-.13)*load,half3(-.12,-.07,-.14),_Paint);
+                albedo *= 1 + (tuft.b*.085 + broad.g*.048)*load*(1-_Paint);
                 half2 lean = .31*blade.rg + .12*tuft.ba + .032*broad.ga;
                 half3 normal = normalize(half3(lean.x,1,lean.y));
 

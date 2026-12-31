@@ -328,9 +328,19 @@ namespace Hindsight.Field
         public void SetFilmTurf(Color? sample)
         {
             if (!turfPaint || !stripePaint) return;
-            Color tint = sample.HasValue ? Color.Lerp(grassColor, sample.Value, .82f) : grassColor;
+            // The broadcast already includes sunlight and the stadium's
+            // white balance. Retain its hue without baking that light into
+            // the albedo a second time under the replay's directional sun.
+            Color tint = grassColor;
+            if (sample.HasValue)
+            {
+                Color.RGBToHSV(sample.Value, out float hue, out float saturation, out float value);
+                Color surface = Color.HSVToRGB(hue, Mathf.Clamp(saturation,.42f,.74f),
+                    Mathf.Clamp(value,.43f,.57f));
+                tint = Color.Lerp(grassColor, surface, .46f);
+            }
             turfPaint.color = tint;
-            stripePaint.color = tint * .93f;
+            stripePaint.color = tint * .907f;
             if (!turfPaint.HasProperty("_EmissionColor")) return;
             turfPaint.SetColor("_EmissionColor", tint * .08f);
             stripePaint.SetColor("_EmissionColor", tint * .074f);

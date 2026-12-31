@@ -90,11 +90,19 @@ Shader "Hindsight/Athlete"
             {
                 int tag=(int)round(i.cloth.z);
                 float2 uv=i.cloth.xy;
+                // Slightly enlarge chest and back prints when viewed from
+                // the pocket. Keep sleeve prints within their own panels.
+                float distanceToEye=length(_WorldSpaceCameraPos-i.positionWS);
+                float distant=smoothstep(7.,18.,distanceToEye);
+                float printScale=1+.105*distant*(1-smoothstep(.20,.31,abs(i.rest.x)));
+                uv=float2(uv.x,(uv.y-1.4215))/printScale+float2(0,1.4215);
                 float column=uv.x/.146+(_Number>=10 ? 1:.5);
                 float digit=(_Number>=10 && column<1) ? floor(_Number/10):fmod(_Number,10);
                 float2 st=float2((digit+frac(column))*.1,(uv.y-1.295)/.253);
                 float2 grad=uv*float2(.1/.146,1/.253);
-                half ink=SAMPLE_TEXTURE2D_GRAD(_Digits,sampler_Digits,st,ddx(grad),ddy(grad)).r;
+                float mipScale=lerp(1.,.74,distant);
+                half ink=SAMPLE_TEXTURE2D_GRAD(_Digits,sampler_Digits,st,ddx(grad)*mipScale,ddy(grad)*mipScale).r;
+                ink=lerp(ink,smoothstep(.094,.58,ink),distant);
                 if (column<=0 || column>=(_Number>=10 ? 2:1) || st.y<=0 || st.y>=1 || i.cloth.w<.65 || _Number<0)
                     ink=0;
 
@@ -120,7 +128,7 @@ Shader "Hindsight/Athlete"
                 if(tag==0)
                 {
                     color=lerp(color*(1+.07*weave-.48*hole),_Ink.rgb,ink);
-                    smoothness=lerp(.31-.08*hole,.46,ink);
+                    smoothness=lerp(.29-.08*hole,.34,ink);
                     height=(.00010*weave-.00029*hole)*(1-ink)+.00027*ink;
                 }
                 if(tag==1) { color=_Trim.rgb; smoothness=.39; }
@@ -168,7 +176,7 @@ Shader "Hindsight/Athlete"
                 half day=saturate(dot(sun.color,half3(.18,.5,.07)));
                 half elevationFill=saturate(.5+.5*n.y);
                 half unlit=1-saturate(dot(n,sun.direction));
-                half3 bounce=lerp(half3(.115,.148,.091),half3(.20,.22,.26),elevationFill);
+                half3 bounce=lerp(half3(.095,.135,.074),half3(.19,.23,.29),elevationFill);
                 lightInput.bakedGI=SampleSH(n)+day*bounce*(.32+.68*unlit);
                 half4 lit=UniversalFragmentPBR(lightInput,surface);
                 half facing=saturate(dot(n,lightInput.viewDirectionWS));
@@ -187,6 +195,10 @@ Shader "Hindsight/Athlete"
                     // knees. Screen-printed lettering has less cloth sheen.
                     half nap=edge*edge*(.35+.65*elevationFill)*(1-.7*ink);
                     lit.rgb+=day*i.ao*nap*(.027+.11*sqrt(max(color,0)));
+                    // Preserve the silhouette of soft pads against dark
+                    // uniforms and separate overlapping players in shade.
+                    half rim=pow(edge,3)*smoothstep(-.28,.48,n.y)*i.ao;
+                    lit.rgb+=day*rim*half3(.045,.061,.084)*(1-.8*ink);
                 }
                 // The Studio panorama spans -10 to +35 degrees. Use it for
                 // shell and visor reflections, keeping the actual stadium in 3D.
@@ -199,14 +211,14 @@ Shader "Hindsight/Athlete"
                     half3 env=SAMPLE_TEXTURE2D_LOD(_Bowl,sampler_Bowl,bowlUV,mip).rgb;
                     env=lerp(env,half3(.33,.52,.78),smoothstep(18.,62.,elevation));
                     env=lerp(env,half3(.044,.14,.031),smoothstep(7.,20.,-elevation));
-                    half strength=tag==7 ? lerp(.04,.27,smoothstep(1.80,1.90,i.rest.y)) : .105;
+                    half strength=tag==7 ? lerp(.04,.27,smoothstep(1.80,1.90,i.rest.y)) : .14;
                     lit.rgb+=env*(strength+.38*edge*edge*edge)*i.ao*day;
                 }
                 // Roll off highlights as one RGB triplet to retain hue and
                 // the wrinkles of white uniforms on an SDR replay surface.
                 half peak=max(lit.r,max(lit.g,lit.b));
-                half high=max(0,peak-.72);
-                lit.rgb*=min(1,(.72+high/(1+3.6*high))/max(.001,peak));
+                half high=max(0,peak-.60);
+                lit.rgb*=min(1,(.60+high/(1+2.6*high))/max(.001,peak));
                 lit.rgb=MixFog(lit.rgb,i.fog);
                 return lit;
             }

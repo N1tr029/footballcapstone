@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using TMPro;
 using UnityEngine.UI;
+using Hindsight.Cameras;
 using Hindsight.Data;
 using Hindsight.Playback;
 using Hindsight.UI;
@@ -153,6 +154,47 @@ namespace Hindsight
             Check(room.ClipAtPlayhead()!=row.clip || player.LastFrame<=row.window[1],"Read is isolated to its clip");
         }
 
+        // Use the shipped review controls and recorded catch/tackle fixture so
+        // camera framing and uniforms can be compared between player builds.
+        static async Awaitable CheckReplay(ReviewWorkspace room, PlaybackController player)
+        {
+            var loader = player.GetComponent<PlayLoader>();
+            var rig = player.GetComponent<CameraRig>();
+            await loader.SwitchSourceAsync(PlayLoader.SourceKind.StreamingAssets);
+            int index = loader.Plays.ToList().FindIndex(p => p.id == "2022090800_2860");
+            Check(index >= 0, "Found the offline tackle fixture");
+            await loader.LoadAtAsync(index);
+            var track = player.Timeline;
+            Check(track?.TackleIndex == 83 && track.TackledPlayer >= 0, "Loaded the recorded tackle");
+            room.transform.Find("Review library").GetComponentsInChildren<Button>()
+                .First(b => b.name == "Close").onClick.Invoke();
+            Check(!room.IsNavigationOpen, "Entered replay");
+            var runner = player.PlayerViews[track.TackledPlayer];
+            async Awaitable Capture(string name, float frame, CameraRig.View camera, int subject)
+            {
+                player.Scrub(frame);
+                rig.FollowPlayer(subject < 0 ? 0 : track.Players[subject].nflId);
+                rig.SetView(camera);
+                await Awaitable.NextFrameAsync();
+                await Awaitable.EndOfFrameAsync();
+                var photo = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(Root, name + ".jpg"), photo.EncodeToJPG(96));
+                UnityEngine.Object.Destroy(photo);
+                Check(rig.ActiveCamera.isActiveAndEnabled && Mathf.Abs(player.CurrentFrame-frame) < .01f, name);
+            }
+            await Capture("formation", track.SnapIndex, CameraRig.View.TopDown, -1);
+            await Capture("sideline", track.Throw.End, CameraRig.View.Broadcast, -1);
+            room.ToggleFocus();
+            await Capture("pocket", track.Throw.Start-3, CameraRig.View.ThirdPerson, track.Passer);
+            await Capture("pov", track.Throw.Start-3, CameraRig.View.FirstPerson, track.Passer);
+            await Capture("run", 68, CameraRig.View.ThirdPerson, track.TackledPlayer);
+            Vector3 ball = runner.BallHoldPosition;
+            await Capture("wrap", 81, CameraRig.View.ThirdPerson, track.Contact.Lead);
+            await Capture("finish", 84, CameraRig.View.Broadcast, -1);
+            await Capture("rewind", 68, CameraRig.View.ThirdPerson, track.TackledPlayer);
+            Check((runner.BallHoldPosition - ball).magnitude < .003f, "Reverse seek restored the carry");
+        }
+
         public static async void Run(ReviewWorkspace room, PlaybackController player)
         {
             try
@@ -161,6 +203,13 @@ namespace Hindsight
                 var screen = room.Preview;
                 bool Ready() => player.CanPlay && !player.WaitingForFootage && screen.PresentedTime >= 0;
                 bool At(int frame) => Ready() && Math.Abs(screen.PresentedTime * Fps - frame) < .55;
+                if(Mode=="replay")
+                {
+                    await CheckReplay(room, player);
+                    Debug.Log("[Meeting] DONE");
+                    Application.Quit();
+                    return;
+                }
                 if(Mode=="review-film")
                 {
                     await CheckFilmRead(room,player);

@@ -58,6 +58,7 @@ namespace Hindsight.Cameras
         float followX = FieldBuilder.Length / 2f;
         float followVelocity;
         Transform povTarget;
+        Hindsight.Playback.PlayerView povPlayer;
         float povYaw;
         float povYawVelocity;
         bool povYawPrimed;
@@ -95,6 +96,7 @@ namespace Hindsight.Cameras
         public void SetPovTarget(Transform player)
         {
             povTarget = player;
+            povPlayer = player ? player.GetComponent<Hindsight.Playback.PlayerView>() : null;
             povYawPrimed = false;
             if (povTarget == null && Current == View.PlayerPov) SetView(View.Broadcast);
         }
@@ -160,8 +162,8 @@ namespace Hindsight.Cameras
             }
 
             var rotation = Quaternion.Euler(0f, povYaw, 0f);
-            var eye = povTarget.position
-                      + Vector3.up * povEyeHeight
+            // Keep the lens outside the new shell, including a crouched stance.
+            var eye = (povPlayer?.Eye ?? (povTarget.position + Vector3.up * povEyeHeight))
                       + rotation * Vector3.forward * povForwardOffset;
             PlayerPov.transform.SetPositionAndRotation(eye, rotation);
         }

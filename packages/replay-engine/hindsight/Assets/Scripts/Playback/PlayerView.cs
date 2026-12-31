@@ -19,7 +19,27 @@ namespace Hindsight.Playback
         [SerializeField] TMP_Text numberLabel;
 
         MaterialPropertyBlock block;
+        AthleteSkin skin;
+        AthleteMotion motion;
+        internal AthleteMotion Motion => motion;
 
+        public void Prepare(PlayTimeline timeline,int index)
+        {
+            motion=AthleteTrack.Build(timeline,index);
+            skin ??= new AthleteSkin(transform);
+            skin.Dress(TeamColors.For(Info.club,Info.club==timeline.Play.homeTeam),
+                Info.jerseyNumber,AthleteTrack.IsLine(Info.position));
+            if (jerseyRenderers!=null) foreach (var r in jerseyRenderers) if (r) r.enabled=false;
+            if (trimRenderers!=null) foreach (var r in trimRenderers) if (r) r.enabled=false;
+            if (numberLabel) numberLabel.rectTransform.anchoredPosition=new Vector2(0,2.25f);
+        }
+
+        static Vector3 Position(System.Numerics.Vector3 v) => new Vector3(v.X,v.Y,v.Z);
+        internal Vector3 Pocket => skin.ToField(Position(motion.Pocket));
+        internal Quaternion BallRotation => Quaternion.LookRotation(
+            skin.ToField(Position(motion.BallAxis))-transform.position,Vector3.up);
+
+        public Vector3? Eye => skin?.Eye;
         public PlayerInfo Info { get; private set; }
 
         public void Setup(PlayerInfo info, TeamColors.Kit kit)
@@ -37,9 +57,16 @@ namespace Hindsight.Playback
 
         /// <param name="position">Unity world position.</param>
         /// <param name="yaw">Degrees about +Y; same convention as the data's o/dir.</param>
-        public void SetPose(Vector3 position, float yaw)
+        public void SetPose(Vector3 position, float yaw, float frame=0)
+        {
+            motion?.Solve(frame);
+            Display(position,yaw);
+        }
+
+        internal void Display(Vector3 position,float yaw)
         {
             transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
+            if (motion!=null) skin.Apply(motion);
         }
 
         void Tint(Renderer[] renderers, Color color)

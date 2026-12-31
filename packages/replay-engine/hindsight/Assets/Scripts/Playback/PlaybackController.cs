@@ -6,9 +6,8 @@ using UnityEngine;
 namespace Hindsight.Playback
 {
     /// <summary>
-    /// Replays a play exactly as recorded. Nothing is simulated: each Update turns elapsed
-    /// playback time into a fractional frame and interpolates between the two nearest
-    /// tracking frames. Data (x, y) maps to Unity (x, height, y); 1 unit = 1 yard.
+    /// Interpolates measured roots and estimates joint poses and ball height.
+    /// Data (x, y) maps to Unity (x, height, y). One unit is one yard.
     /// </summary>
     public class PlaybackController : MonoBehaviour
     {
@@ -19,7 +18,7 @@ namespace Hindsight.Playback
         [Tooltip("Restart begins this many seconds before the snap. Negative = from the first frame.")]
         [SerializeField] float leadInSeconds = 1.5f;
         [Tooltip("Ball height when on the ground before the snap.")]
-        [SerializeField] float ballGroundHeight = 0.15f;
+        [SerializeField] float ballGroundHeight = 0.097f;
         [Tooltip("Ball height while carried. Above the player bodies so it stays visible top-down.")]
         [SerializeField] float ballCarryHeight = 1.2f;
 
@@ -39,6 +38,7 @@ namespace Hindsight.Playback
         readonly List<PlayerView> views = new();
         Transform viewRoot;
         BallView ball;
+        AthleteContact contact;
         float elapsed; // seconds of play time since frame 0
 
         public void Configure(PlayerView player, BallView ballView)
@@ -51,7 +51,7 @@ namespace Hindsight.Playback
         {
             Timeline = new PlayTimeline(play);
             SpawnViews();
-            ball.ResetHeading();
+            contact=new AthleteContact(Timeline,views.ConvertAll(view=>view.Motion).ToArray());
             Restart();
             IsPlaying = true;
             PlayChanged?.Invoke(Timeline);
@@ -110,14 +110,25 @@ namespace Hindsight.Playback
         void Apply()
         {
             float frame = CurrentFrame;
+            contact.Sample(frame);
+            contact.Resolve();
             for (int p = 0; p < views.Count; p++)
             {
                 Vector2 xy = Timeline.PlayerPosition(p, frame);
-                views[p].SetPose(new Vector3(xy.x, 0f, xy.y), Timeline.PlayerOrientation(p, frame));
+                views[p].Display(new Vector3(xy.x, 0f, xy.y), Timeline.PlayerOrientation(p, frame));
             }
 
-            Vector2 b = Timeline.BallPosition(frame);
-            ball.SetPosition(new Vector3(b.x, BallHeight(frame), b.y));
+            var pass=Timeline.Throw;
+            bool flight=pass.IsValid && frame>pass.Start && frame<pass.End;
+            float lo=Mathf.Max(0,frame-.4f),hi=Mathf.Min(Timeline.LastFrame,frame+.4f);
+            ball.Place(BallPoint(frame),BallPoint(hi)-BallPoint(lo),
+                (frame-pass.Start)/Timeline.FrameRate,flight,views);
+        }
+
+        Vector3 BallPoint(float frame)
+        {
+            var b=Timeline.BallPosition(frame);
+            return new Vector3(b.x,BallHeight(frame),b.y);
         }
 
         float BallHeight(float frame)
@@ -150,6 +161,7 @@ namespace Hindsight.Playback
             {
                 bool isHome = players[p].club == play.homeTeam;
                 views[p].Setup(players[p], TeamColors.For(players[p].club, isHome));
+                views[p].Prepare(Timeline,p);
             }
         }
     }

@@ -142,7 +142,14 @@ void main(){
     if(part==1){base=trim;rough=.48;}
     if(part==2){base=vec3(.005,.007,.014)*(1.+.32*fleck);rough=.46+.18*fleck;}
     if(part==3){base=vec3(.79,.83,.89)*(1.+.085*knit+.075*fleck+.035*tone);height=.000095*knit;}
-    if(part==4){base=vec3(.25,.088,.043)*(1.+.09*fleck+.095*tone);rough=.43+.11*tone; height=.00007*fleck;}
+    if(part==4){
+        // Sparse highlights on exposed skin break up the wider diffuse lobe.
+        float perspiration=smoothstep(.09,.38,tone+.3*fleck);
+        base=vec3(.293,.115,.062)*(1.+.13*fleck+.105*tone);
+        base*=mix(vec3(1.07,.86,.74),vec3(1.),smoothstep(.48,.89,ao));
+        rough=.51+.07*fleck-.19*perspiration;
+        height=.00010*fleck;
+    }
     if(part==5){base=cloth*.84;rough=.22;metal=.22;coat=.88;}
     if(part==6){base=vec3(.26,.30,.34);rough=.28;metal=.88;}
     if(part==7){base=vec3(.002,.009,.026);rough=.11;metal=.57;coat=1.;}
@@ -161,7 +168,14 @@ void main(){
     vec3 F=mix(f0,vec3(1.),pow(1.-lh,5.));
     vec3 specular=D*G*F*PI;
     vec3 diffuse=(1.-F)*base*(1.-metal);
-    vec3 key=visibility(world,n)*incident()*nl*(diffuse+specular);
+    float visible=visibility(world,n);
+    vec3 key=visible*incident()*nl*(diffuse+specular);
+    // Red light scatters farther under the skin than green or blue.
+    if(part==4){
+        vec3 wrap=vec3(.34,.15,.08);
+        vec3 soft=max((dot(n,sun)+wrap)/(1.+wrap),0.);
+        key+=visible*incident()*(soft-nl)*diffuse*.73;
+    }
     vec3 hemi=mix(vec3(.206,.245,.164),vec3(.493,.628,.85),sat(.58+.48*n.y));
     // Approximate local sky occlusion by the helmet and held football.
     // Their world-space shadows follow the motion, unlike the baked seams.
@@ -172,10 +186,16 @@ void main(){
     float localAO=(1.-.5*shadowBall)*(1.-.52*shadowHead);
     vec3 indirect=hemi*base*(1.-metal)*ao*ao*localAO;
     vec3 refl=reflect(-v,n);
-    vec3 env=pow(sky(refl,rough*6.5),vec3(2.2));
+    vec3 env=pow(sky(refl,part==5?6.7:rough*6.5),vec3(2.2));
     env*=mix(.76,1.6,smoothstep(.03,.47,refl.y));
     float incidence=pow(1.-nv,5.);
     vec3 reflected=env*(f0+(.95-f0)*incidence+.055*coat)*ao*(1.-rough*.88)*localAO;
+    // Flat highlights along the exhibition deck on the lacquer only.
+    if(part==5){
+        float deck=(1.-smoothstep(.018,.064,abs(refl.y-.176)));
+        float windows=smoothstep(.38,.52,cos(atan(refl.z,refl.x)*12.));
+        reflected+=vec3(.29,.31,.34)*deck*windows*ao*(.38+incidence);
+    }
     // A dark visor transmits little light. Its upper arc catches the
     // horizon and floodlights while the lower arc reflects the field.
     if(part==7){
@@ -184,6 +204,11 @@ void main(){
         reflected+=vec3(.015,.045,.098)*horizon*horizon;
     }
     vec3 sheen=(part==0||part==3)?vec3(.055,.067,.092)*pow(1.-nv,3.)*ao*localAO:vec3(0.);
+    if(part==0||part==3){
+        // A broad grazing lobe on the woven panels follows their local folds.
+        float grazing=pow(1.-sat(nv),2.5);
+        sheen+=mix(base,vec3(.78,.86,1.),.23)*.19*grazing*ao*visible;
+    }
     float bounce=smoothstep(-.03,.24,world.y);
     color=vec4(displayColor((key+indirect+reflected+sheen)*mix(.54,1.,bounce)),1.);
 }`];

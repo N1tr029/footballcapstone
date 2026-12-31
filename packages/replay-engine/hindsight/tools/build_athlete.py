@@ -100,12 +100,20 @@ loft("hips",RUBBER,0,[(1.052,.208,.147,-.01),(1.098,.196,.14,-.005)])
 for i in range(8):
     a = (i+.5)*pi/4
     loft("hips",PANTS,0,[(1.047,.211,.15,-.01),(1.106,.199,.143,-.005)],4,(a-.065,a+.065))
-oval("hips",METAL,(0,.14,1.076),(.039,.01,.022))
-body = [(1.091,.196,.141,0),(1.107,.211,.152,0),(1.124,.202,.147,0),
-        (1.142,.211,.153,0),(1.16,.202,.145,0),(1.198,.21,.15,0),
-        (1.225,.207,.148,0),(1.298,.224,.16,0),(1.406,.257,.182,0),
-        (1.485,.279,.191,0),(1.55,.293,.187,0),(1.607,.305,.164,0),
-        (1.656,.26,.14,0),(1.686,.147,.122,0),(1.683,.085,.097,0)]
+for tag,w,d,h,y in [(LINING,.036,.012,.023,.14),(METAL,.031,.009,.019,.147),(RUBBER,.023,.007,.013,.151)]:
+    loft('hips',tag,0,[(1.076+h*t,w*(.88 if abs(t)==1 else 1),d,y)
+                        for t in (-1,-.81,.81,1)],12)
+tube('hips',METAL,.0026,[(-.026,.157,1.075),(.008,.161,1.075),(.025,.156,1.077)],6)
+for s in (-1,1):
+    for a in (.37,.53,.69):
+        oval('hips',LINING,(s*.203*sin(a),.146*cos(a)-.006,1.074),(.005,.005,.004),8)
+body = [(1.088,.197,.14,0),(1.098,.21,.151,0),(1.108,.217,.154,.001),
+        (1.123,.203,.146,.002),(1.14,.208,.153,.003),(1.158,.196,.143,0),
+        (1.194,.201,.15,0),(1.225,.199,.148,-.003),(1.278,.215,.154,-.004),
+        (1.335,.233,.165,-.002),(1.385,.251,.18,.001),(1.422,.267,.188,.002),
+        (1.48,.279,.193,.003),(1.527,.283,.19,.003),(1.571,.288,.179,.003),
+        (1.61,.28,.16,.001),(1.641,.258,.144,.004),(1.666,.219,.13,.006),
+        (1.681,.143,.117,.008),(1.683,.085,.092,.009)]
 def fabric(p,a):
     x,y,z=p
     # Diagonal folds compress at the belt and armpits.
@@ -113,7 +121,24 @@ def fabric(p,a):
     ripple = tension*(.005*sin(7*a+35*z)+.004*sin(82*z+5*sin(3*a)+a)
                       +.003*cos(123*z+3*sin(4*a)+3*a))
     ripple+=.002*sin(5*a+z*49)*abs(sin(a))**3
-    ripple+=.007*max(0,1-abs(z-1.47)*9)*cos(4*a)*cos(a)**2
+    # Taut bridge across two rigid chest plates. A shallow center channel and
+    # eased lower rim break up the otherwise cylindrical cross section.
+    front=max(0,cos(a))
+    back=max(0,-cos(a))
+    side=abs(sin(a))
+    plate=exp(-((z-1.51)/.121)**4)
+    ripple+=plate*front*(.016*exp(-((abs(x)-.128)/.098)**2)-.006*exp(-(x/.023)**2))
+    ripple+=.013*plate*back*(side**.85)-.006*back*plate*exp(-(x/.029)**2)
+    under=z-1.365-.024*front-.024*side**2
+    ripple+=front*(.004*exp(-(under/.012)**2)-.006*exp(-((under+.015)/.012)**2))
+    # The panels draw up into the armpit. Stagger folds so they bunch on
+    # different bias lines on the two flanks.
+    for i in range(3):
+        line=z-1.227-.053*i-(.14-.016*i)*side**2-.014*sin(3*a+i)
+        taper=side**1.7*exp(-((side-.82)/.31)**2)
+        ripple+=taper*(.009*exp(-(line/.011)**2)-.005*exp(-((line+.015)/.01)**2))
+    seam=abs(cos(a))-.417-.093*sin(12*z)
+    ripple+=side**2*(.0026*exp(-(seam/.023)**2)-.0021*exp(-((seam-.047)/.024)**2))
     # Stretch across the rib cage, then bunch diagonally above the belt.
     ripple+=.009*exp(-((z-1.218-.028*sin(3*a))/.013)**2)
     ripple-=.005*exp(-((z-1.243-.033*sin(3*a))/.014)**2)
@@ -125,18 +150,56 @@ def fabric(p,a):
     return x+ripple*sin(a),y+ripple*cos(a)-.025*opening*max(0,cos(a))**6,z+.2*ripple-.077*opening*max(0,cos(a))**6
 sections=[]
 for first,second in zip(body,body[1:]):
-    count=max(1,round((second[0]-first[0])/.009))
+    count=max(1,round((second[0]-first[0])/.0065))
     sections.extend([tuple(a+(b-a)*j/count for a,b in zip(first,second)) for j in range(count)])
-loft(waist,KIT,0,sections+[body[-1]],64,shape=fabric)
+body_start=len(verts)
+loft(waist,KIT,0,sections+[body[-1]],84,shape=fabric)
+# Keep all attached panels in the same morph range as the fabric. Every
+# piping vertex then follows the same gather and compression displacement.
+def jersey_point(z,a,lift=0):
+    for low,high in zip(body,body[1:]):
+        if low[0]<=z<=high[0]:
+            t=(z-low[0])/(high[0]-low[0])
+            w,d,y=[b+(c-b)*t for b,c in zip(low[1:],high[1:])]
+            return fabric(((w+lift)*sin(a),y+(d+lift)*cos(a),z),a)
+    raise ValueError(z)
+for s in (-1,1):
+    # Insets frame the breathable side gusset. The angled yoke is sewn over
+    # the upper chest and stops at the joint of the pad and sleeve.
+    for end in (1,-1):
+        for shift,rad in [(-.014,.0015),(.016,.0011)]:
+            seam=[]
+            for j in range(38):
+                z=1.102+j*.009
+                a=s*(pi/2-end*(.448+.092*sin(z*12)+shift))
+                seam.append(jersey_point(z,a,.001))
+            tube(waist,LINING if shift<0 else KIT,rad,seam,5)
+        for rise,tag in [(0,KIT),(.006,LINING)]:
+            stitch=[]
+            for j in range(29):
+                t=j/28
+                a=s*(.36+.61*t)
+                if end<0: a=pi-a
+                stitch.append(jersey_point(1.592-.046*t+.026*t*t+rise,a,.0016))
+            tube(waist,tag,.0015,stitch,5)
 body_end=len(verts)
 sleeve_indices=set()
 loft("chest",SKIN,0,[(1.573,.118,.13,.019),(1.635,.105,.11,.024),(1.695,.093,.092,.029),(1.77,.092,.093,.036)],32)
-for tag,offset in [(TRIM,0),(RUBBER,.014)]:
-    loft("chest",tag,0,[(1.65+offset,.154,.193,0),(1.671+offset,.135,.18,0),
-        (1.691+offset,.111,.114,0)],64,shape=lambda p,a:(p[0],p[1]*(1-.32*max(-cos(a),0)),p[2]-.082*max(cos(a),0)**6-.02*max(-cos(a),0)))
+def collar(p,a):
+    x,y,z=p
+    # Ribbing sits against the V rather than cutting across the sternum.
+    return (x,y*(1-.32*max(-cos(a),0)),z-.082*max(cos(a),0)**6-.02*max(-cos(a),0))
+for tag,offset,lift in [(LINING,-.004,.002),(TRIM,.001,0),(RUBBER,.014,0)]:
+    loft("chest",tag,0,[(1.65+offset,.154+lift,.193+lift,0),(1.671+offset,.135+lift,.18+lift,0),
+        (1.691+offset,.111+lift,.114+lift,0)],64,shape=collar)
+# Raised stitched tab with an original H monogram at the base of the neckline.
+for color,scale,y in [(TRIM,1,.203),(LINING,.81,.205)]:
+    grid([[((u-.5)*scale*w,y-.002*abs(u-.5),1.579+scale*z)
+           for u in (0,.25,.5,.75,1)] for z,w in [(.021,.043),(-.007,.04),(-.021,.012)]],color,'chest',False)
+for x0 in (-.006,.006):
+    tube('chest',PANTS,.002,[(x0-.002,.207,1.573),(x0+.002,.207,1.588)],5)
+tube('chest',PANTS,.002,[(-.006,.207,1.58),(.006,.207,1.58)],5)
 for s in (-1,1):
-    tube("chest",LINING,.003,[(s*.215,-.072,1.31),(s*.255,-.076,1.48),
-        (s*.232,-.105,1.62),(s*.205,0,1.676),(s*.23,.11,1.625),(s*.246,.09,1.49)])
     tag=str(s)
     arm,fore,hand = [k+tag for k in ("arm","fore","hand")]
     thigh,calf,shoe = [k+tag for k in ("thigh","calf","shoe")]
@@ -159,7 +222,16 @@ for s in (-1,1):
         # Rounded rectangular thigh insert underneath the stretched fabric.
         a4=((a-s*.18)/.78)**4+((z-.803)/.091)**4
         pad=.0145*exp(-a4)+.003*exp(-((a4-1.2)/.48)**2)
-        return u+sin(a)*(seam+quad*.42+pad),v+cos(a)*(seam+quad+pad),z
+        # Separate the kneecap insert, lateral quad and tendon silhouette.
+        cap=(a/.91)**4+((z-.554)/.061)**4
+        pad+=.008*exp(-cap)+.002*exp(-((cap-1.22)/.49)**2)
+        seam+=.004*exp(-((z-.619-.02*cos(2*a))/.063)**2)*sin(155*z+2*sin(4*a))
+        seam+=.0046*exp(-((z-.928+.064*sin(a*s))/.067)**2)*sin(141*z+4*sin(2*a+s))
+        seam+=.0021*exp(-((z-.472)/.014)**2)
+        inner=exp(-((z-.72)/.109)**2-((a+s*.93)/.49)**2)
+        outer=exp(-((z-.831)/.113)**2-((a-s*1.08)/.63)**2)
+        quad+=.008*inner+.006*outer
+        return u+sin(a)*(seam+quad*.72+pad),v+cos(a)*(seam+quad+pad),z
     leg=[(.455,.081,.087,-.002),(.473,.081,.086,-.002),(.492,.083,.092,0),
          (.508,.085,.094,.004),(.525,.086,.097,.008),(.546,.086,.1,.011),
          (.566,.087,.103,.01),(.587,.089,.106,.008),(.608,.09,.107,.005),
@@ -177,6 +249,9 @@ for s in (-1,1):
         loft(hip,color,x,[(z,w+lift,d+lift,y) for z,w,d,y in leg if .49<z<1.05],
             7,(a-width,a+width),shape=tailoring)
 
+    # A bonded edge at the bottom of the football pants.
+    for z in (.461,.468):
+        loft(hip,SEAM,x,[(z,.0825,.088,-.002),(z+.002,.0825,.088,-.002)],36)
     # Contoured knee insert and double-needle seam on the pants.
     for z in [.702,.707]:
         tube(hip,SEAM,.0013,[(x+.104*sin(a*.125),.003+.127*cos(a*.125),z+.014*cos(a*.125)) for a in range(-10,11)],4)
@@ -188,65 +263,114 @@ for s in (-1,1):
         u,v,z=p
         gastro=exp(-((z-.368-.022*s*sin(a))/.063)**2)
         return u+.003*gastro*sin(a),v-.008*gastro*(1-.74*cos(2*a))*max(-cos(a),0),z
-    loft(calf,KIT,x,[(.19,.047,.053,-.005),(.211,.054,.064,-.008),(.229,.054,.068,-.01),(.27,.062,.077,-.014),
+    def sock_cuff(p):
+        # Share the pant hem's knee deformation to keep the sock below it
+        # during a planted turn with a deeply flexed knee.
+        if p[2]<.414: return calf,calf,0.
+        return hip(p)
+    loft(sock_cuff,KIT,x,[(.19,.047,.053,-.005),(.211,.054,.064,-.008),(.229,.054,.068,-.01),(.27,.062,.077,-.014),
         (.314,.072,.089,-.018),(.343,.077,.094,-.02),(.382,.081,.093,-.016),
-        (.403,.08,.093,-.013),(.441,.073,.084,-.007),(.48,.068,.077,0),(.505,.065,.069,0)],28,shape=stocking)
+        (.403,.08,.093,-.013),(.441,.073,.081,-.006),(.47,.064,.068,0),(.482,.061,.065,0)],28,shape=stocking)
     for z,h,c in [(.44,.011,TRIM),(.424,.011,PANTS),(.453,.009,PANTS)]:
-        loft(calf,c,x,[(z,.082,.094,-.009),(z+h,.081,.091,-.008)],28)
+        loft(sock_cuff,c,x,[(z,.078,.087,-.007),(z+h,.077,.086,-.006)],28)
     def sock(p):
         return (calf,shoe,max(0,min(1,(.202-p[2])/.10)))
     loft(sock,PANTS,x,[(.092,.044,.047,0),(.134,.047,.052,0),(.16,.057,.061,0),
         (.17,.06,.064,0),(.184,.058,.066,-.003),(.205,.06,.071,-.007),
         (.211,.061,.072,-.008),(.213,.054,.064,-.008)],28)
     def boot(p,a):
-        return (p[0]-.014*s*cos(a),p[1],p[2])
-    upper=[(.025,.068,.156,.069),(.04,.074,.169,.073),(.051,.075,.17,.073),
-        (.066,.072,.161,.069),(.078,.069,.151,.062),(.086,.067,.135,.049),
-        (.103,.065,.117,.028),(.125,.062,.095,.008),(.15,.063,.071,-.006)]
-    loft(shoe,RUBBER,x,upper,32,shape=boot)
-    def panel(side,y,z):
-        for bottom,top in zip(upper,upper[1:]):
-            if bottom[0]<=z<=top[0]:
-                w,d,c=[a+(b-a)*(z-bottom[0])/(top[0]-bottom[0]) for a,b in zip(bottom[1:],top[1:])]
-                v=(y-c)/d
-                return x+side*(.001+w*sqrt(max(0,1-v*v)))-.014*s*v,y,z
-    # Heel cup and swept reinforcement tapes. The two-tone outsole curves
-    # up at the toe, while the actual stud contact plane stays at .001 yd.
+        u,v,z=p
+        # Anatomical last. The medial arch scoops inward above the shank.
+        arch=exp(-((v-.045)/.055)**2)*max(0,-s*sin(a))**3
+        return u-.014*s*cos(a)+s*.011*arch, v, z
+    upper=[(.026,.068,.156,.069),(.039,.074,.169,.073),(.051,.075,.17,.073),
+        (.059,.074,.168,.072),(.066,.072,.161,.069),(.078,.069,.151,.062),
+        (.086,.067,.135,.049),(.103,.065,.117,.028),(.125,.062,.095,.008),
+        (.139,.062,.083,.001),(.154,.063,.071,-.006)]
+    loft(shoe,RUBBER,x,upper,36,shape=boot)
+    def vamp(a,z,lift=0):
+        for lo,hi in zip(upper,upper[1:]):
+            if lo[0]-1e-8<=z<=hi[0]+1e-8:
+                w,d,c=[u+(v-u)*(z-lo[0])/(hi[0]-lo[0]) for u,v in zip(lo[1:],hi[1:])]
+                return boot((x+(w+lift)*sin(a),c+(d+lift)*cos(a),z),a)
     def plate(p,a):
         u,v,z=boot(p,a)
-        return u,v,z+.014*max(0,cos(a))**12
-    loft(shoe,TRIM,x,[(.02,.069,.161,.071),(.035,.075,.169,.073)],32,shape=plate)
-    loft(shoe,LINING,x,[(.038,.077,.17,.073),(.076,.074,.154,.063),(.121,.066,.1,.009)],24,(1.74,2*pi-1.74),shape=boot)
+        return u,v,z+.014*max(0,cos(a))**12+.004*max(0,-s*sin(a))**6
+    loft(shoe,TRIM,x,[(.019,.068,.16,.071),(.023,.074,.165,.072),(.036,.076,.17,.073)],36,shape=plate)
+    loft(shoe,METAL,x,[(.034,.0765,.17,.073),(.038,.077,.171,.073),(.041,.076,.17,.073)],36,shape=plate)
+    # Under-plate spines and replaceable stud tips. Preserve both contact
+    # heights and the original motion solver's .190 yard toe pivot.
     for k in (-1,1):
-        tube(shoe,SEAM,.0017,[panel(k,.004+.011*i,.05+.0015*i) for i in range(17)],5)
-        for j in range(3):
-            tube(shoe,TRIM if j==0 else LINING,.0036,
-                 [panel(k,.031+.022*j+.006*i,.043+(.0073-.0012*j)*i) for i in range(11)],6)
-        for y in [-.047,.007,.095,.141,.19]:
-            sx=x+k*.043-.01*s*(y-.06)/.13
-            loft(shoe,METAL,sx,[(.001,.008,.011,y),(.018,.011,.014,y),(.028,.017,.02,y)],7)
-            loft(shoe,RUBBER,sx,[(.001,.0084,.0114,y),(.007,.0098,.0128,y)],7)
-    oval(shoe,LINING,(x-.006*s,.104,.096),(.044,.068,.032),16)
-    for i in range(5):
-        y=.068+i*.021
-        z=.149-i*.011
-        for k in (-1,1):
-            oval(shoe,METAL,(x-.008*s+k*.036,y,z-.014),(.007,.006,.004),8)
-            tube(shoe,PANTS,.0031,[(x-.008*s+k*.036,y,z-.014),(x-.006*s,y+.01,z+.002*k),
-                                    (x-.01*s-k*.036,y+.021,z-.025)],6)
-    # Continuous ankle collar, outsole ridge and heel counter.
-    loft(sock,LINING,x,[(.104,.067,.092,.007),(.137,.066,.078,-.004),(.145,.063,.074,-.005)])
-    loft(shoe,METAL,x,[(.035,.075,.17,.073),(.039,.076,.171,.073)],32,shape=plate)
-    # Deltoid and biceps, cuff bands, elbow sleeve, tapered forearms.
+        for y,w in [(-.047,.036),(.007,.041),(.095,.045),(.141,.048),(.190,.039)]:
+            sx=x+k*w-.01*s*(y-.06)/.13
+            loft(shoe,METAL,sx,[(.001,.007,.01,y),(.012,.009,.012,y),
+                (.017,.014,.017,y),(.027,.017,.02,y)],7)
+            loft(shoe,RUBBER,sx,[(.001,.0074,.0104,y),(.007,.009,.012,y)],7)
+        tube(shoe,LINING,.005,[(x+k*w-.01*s*(y-.06)/.13,y,.019)
+             for y,w in [(-.047,.036),(.007,.041),(.055,.025),(.095,.045),(.141,.048),(.190,.039)]])
+    # Molded heel cup with a turned edge and a perforated toe guard.
+    def heel(a):
+        return .079+.034*max(0,-cos(a))**2
+    angles=[1.45+(2*pi-2.9)*j/26 for j in range(27)]
+    grid([[vamp(a,.041+(heel(a)-.041)*t,.0026) for a in angles]
+          for t in (0,.3,.56,.82,1)],LINING,shoe,False)
+    tube(shoe,SEAM,.0015,[vamp(a,heel(a),.003) for a in angles],5)
+    angles=[i*.07 for i in range(-14,15)]
+    def toe_edge(a):
+        return .048+.022*cos(a*1.42)**2
+    grid([[vamp(a,.046+(toe_edge(a)-.046)*t,.0025) for a in angles]
+          for t in (0,.5,1)],LINING,shoe,False)
+    tube(shoe,SEAM,.0013,[vamp(a,toe_edge(a),.0028) for a in angles],5)
+    for i in range(-5,6):
+        a=i*.095
+        tube(shoe,RUBBER,.0018,[vamp(a+da,.059-.007*abs(a),.0026) for da in (-.022,.022)],5)
+    for k in (-1,1):
+        # The woven quarter panel sits under an integral lace stay.
+        panel=[]
+        for j in range(8):
+            t=j/7
+            z=.047+t*.078
+            panel.append([vamp(k*(.83+.134*i-.34*t),z-.003*i*t,.002) for i in range(9)])
+        grid(panel if k>0 else panel[::-1],KIT,shoe,False)
+        for j in range(6):
+            tube(shoe,LINING,.0021,[vamp(k*(.9+.17*j-.34*t),.048+(.074-.003*j)*t,.0034)
+                                    for t in (0,.24,.5,.75,1)],5)
+        tube(shoe,TRIM,.0023,[vamp(k*(.81+.12*i),.045+.00096*i,.0035) for i in range(12)],6)
+    # Raised tongue, welted eyelets and crossed laces follow the curved upper.
+    grid([[vamp(i*.105,z,.0055-.00008*i*i) for i in range(-6,7)]
+          for z in (.074,.078,.086,.103,.114,.125,.139,.15)],LINING,shoe,False)
+    for k in (-1,1):
+        tube(shoe,KIT,.0048,[vamp(k*.55,z,.0036) for z in (.078,.086,.103,.125,.139,.144)])
+        for j in range(6):
+            z=.081+.011*j
+            tube(shoe,METAL,.0016,[vamp(k*.535+.069*sin(i*pi/4),z+.0028*cos(i*pi/4),.008)
+                                   for i in range(9)],5)
+            if j<5:
+                tube(shoe,PANTS,.0028,[vamp(k*(.535-1.07*t),z+.011*t,
+                    .008+.004*sin(pi*t)+.002*k*sin(pi*t)) for t in (0,.2,.4,.6,.8,1)],6)
+        tube(shoe,PANTS,.0028,[vamp(k*a,z,lift) for a,z,lift in
+            [(.535,.136,.009),(.22,.138,.014),(.015,.141,.015),(.24,.147,.02),
+             (.47,.146,.018),(.42,.142,.017),(.04,.14,.019),(.32,.134,.02),(.37,.125,.019)]])
+    loft(sock,LINING,x,[(.104,.067,.092,.007),(.137,.066,.078,-.004),(.147,.063,.074,-.005)])
+    loft(sock,RUBBER,x,[(.142,.066,.077,-.005),(.15,.065,.074,-.006),(.155,.057,.067,-.006)],24)
+    # Distinct biceps and triceps heads flank a shallow lateral groove.
     x=s*.315
     def muscle(p,a):
         px,py,z=p
-        curve=exp(-((z-1.35)/.067)**2)
-        radius=curve*(.005+.009*cos(2*a)+.004*s*sin(3*a))
-        return px+radius*sin(a),py+radius*cos(a),z
-    loft(arm,SKIN,x,[(1.268,.044,.056,0),(1.28,.062,.07,0),
-        (1.303,.071,.081,.004,-s*.005),(1.336,.084,.093,.006,-s*.008),
-        (1.365,.087,.094,.004,-s*.012),(1.399,.082,.089,.004,-s*.014),(1.5,.077,.084,0,-s*.027)],28,shape=muscle)
+        outer=s*sin(a)
+        front,back=max(cos(a),0),max(-cos(a),0)
+        biceps=.014*exp(-((z-1.354+.022*outer)/.051)**2)*front**3
+        triceps=.012*exp(-((z-1.381-.017*outer)/.067)**2)*back**2
+        fascia=.006*exp(-((z-1.325)/.062)**2)*max(outer,0)**3
+        divide=.005*exp(-((cos(a)+.12+(z-1.344)*2)/.16)**2)*max(outer,0)
+        r=biceps+triceps+fascia-divide
+        return px+r*sin(a),py+r*cos(a),z
+    loft(arm,SKIN,x,[(1.267,.048,.057,0),(1.282,.063,.069,0),
+        (1.294,.067,.076,.002,-s*.004),(1.304,.071,.079,.005,-s*.005),
+        (1.319,.075,.082,.006,-s*.007),(1.336,.078,.086,.007,-s*.008),
+        (1.352,.08,.087,.006,-s*.01),(1.368,.082,.088,.004,-s*.012),
+        (1.384,.081,.087,.003,-s*.013),(1.401,.079,.085,.002,-s*.014),
+        (1.417,.076,.083,.002,-s*.016),(1.5,.077,.084,0,-s*.027)],28,shape=muscle)
     def sleeve(p):
         u,v,z=p
         t=max(0,min(1,(z-1.463)/.135))
@@ -254,133 +378,156 @@ for s in (-1,1):
     sleeve_start=len(verts)
     def pad_surface(p,a):
         u,v,z=p
+        # A stiff shell gives a flatter top and squarer front and rear corners.
+        shaped=max(0,min(1,(z-1.473)/.097))
+        square=.011*shaped*sin(2*a)**2
         gathers=.0046*sin(9*a+27*z)*exp(-((z-1.442)/.063)**2)
-        edge=.007*exp(-((z-1.556-.013*cos(2*a))/.028)**2)
-        return u+sin(a)*(gathers+edge),v+cos(a)*(gathers+.5*edge),z+.002*cos(8*a)*exp(-((z-1.45)/.046)**2)
+        edge=.005*exp(-((z-1.54-.013*cos(2*a))/.022)**2)
+        join=-.003*exp(-((z-1.64+.009*cos(2*a))/.009)**2)
+        r=gathers+edge+square+join
+        return u+sin(a)*r,v+cos(a)*r,z+.002*cos(8*a)*exp(-((z-1.45)/.046)**2)-.006*shaped*s*sin(a)
     loft(sleeve,KIT,x,[(1.402,.085,.103,0,-.01*s),(1.435,.094,.117,0,-.014*s),
         (1.482,.105,.132,0,-.023*s),(1.514,.11,.144,0,-.028*s),
-        (1.55,.117,.156,0,-.036*s),(1.597,.118,.153,0,-.043*s),
-        (1.632,.111,.144,0,-.049*s),(1.653,.099,.133,0,-.058*s),
-        (1.668,.081,.111,0,-.067*s),(1.678,.041,.082,0,-.083*s),
-        (1.679,.014,.04,0,-.1*s)],40,shape=pad_surface)
+        (1.55,.117,.152,0,-.036*s),(1.597,.119,.15,0,-.041*s),
+        (1.624,.118,.149,0,-.044*s),(1.638,.116,.147,0,-.045*s),
+        (1.649,.114,.143,0,-.047*s),(1.66,.11,.139,0,-.05*s),
+        (1.669,.104,.131,0,-.054*s),(1.675,.094,.12,0,-.059*s),
+        (1.679,.076,.103,0,-.067*s),(1.682,.042,.07,0,-.082*s),
+        (1.682,.021,.046,0,-.094*s)],40,shape=pad_surface)
     sleeve_indices.update(range(sleeve_start,len(verts)))
     for z,c,h,w,d in [(1.402,TRIM,.018,.087,.107),(1.446,PANTS,.013,.101,.126),(1.47,TRIM,.025,.107,.134)]:
         loft(sleeve,c,x,[(z,w,d,0,-s*(z-1.35)*.18),(z+h,w+.005,d+.006,0,-s*(z+h-1.35)*.18)],40,shape=pad_surface)
     def elbow_joint(p):
         dz=p[2]-1.228
         return elbow,(arm if dz>0 else fore),min(1,abs(dz)/.068)
-    # Thin compression sleeve follows the two long bones at its cuffs.
-    loft(elbow_joint,LINING,x,[(1.143,.068,.073,.005),(1.158,.07,.074,.004),
-        (1.179,.069,.073,0),(1.2,.066,.071,-.002),(1.217,.065,.073,-.006),
-        (1.231,.065,.072,-.008),(1.248,.066,.071,-.005),(1.264,.067,.072,-.003),
-        (1.282,.069,.075,0),(1.297,.074,.082,.003)],28)
-    for z,w,d in [(1.144,.069,.075),(1.284,.074,.082)]:
+    def hinge(p,a):
+        u,v,z=p
+        inside=max(cos(a),0)**2
+        tip=max(-cos(a),0)**4*exp(-((z-1.226)/.027)**2)
+        crease=inside*exp(-((z-1.224)/.044)**2)*(.003*sin(214*z+1.6*sin(a))-.005)
+        return u+sin(a)*crease,v+cos(a)*crease-.009*tip,z
+    # Flexible elbow panel over a molded rear insert, weighted to the
+    # bisector helper so the elbow keeps volume in deep flexion.
+    cuff=[(1.143,.068,.073,.005),(1.158,.07,.074,.004),
+        (1.179,.068,.073,0),(1.194,.065,.071,-.002),
+        (1.206,.064,.071,-.003),(1.217,.065,.073,-.006),
+        (1.227,.066,.073,-.008),(1.238,.066,.072,-.008),
+        (1.248,.065,.071,-.005),(1.259,.064,.07,-.003),
+        (1.271,.066,.072,-.002),(1.282,.069,.075,0),(1.297,.074,.082,.003)]
+    loft(elbow_joint,LINING,x,cuff,28,shape=hinge)
+    for z,w,d in [(1.144,.07,.075),(1.284,.074,.082)]:
         loft(elbow_joint,RUBBER,x,[(z,w,d,.003),(z+.012,w+.001,d+.001,.003)],28)
-    loft(fore,SKIN,x,[(.91,.039,.04,0),(.991,.046,.048,0),(1.087,.056,.065,.005),
-        (1.145,.067,.07,.005),(1.169,.061,.062,0)])
-    loft(fore,PANTS,x,[(.919,.05,.051,0),(.981,.051,.054,0)])
-    loft(fore,KIT,x,[(.934,.052,.054,0),(.952,.053,.055,0)])
-    # Padded back, contrasting inset palm and raised knuckle seams.
-    oval(hand,PANTS,(x,.004,.876),(.035,.055,.082),20)
-    oval(hand,KIT,(x+.026*s,.003,.88),(.014,.047,.052),20)
-    oval(hand,SEAM,(x-.028*s,.004,.878),(.009,.041,.051),18)
-    for z in (.864,.876,.888):
-        tube(hand,LINING,.0015,[(x-s*(.037-.002*abs(k)),k*.015,z+.004*k) for k in (-2,-1,0,1,2)],5)
-    for z in [.861,.876,.891]:
-        tube(hand,TRIM,.0025,[(x+s*(.041-.006*abs(k)),k*.021,z-.007*abs(k)) for k in [-1,0,1]],5)
-    for i in range(5):
-        loft(fore,SEAM,x,[(.919+i*.012,.0509,.052,0),(.921+i*.012,.0517,.054,0)],20)
+    def elbow_pad(row,t):
+        z,w,d,y=row
+        f=max(.01,1-((z-1.228)/.056)**2)**.48
+        a=pi-.35*s+t*f*1.17
+        lift=.0028+.006*f*(1-t*t)
+        return hinge((x+(w+lift)*sin(a),y+(d+lift)*cos(a),z),a)
+    grid([[elbow_pad(row,i/6) for i in range(-6,7)] for row in cuff[2:-2]],RUBBER,elbow_joint,False)
+    for k in (-1,1):
+        tube(elbow_joint,KIT,.0018,[elbow_pad(row,k*.94) for row in cuff[2:-2]],5)
+    def tendon(p,a):
+        u,v,z=p
+        # Radial muscle runs diagonally toward the thumb, with a flatter
+        # ulnar border and a small notch at the wrist.
+        radial=max(0,.75*cos(a)+.66*s*sin(a))**5
+        head=exp(-((z-1.102)/.063)**2)
+        r=.008*head*radial-.0025*head*cos(3*a+s*.72)
+        r+=.002*exp(-((z-1.019)/.055)**2)*cos(4*a+7*s*z)
+        return u+r*sin(a),v+r*cos(a),z
+    loft(fore,SKIN,x,[(.914,.036,.038,0),(.965,.041,.045,0),(.984,.042,.046,0),
+        (.998,.044,.048,0),(1.019,.046,.051,.001),(1.044,.049,.055,.003),
+        (1.067,.052,.06,.004),(1.089,.056,.063,.005),(1.107,.059,.065,.005),
+        (1.125,.063,.067,.005),(1.143,.065,.068,.005),(1.16,.062,.062,0)],24,shape=tendon)
+    # Athletic tape overlaps in shallow spirals over the glove closure.
+    def taped(p,a):
+        return p[0],p[1],p[2]+.004*sin(a+.5*s)
+    loft(fore,PANTS,x,[(.918,.045,.049,0),(.923,.048,.052,0),(.961,.047,.052,0),
+        (.976,.048,.052,0),(.983,.044,.048,0)],24,shape=taped)
     for i in range(4):
-        y=.041-.024*i
-        dz=(.003,0,.005,.016)[i]
-        r=(.0117,.012,.0114,.0103)[i]
-        tip=(x-(.061-dz*.72)*s,y,.782+dz)
-        tube(hand,PANTS,r,[(x,y,.864),(x+s*.002,y,.836),(x-.008*s,y,.806+dz*.45),
-            (x-.019*s,y,.788+dz),(x-.037*s,y,.777+dz),tip],10)
-        oval(hand,PANTS,tip,(r,r,r),10)
-        tube(hand,KIT,.0026,[(x+.013*s,y,.844),(x+.004*s,y,.804+dz*.45),
-            (x-.012*s,y,.779+dz),(x-.033*s,y,.766+dz)],6)
-        tube(hand,SEAM,.0016,[(x+.013*s,y+k*.008,.816+dz*.45+.003*abs(k)) for k in [-1,0,1]],5)
-    tube(hand,PANTS,.016,[(x,.042,.901),(x-.028*s,.066,.861),(x-.056*s,.046,.84)],10)
-    oval(hand,PANTS,(x-.056*s,.046,.84),(.016,.016,.016))
+        z=.925+i*.014
+        loft(fore,SEAM,x,[(z,.0483,.0524,0),(z+.002,.0488,.053,0)],20,shape=taped)
+    loft(fore,KIT,x,[(.932,.049,.054,0),(.947,.05,.0545,0)],24,shape=taped)
+    # A broad metacarpal bridge, separate palm reinforcement and a flexible
+    # wrist join keep the cuff connected when the hand rolls around the ball.
+    def wrist(p):
+        return hand,fore,max(0,min(1,(p[2]-.913)/.034))
+    palm=[(.831,.014,.04,.004),(.836,.021,.052,.004),
+         (.845,.025,.058,.004),(.854,.027,.059,.004),
+         (.87,.028,.057,.004),(.886,.029,.055,.005),
+         (.902,.032,.05,.004),(.918,.034,.047,.001),
+         (.931,.038,.044,0),(.947,.038,.04,0)]
+    def glove(p,a):
+        u,v,z=p
+        f=max(0,min(1,(.914-z)/.05))
+        # Flatten the palm with a slight cup across the fingers.
+        return u+s*f*(.004*max(s*sin(a),0)-.011*cos(a)**2),v,z+.006*max(0,-cos(a))*f
+    loft(wrist,PANTS,x,palm,24,shape=glove)
+    def hand_surface(row,angle,lift):
+        z,w,d,y=row
+        return glove((x+(w+lift)*sin(angle),y+(d+lift)*cos(angle),z),angle)
+    for direction,material in [(s,KIT),(-s,SEAM)]:
+        def panel_pt(row,t):
+            z=row[0]
+            span=1.08-.44*min(1,abs(z-.862)/.06)
+            return hand_surface(row,pi/2*direction+t*span,.002+.0015*(1-t*t))
+        grid([[panel_pt(row,i/5) for i in range(-5,6)] for row in palm[2:8]],material,wrist,False)
+        for k in (-1,1):
+            tube(wrist,PANTS,.0014,[panel_pt(row,k*.95) for row in palm[2:8]],5)
+    for i in range(4):
+        a=(.64+.61*i)*s
+        tube(hand,TRIM,.00185,[hand_surface(row,a+(pi/2*s-a)*j*.115,.004)
+            for j,row in enumerate(palm[3:7])],5)
+    for row in palm[4:7]:
+        tube(hand,LINING,.0011,[hand_surface(row,-pi/2*s+k*.225,.0038)
+                               for k in range(-3,4)],4)
+    # Sweep variable-radius cross sections along the articulated finger.
+    # A dorsal frame follows each bend, so the padded inserts and piping
+    # remain on the outside, including when a fingertip curls under.
+    def digit(centers,radii):
+        basis=[]
+        for i,center in enumerate(centers):
+            t=(centers[min(i+1,len(centers)-1)]-centers[max(0,i-1)]).normalized()
+            a=t.cross(Vector((0,s,0))).normalized()
+            b=a.cross(t)
+            basis.append((a,b))
+        def section(i,angle,lift=0):
+            a,b=basis[i]
+            r=radii[i]
+            return centers[i]+a*((r+lift)*cos(angle))+b*((.95*r+lift)*sin(angle))
+        grid([[section(i,j*pi/5) for j in range(10)] for i in range(len(centers))],PANTS,hand,True,True)
+        for lo,hi,material in [(1,4,KIT),(5,7,SEAM),(8,10,KIT)]:
+            grid([[section(i,j*.37,.0012+.0014*(1-(j/3)**2)) for j in range(-3,4)]
+                  for i in range(lo,hi+1)],material,hand,False)
+        tube(hand,SEAM,.0011,[section(i,1.21,.0006) for i in range(1,11)],4)
+        for i in (4,7):
+            tube(hand,LINING,.00125,[section(i,j*.43,.0015) for j in range(-3,4)],4)
+    for i in range(4):
+        y=(.044,.016,-.012,-.038)[i]
+        skew=(.005,.001,-.001,-.006)[i]
+        radius=(.0135,.0138,.013,.0118)[i]
+        length=(.975,1.055,1,.83)[i]
+        curl=(.87,1,1.08,1.18)[i]
+        path=[(.003,.866,1.16),(.005,.851,1.28),(.006,.841,1.19),
+              (.005,.83,1),(.002,.82,.94),(-.002,.809,1.04),
+              (-.008,.798,1.02),(-.016,.789,.9),(-.026,.781,.95),
+              (-.039,.776,.92),(-.051,.774,.85),(-.058,.774,.63),(-.061,.774,.28)]
+        joint=[Vector((x+s*(u*curl-.008*(y/.046)**2),y+skew*j/12,
+                       .852+(z-.852)*length+.002*abs(i-1))) for j,(u,z,_) in enumerate(path)]
+        digit(joint,[r*radius for _,_,r in path])
+    # The opposed thumb folds across the grippy palm beneath the index.
+    path=[(.002,.027,.91,.02),(-.008,.037,.9,.023),
+          (-.017,.047,.892,.022),(-.023,.054,.883,.021),
+          (-.029,.061,.876,.018),(-.036,.065,.868,.0175),
+          (-.044,.066,.859,.017),(-.05,.063,.852,.015),
+          (-.056,.058,.846,.016),(-.062,.052,.841,.015),
+          (-.066,.046,.838,.014),(-.07,.042,.836,.009),(-.071,.04,.835,.004)]
+    digit([Vector((x+s*u,v,z)) for u,v,z,_ in path],[r for _,_,_,r in path])
 
-# Helmet. Keep the jaw opening clear of the shell and build an independent cage.
-h = "head"
-oval(h,SKIN,(0,.056,1.828),(.109,.116,.14),20)
-oval(h,LINING,(0,.062,1.758),(.108,.099,.075),20)
-shell = [(1.762,.129,.137,.018),(1.809,.148,.159,.022),(1.893,.159,.182,.025),
-    (1.933,.157,.185,.026),(1.977,.146,.171,.021),(2.021,.114,.136,.019),
-    (2.049,.074,.09,.018),(2.061,.032,.04,.018),(2.064,.005,.006,.018)]
-loft(h,SHELL,0,shell[2:],56)
-loft(h,SHELL,0,shell[:3],32,(.98,2*pi-.98))
-loft(h,VISOR,0,[(1.802,.135,.17,.028),(1.826,.15,.184,.028),
-    (1.89,.156,.183,.027),(1.914,.154,.173,.027)],28,(-1.1,1.1))
-# Recessed gasket, curved brow bumper and two removable mounting clips.
-loft(h,RUBBER,0,[(1.887,.158,.186,.027),(1.908,.16,.187,.026)],32,(-1.08,1.08))
-loft(h,PANTS,0,[(1.898,.162,.19,.027),(1.918,.162,.19,.027),
-    (1.922,.159,.188,.027)],18,(-.32,.32))
-loft(h,LINING,0,[(1.895,.156,.185,.025),(1.913,.158,.188,.025)],28,(2.45,2*pi-2.45))
-tube(h,RUBBER,.0032,[(.135*sin(i*.055),.028+.17*cos(i*.055),1.803+.006*(i/20)**2)
-                     for i in range(-20,21)],6)
-for s in [-1,1]:
-    tube(h,LINING,.011,[(.065*s,.204,1.918),(.065*s,.213,1.891),(.065*s,.208,1.877)],8)
-    oval(h,METAL,(.065*s,.218,1.906),(.007,.004,.007),10)
-    # The lower snap anchors a second webbing strap under the chin.
-    tube(h,SEAM,.006,[(.138*s,.11,1.784),(.117*s,.126,1.755),(.06*s,.169,1.727)],8)
-    tube(h,PANTS,.005,[(.137*s,.114,1.792),(.112*s,.141,1.765),(.051*s,.181,1.744)],8)
-    oval(h,SHELL,(.121*s,.044,1.818),(.034,.083,.087))
-    for c,x,r in [(METAL,.153,.024),(RUBBER,.157,.017)]:
-        oval(h,c,(x*s,.045,1.815),(.005,r,r))
-    for z in [1.866,1.78]:
-        oval(h,METAL,(.137*s,.109,z),(.012,.011,.012),8)
-        oval(h,RUBBER,(.144*s,.115,z),(.006,.006,.006),8)
-    tube(h,PANTS,.008,[(s*.151,.077,1.864),(s*.12,.098,1.791),(s*.05,.155,1.716)])
-    tube(h,METAL,.008,[(s*.142,.114,1.88),(s*.151,.156,1.839),(s*.134,.193,1.78),
-        (s*.092,.214,1.716),(s*.046,.224,1.704)])
-    tube(h,METAL,.006,[(s*.124,.113,1.774),(s*.126,.189,1.757),(s*.11,.226,1.742)])
-    tube(h,METAL,.006,[(s*.048,.255,1.796),(s*.046,.244,1.742),(s*.046,.224,1.704)])
-    # Wrap two swept flashes around the side of the helmet.
-    def on_shell(z,y,lift):
-        for a,b in zip(shell,shell[1:]):
-            if a[0]<=z<=b[0]:
-                w,d,c=[v+(u-v)*(z-a[0])/(b[0]-a[0]) for u,v in zip(b[1:],a[1:])]
-                return (s*(lift+w*sqrt(max(0,1-((y-c)/d)**2))),y,z)
-    for j,color in enumerate([TRIM,PANTS]):
-        rows=[]
-        for i in range(29):
-            t=i/28
-            y=-.093+t*.219
-            z=1.924+.056*sin(pi*t*.83)-.031*j
-            w=.014*(1-t)**.65+.0001
-            rows.append([on_shell(z+k*w,y,.0022) for k in [-1,0,1]])
-        if s<0: rows.reverse()
-        grid(rows,color,h,False)
-    for i in range(3):
-        # Recessed ventilation slots conform to the curvature of the helmet.
-        z=2.016+.009*i
-        y=.056-.051*i
-        rows=[]
-        for k in range(13):
-            span=.005*sqrt(1-(k/6-1)**2)+.0002
-            rows.append([on_shell(z+span*j,y+.003*(k-6),.0017) for j in [-1,0,1]])
-        if s<0: rows.reverse()
-        grid(rows,RUBBER,h,False)
-    for z,y in [(1.931,-.121),(1.954,-.108),(1.977,-.095)]:
-        tube(h,LINING,.005,[on_shell(z+k*.003,y+.008*k,.001) for k in range(-2,3)],7)
-    # Jaw strap buckle and rear shell piping.
-    tube(h,SEAM,.0033,[on_shell(z,y,.0018) for z,y in [(1.87,.1),(1.89,.071),(1.894,.012),(1.89,-.059),(1.87,-.109)]])
-    oval(h,PANTS,(s*.119,.102,1.794),(.015,.014,.019),10)
-    oval(h,METAL,(s*.128,.111,1.794),(.009,.009,.01),10)
-for z,r,w in [(1.89,.217,.146),(1.797,.256,.144),(1.749,.248,.128),(1.703,.227,.068)]:
-    tube(h,METAL,.006,[(w*sin(i*pi/24),.14+(r-.14)*cos(i*pi/24),z+.009*abs(i/12)) for i in range(-12,13)],8)
-oval(h,PANTS,(0,.155,1.732),(.069,.033,.039))
-tube(h,SEAM,.003,[(.063*sin(i*.13),.156+.034*cos(i*.13),1.717+.016*(i/10)**2)
-                   for i in range(-10,11)],6)
-for x,r,c in [(0,.015,TRIM),(-.024,.004,PANTS),(.024,.004,PANTS)]:
-    path = [(x,y+(d+.001)*sqrt(1-(x/w)**2),z) for z,w,d,y in shell[2:-1]]
-    path += [(x,.018,2.064-x*x*1.6)]
-    path += [(x,y-(d+.001)*sqrt(1-(x/w)**2),z) for z,w,d,y in shell[-2::-1]]
-    tube(h,c,r,[(a,b-.006*cos(i*pi/(len(path)-1)) if not x else b,z-(.009 if not x else 0)) for i,(a,b,z) in enumerate(path)],10)
+# The face and equipment are rigid with the helmet pivot.
+sys.path.insert(0, str(root / "tools"))
+from helmet_detail import build_helmet
+build_helmet(grid, loft, oval, tube)
 
 mesh=bpy.data.meshes.new("Hindsight / Varsity")
 mesh.from_pydata(verts,[],faces)
@@ -447,7 +594,6 @@ def fold_shapes(p):
     return shapes
 
 shape_names=["Gather left","Gather right","Compress"]
-body_start=body_end-64*(len(sections)+1)
 moves=[fold_shapes(p) for p in verts[body_start:body_end]]
 obj.shape_key_add(name="Basis")
 with (out/"Folds.bytes").open("wb") as stream:
@@ -766,6 +912,8 @@ if "--preview" in sys.argv:
     scene.frame_set(7)
     bpy.context.preferences.filepaths.save_version=0
     bpy.ops.wm.save_as_mainfile(filepath=str(studio/"Varsity.blend"))
+    if "--asset-only" in sys.argv:
+        sys.exit(0)
     def block_study():
         pair=json.loads((source/"Block.json").read_text())
         origin=sum((world(player["origin"]) for player in pair),Vector())*.5

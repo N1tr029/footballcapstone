@@ -8,6 +8,12 @@ python3 -m http.server 8766 --bind 127.0.0.1
 
 Open [Player studio](http://127.0.0.1:8766/Studio/Player.html) in a WebGL 2 browser. Choose **Plant** and **Footwork**. The right boot holds through frames 35–39, the heel rises on frame 40 and the front studs release after frame 41. Switch between daylight and low sun while paused. Drag to orbit, pinch or scroll to zoom, or focus the model and use the arrow keys. The preview needs the sibling `Assets/Resources/Hindsight` directory. The application server and video footage are optional.
 
+## Athlete detail
+
+The interactive player and the Blender still use the same revised silhouette. The open helmet shows a modeled brow, eyelids, eyes, nose, lips and cheek pads. A curved cage and chin cup follow the helmet pivot. The shoulder shells have distinct top and lower edges, the chest panels ride over the pads, and the inseams and side panels follow the jersey folds. The knee insert and sock share an anchor at the hem. Curl, glove inserts and knuckle seams are modeled on each finger. Fingers currently move with the hand, and the face uses a single fixed expression.
+
+On a compatible desktop build (15e7dbd or later), start the app with `-hindsightAthlete` followed by the absolute path to the `Assets/Resources/Hindsight` directory here. Keep Varsity.bytes and Folds.bytes together. Omit the option to use the bundled model. Both versions use the same 21 joints. The updated model has 10,744 deltas per jersey shape. WebGL lighting and material changes only affect Player studio.
+
 ## Unity integration
 
 The reference project uses Unity 6000.6.3f1 and URP 17.6.0. Commit `8482844` adds the source assets, shaders, scripts and checks to the Windows baseline at `ac78452`. Commit `2fca1cf` demonstrates how to attach them to that version of the scene. When integrating with the desktop app at `d4d509f`, keep its scene, player and ball prefabs, camera and playback APIs.
@@ -33,7 +39,7 @@ Each helper sits at the child's pivot. Interpolate thigh to shin at 0.5, torso t
 
 | Resource | Contract |
 | --- | --- |
-| Varsity.bytes | HSA2, 21 pivots, 30,082 vertices, 57,634 triangles, two weights per vertex. Preserve vertex order, rest positions in TEXCOORD2 and the material palette. |
+| Varsity.bytes | HSA2, 21 pivots, 50,139 vertices, 93,994 triangles, two weights per vertex. Preserve vertex order, rest positions in TEXCOORD2 and the material palette. |
 | Folds.bytes | HSF1, vertex-aligned jersey deltas for left gather, right gather and compression. |
 | Leather.bytes | HSB1, rigid football. |
 | Digits.png | Jersey number atlas shared with the browser. |
@@ -68,6 +74,7 @@ To rebuild the runtime mesh and number atlas, use a Python 3.11 environment with
 
 ```powershell
 python tools/build_athlete.py
+python tools/build_athlete.py --preview --asset-only
 python tools/build_athlete.py --preview --block
 python tools/build_athlete.py --preview --stride
 python tools/check_athlete.py

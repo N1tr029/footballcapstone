@@ -17,7 +17,7 @@ async function init(){
     const state={frame:36,mode:"body",number:15,late:true};
     let playing=false, playback=0, redraw=0;
     function camera(){
-        state.angle=state.mode==="boot"?1.58:state.mode==="kit"?.34:.065;
+        state.angle=state.mode==="boot"?1.58:state.mode==="kit"?-.72:-.29;
         state.tilt=state.mode==="boot"?.116:.025;
         state.zoom=1;
     }

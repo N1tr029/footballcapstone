@@ -182,7 +182,34 @@ namespace Hindsight
                 UnityEngine.Object.Destroy(photo);
                 Check(rig.ActiveCamera.isActiveAndEnabled && Mathf.Abs(player.CurrentFrame-frame) < .01f, name);
             }
+            Check(rig.Current == CameraRig.View.Offense, "Replay opened behind the offense");
             await Capture("offense",track.SnapIndex-2,CameraRig.View.Offense,-1);
+            var eye = rig.ActiveCamera.transform;
+            var opening = eye.position;
+            var forward = eye.forward;
+            Check(opening.y > 6 && forward.y < -.25f, "Elevated view over the pocket");
+            bool InFrame(PlayerView view)
+            {
+                var feet = rig.ActiveCamera.WorldToViewportPoint(view.transform.position);
+                var helmet = rig.ActiveCamera.WorldToViewportPoint(view.EyePosition);
+                return feet.z>0 && feet.y>.01f && helmet.y<.99f && feet.x>.01f && feet.x<.99f;
+            }
+            Check(player.PlayerViews.All(InFrame), "Entire recorded formation in view");
+            rig.SwapSidelineAngle();
+            await Awaitable.NextFrameAsync();
+            await Awaitable.EndOfFrameAsync();
+            Check(eye.forward.x*forward.x < 0, "Reverse angle from behind the defense");
+            rig.PanVertical(1);
+            rig.PanHorizontal(1);
+            rig.Zoom(1);
+            await Awaitable.NextFrameAsync();
+            await Awaitable.EndOfFrameAsync();
+            Check(Mathf.Abs(eye.position.z-opening.z)>1, "Slide across the formation");
+            rig.SetView(CameraRig.View.Offense);
+            await Awaitable.NextFrameAsync();
+            await Awaitable.EndOfFrameAsync();
+            Check((eye.position-opening).magnitude<.01f && Vector3.Dot(eye.forward,forward)>.999f,
+                "Reset behind the offense");
             await Capture("read",track.Throw.Start-3,CameraRig.View.Offense,-1);
             await Capture("pursuit",76,CameraRig.View.Offense,-1);
             await Capture("formation", track.SnapIndex, CameraRig.View.TopDown, -1);
@@ -210,6 +237,7 @@ namespace Hindsight
             await Capture("finish", 84, CameraRig.View.Broadcast, -1);
             await Capture("rewind", 68, CameraRig.View.ThirdPerson, track.TackledPlayer);
             Check((runner.BallHoldPosition - ball).magnitude < .003f, "Reverse seek restored the carry");
+            rig.SetView(CameraRig.View.Offense);
             double start = Time.realtimeSinceStartupAsDouble;
             const int samples = 150;
             for (int i=0;i<samples;i++)
@@ -218,6 +246,21 @@ namespace Hindsight
                 await Awaitable.NextFrameAsync();
             }
             Debug.Log($"[Meeting] Full roster with {samples} rendered steps at {samples/(Time.realtimeSinceStartupAsDouble-start):F1} fps.");
+            if (Environment.GetEnvironmentVariable("MEETING_CAPTURE_OFFENSE")=="1")
+            {
+                string output=Directory.CreateDirectory(Path.Combine(Root,"frames")).FullName;
+                float startFrame=Mathf.Max(0,track.SnapIndex-track.FrameRate*1.25f);
+                int count=Mathf.CeilToInt((track.LastFrame-startFrame)*30f/track.FrameRate);
+                for(int i=0;i<=count;i++)
+                {
+                    player.Scrub(Mathf.Min(track.LastFrame,startFrame+i*track.FrameRate/30f));
+                    await Awaitable.NextFrameAsync();
+                    await Awaitable.EndOfFrameAsync();
+                    var photo=ScreenCapture.CaptureScreenshotAsTexture();
+                    File.WriteAllBytes(Path.Combine(output,$"{i:D4}.jpg"),photo.EncodeToJPG(96));
+                    UnityEngine.Object.Destroy(photo);
+                }
+            }
         }
 
         public static async void Run(ReviewWorkspace room, PlaybackController player)

@@ -1491,7 +1491,11 @@ def auto_register(img, client=None, verify: bool = True, refine_paint: bool = Tr
 
     fld = np.array([p[0] for p in pairs], dtype=float)
     px = np.array([p[1] for p in pairs], dtype=float)
-    h = Homography.fit(fld, px, threshold_px=10.0)
+    try:
+        h = Homography.fit(fld, px, threshold_px=10.0)
+    except (ValueError, np.linalg.LinAlgError) as error:
+        out.problems.append(f"field landmarks do not determine a usable camera: {error}")
+        return out
     hgt0b, wid0b = img.shape[:2]
     if refine_paint and not sanity_problems(h, (wid0b, hgt0b), out.spec):
         before = paint_alignment(img, h, out.spec)

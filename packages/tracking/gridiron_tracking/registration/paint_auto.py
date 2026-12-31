@@ -315,7 +315,10 @@ def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
                 for (a,b),field_y in ((sideline,spec.width),(row,spec.width-spec.number_inset-1)):
                     x=(slope*b+intercept)/(1-slope*a);y=a*x+b
                     pairs.append(((base+5*index,field_y),(x,y)))
-            h=Homography.fit(np.array([a for a,_ in pairs]),np.array([b for _,b in pairs]),threshold_px=8)
+            try:
+                h=Homography.fit(np.array([a for a,_ in pairs]),np.array([b for _,b in pairs]),threshold_px=8)
+            except (ValueError, np.linalg.LinAlgError):
+                continue
             problems=sanity_problems(h,(frames[reference].shape[1],frames[reference].shape[0]),spec,correspondences=pairs)
             if problems:
                 continue

@@ -58,6 +58,35 @@ def test_four_points_are_the_minimum():
         dlt_homography(np.zeros((3, 2)), np.zeros((3, 2)))
 
 
+@pytest.mark.parametrize("seed", [0, 7, 43])
+def test_paired_stripes_use_full_consensus_when_every_point_fits(seed):
+    # A sideline and number row. Modest stripe localization error means
+    # extrapolating from just two stripes can discard good distant points.
+    field = np.array([[x, y] for x in range(30, 55, 5) for y in (53.3, 40.3)])
+    pixels = transform(_camera_H(), field)
+    pixels[:, 0] += np.repeat([-4., 4., 0., -4., 4.], 2)
+    fit = Homography.fit(field, pixels, threshold_px=8, seed=seed)
+    assert fit.inliers.all()
+    assert np.max(fit.reprojection_error_px(field, pixels)) < 8
+    assert np.isfinite(fit.to_image([[0, 0], [120, 53.3]])).all()
+
+
+def test_one_point_off_a_single_stripe_cannot_fix_depth():
+    for n in (4, 6):
+        field = np.array([[x, 53.3] for x in range(n-1)] + [[2., 40.3]])
+        with pytest.raises(ValueError, match="collinear"):
+            Homography.fit(field, transform(_camera_H(), field))
+
+
+def test_outlier_consensus_still_spans_both_rows():
+    field = np.array([[x,y] for x in range(25, 55, 5) for y in (53.3, 40.3)])
+    pixels = transform(_camera_H(), field)
+    pixels[-2:] += [44., -25.]
+    fit = Homography.fit(field, pixels)
+    assert fit.inliers[:-2].all() and not fit.inliers[-2:].any()
+    assert np.isfinite(fit.H_inv).all()
+
+
 def test_points_on_the_horizon_come_back_as_nan_not_as_a_number():
     H = np.array([[1.0, 0, 0], [0, 1.0, 0], [1.0, 0, 0]])   # w = x, so x = 0 is at infinity
     out = transform(H, [[0.0, 5.0]])

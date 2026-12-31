@@ -56,7 +56,9 @@ def dlt_homography(src: Array, dst: Array) -> Array:
     for (x, y), (u, v) in zip(ns, nd):
         rows.append([-x, -y, -1, 0, 0, 0, u * x, u * y, u])
         rows.append([0, 0, 0, -x, -y, -1, v * x, v * y, v])
-    _, _, vt = np.linalg.svd(np.asarray(rows, dtype=float))
+    # Four points supply eight rows, so only the minimal case needs the
+    # extra right singular vector from a full decomposition.
+    _, _, vt = np.linalg.svd(np.asarray(rows, dtype=float), full_matrices=len(src) == 4)
     H = vt[-1].reshape(3, 3)
 
     H = np.linalg.inv(Td) @ H @ Ts
@@ -107,6 +109,24 @@ def _four_point_batch(src, dst):
     return fitted / np.where(abs(scale)>1e-12,scale,1.)[:,None,None]
 
 
+def _valid_quads(points: Array) -> Array:
+    """Reject repeated points and any collinear triple in each minimal sample.
+
+    A sideline and a numeral row supply many valid points but only a 2+2
+    split determines a unique projection. Compare doubled triangle area with
+    squared edge length so the tolerance works in both yards and pixels.
+    """
+    a, b, c, d = points.transpose(1, 0, 2)
+
+    def triangle(p, q, r):
+        u, v = q - p, r - p
+        area = np.abs(u[:, 0]*v[:, 1] - u[:, 1]*v[:, 0])
+        scale = np.sum(u*u + v*v, axis=1)
+        return area > 1e-7 * scale
+
+    return triangle(a,b,c) & triangle(a,b,d) & triangle(a,c,d) & triangle(b,c,d)
+
+
 def ransac_homography(
     src,
     dst,
@@ -124,11 +144,24 @@ def ransac_homography(
     """
     src, dst = _as_points(src), _as_points(dst)
     n = len(src)
+    if n != len(dst):
+        raise ValueError("src and dst must be the same length")
     if n < 4:
         raise ValueError(f"a homography needs at least 4 correspondences, got {n}")
     if n == 4:
+        if not (_valid_quads(src[None])[0] and _valid_quads(dst[None])[0]):
+            raise ValueError("a four-point fit requires four distinct points with no three collinear")
         H = dlt_homography(src, dst)
         return H, np.ones(4, dtype=bool)
+
+    # A noisy but consistent stripe grid may have no four-point subset that
+    # extrapolates across the entire frame. Check the all-point consensus
+    # before sampling, using exactly the same pixel tolerance as RANSAC.
+    if np.linalg.matrix_rank(src-src.mean(axis=0)) < 2 or np.linalg.matrix_rank(dst-dst.mean(axis=0)) < 2:
+        raise ValueError("collinear correspondences do not span a field plane")
+    full = dlt_homography(src, dst)
+    errors = np.linalg.norm(transform(full, src) - dst, axis=1)
+    all_fit = np.all(errors < threshold) and np.linalg.matrix_rank(full) == 3
 
     rng = np.random.default_rng(seed)
     best_H, best_inliers = None, np.zeros(n, dtype=bool)
@@ -142,11 +175,17 @@ def ransac_homography(
         count = min(iterations-done, width if done else 6)
         indices = np.array([rng.choice(n,size=4,replace=False) for _ in range(count)])
         done += count
+        indices = indices[_valid_quads(src[indices]) & _valid_quads(dst[indices])]
+        if not len(indices):
+            continue
+        # Even a perfect least-squares fit needs four independent landmarks.
+        if all_fit:
+            return full, np.ones(n, dtype=bool)
         try:
             models = _four_point_batch(src[indices],dst[indices])
         except np.linalg.LinAlgError:
             # One singular sample must not discard the rest of the batch.
-            models = np.full((count,3,3),np.nan)
+            models = np.full((len(indices),3,3),np.nan)
             for j,idx in enumerate(indices):
                 try:
                     models[j] = dlt_homography(src[idx],dst[idx])
@@ -157,6 +196,8 @@ def ransac_homography(
         xy = image[:,:,:2] / np.where(abs(w)<1e-9,np.nan,w)
         matches = np.sqrt(((xy-dst)**2).sum(axis=2)) < threshold
         counts = matches.sum(axis=1)
+        # An unstable solution must not win on one stripe alone.
+        counts[~np.take_along_axis(matches,indices,axis=1).all(axis=1)] = 0
         winner = counts.argmax()
         if counts[winner] > best_inliers.sum():
             best_H, best_inliers = models[winner],matches[winner]
@@ -164,9 +205,7 @@ def ransac_homography(
                 break
 
     if best_H is None or best_inliers.sum() < 4:
-        # Nothing consensual in the data. Fit everything and let the caller see the
-        # error rather than pretending a model was found.
-        return dlt_homography(src, dst), np.ones(n, dtype=bool)
+        raise ValueError("no non-collinear four-point field projection")
 
     # Refit on the consensus set — the four-point model that won is not the best
     # model over the points it agrees with.

@@ -40,6 +40,22 @@ namespace Hindsight
             }
 
             loader = GetComponent<PlayLoader>();
+            // Set the loopback endpoint before the HUD or any data source
+            // captures it. A benchmark supplies its own dedicated port.
+            var args = System.Environment.GetCommandLineArgs();
+            int flag = System.Array.IndexOf(args, "-hindsightPort");
+            if (flag >= 0 && System.Array.IndexOf(args, "-hindsightBenchmark") < 0)
+            {
+                if (flag+1 >= args.Length || !ushort.TryParse(args[flag+1], out var port) || port < 1024)
+                {
+                    Debug.LogError("[Hindsight] Expected -hindsightPort followed by a port from 1024 to 65535.");
+                    enabled = false;
+                    Application.Quit(2);
+                    return;
+                }
+                loader.UseLocalService(port);
+                Debug.Log($"[Hindsight] Using local service on port {port}");
+            }
             uploadBenchmark = UploadBenchmark.FromCommandLine(loader);
             playback = GetComponent<PlaybackController>();
             field = GetComponent<FieldBuilder>();

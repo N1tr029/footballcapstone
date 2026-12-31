@@ -6,10 +6,10 @@ The current Unity player opens the video library. Choose **Upload video** to
 review the original while tracking runs. Open the reconstructed clip when ready
 for synchronized film and 3D. See [film review and controls](film-review.md).
 Quit any earlier copy of Hindsight, then open
-`runs/varsity-desktop/Hindsight Desktop.app` for the local Apple Silicon
+`runs/varsity-desktop/behind-offense/Hindsight Desktop.app` for the local Apple Silicon
 build with the Varsity athletes and [scoreboard and defensive reads](film-review.md#review-the-game-situation).
 The previous desktop build remains at `runs/situation-film/Hindsight Desktop.app`.
-On Windows extract the entire local `runs/varsity-desktop/Hindsight-Desktop-Windows-x64.zip`
+On Windows extract the entire local `runs/varsity-desktop/Hindsight-Behind-Offense-Windows-x64.zip`
 and open `Hindsight Desktop/Hindsight.exe`. Keep the adjacent data folder with the executable.
 These local builds are separate from the published November preview.
 The [situational review check](film-situations.md) covers fresh uploads,
@@ -77,11 +77,30 @@ Build and package the preview:
 
 The Windows player builds with `./scripts/build_windows.sh` after installing the matching
 Windows Mono build module. Its native picker is implemented. Build its Python backend on
-Windows with `scripts/package_desktop.py runs/demo/Windows/Hindsight.exe`; the Windows
-local-analysis workflow produces a backend artifact and smoke-tests its API/model.
-Windows first-run vision setup uses the local Ollama runtime and Qwen3.5:9b.
-The Windows GUI still needs a real Windows launch test. Distribution previews are unsigned
-by a publisher; Developer ID signing/notarization and Windows signing remain release work.
+Windows with `python scripts/package_desktop.py runs/demo/Windows/Hindsight.exe`.
+The packaging script compiles the local Windows text reader using 64-bit Windows
+PowerShell, .NET Framework 4.8 and WinRT metadata. The reader checks yard numerals
+using fonts installed on the machine. Jersey and scoreboard recognition use
+Windows OCR and an installed language pack. Windows vision setup uses local
+Ollama and Qwen3.5:9b. The Windows analysis workflow produces a service artifact
+and tests its API, detector and reader. A full desktop distribution also needs
+the Unity player and local weights for YOLO11s, YOLO11x and SAM 2.1 tiny.
+Distribution previews lack publisher signing and macOS notarization.
+
+For a normal launch next to a development API on port 8000, use
+`Hindsight.exe -hindsightPort 8100` with an available local port from 1024 to
+65535. This changes the loopback port for this launch. It does not create a
+new application library. To time a new upload in a separate library, use
+Python 3.11 or newer from the repository root and specify an unused folder.
+
+```powershell
+python -m scripts.benchmark_desktop_upload "C:\Hindsight Desktop\Hindsight.exe" "C:\Film\play.mp4" "C:\Checks\run-01" --verify-shots
+```
+
+The benchmark starts the packaged service on its own port. It measures startup
+separately, verifies the upload hash and opens each shot in the player. A
+film-only result can still pass the transport check. Look for `hasTrack` and
+the 3D capture before reporting a completed reconstruction.
 
 ## Repository launch
 

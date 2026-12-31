@@ -12,6 +12,10 @@ The previous desktop build remains at `runs/situation-film/Hindsight Desktop.app
 On Windows extract the entire local `runs/varsity-desktop/Hindsight-Behind-Offense-Windows-x64.zip`
 and open `Hindsight Desktop/Hindsight.exe`. Keep the adjacent data folder with the executable.
 These local builds are separate from the published November preview.
+For the revised face, helmet and uniform, open **Hindsight Enhanced.command**
+on Mac or **Hindsight Enhanced.cmd** in the extracted Windows folder. The
+direct executable keeps the original athlete available for comparison.
+Both versions include the same camera controls.
 The [situational review check](film-situations.md) covers fresh uploads,
 the earlier saved film set and manual fallback.
 
@@ -161,7 +165,8 @@ ignored by git. Set `UNITY_EDITOR` or `HINDSIGHT_BUILD_PATH` to override their p
 To compare a locally authored athlete, start the executable with
 `-hindsightAthlete "/absolute/path/to/model"`. On Windows use a local drive
 path. Put the matching `Varsity.bytes` (HSA2) and `Folds.bytes` (HSF1) exports
-in that directory. The player logs which pair it loads. If either file fails
+in that directory. The [detailed athlete](../packages/replay-engine/hindsight/PlayerDetail)
+is a ready-to-use example. The player logs which pair it loads. If either file fails
 validation, it uses both packaged files. Omit the flag for normal reviews.
 
 In the editor, **Hindsight → Prepare Demo** generates the scene. Press Play with the

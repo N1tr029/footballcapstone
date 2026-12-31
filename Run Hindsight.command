@@ -50,7 +50,13 @@ for candidate in "$repo_dir/runs/varsity-desktop/Hindsight Desktop.app" \
   fi
 done
 if [[ -d "$desktop" ]]; then
-  open "$desktop"
+  detail="$repo_dir/packages/replay-engine/hindsight/PlayerDetail"
+  if [[ "$desktop" == "$repo_dir/runs/varsity-desktop/behind-offense/Hindsight Desktop.app" &&
+        -f "$detail/Varsity.bytes" && -f "$detail/Folds.bytes" ]]; then
+    open "$desktop" --args -hindsightAthlete "$detail"
+  else
+    open "$desktop"
+  fi
 else
   echo "Browser review desk opened. Unity opens too; activate its license before the first build."
   open -a '/Applications/Unity/Hub/Editor/6000.6.3f1/Unity.app' \

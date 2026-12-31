@@ -1,4 +1,4 @@
-"""The native helper's transport is testable on POSIX without Apple Vision."""
+"""Exercise both native transports with a local helper, including Windows CRLF."""
 import json
 import os
 import sys
@@ -14,7 +14,11 @@ pytestmark = pytest.mark.skipif(os.name != "posix", reason="Vision uses POSIX pi
 
 
 @pytest.fixture
-def helper(tmp_path):
+def helper(tmp_path, request, monkeypatch):
+    selectable = getattr(request, "param", True)
+    monkeypatch.setattr(jerseys._VisionSession, "selectable", selectable)
+    if not selectable:
+        monkeypatch.setenv("TEST_OCR_CRLF", "1")
     path = tmp_path / "fake-ocr"
     path.write_text(f"#!{sys.executable}\n" + r"""
 import json, os, sys
@@ -29,7 +33,7 @@ def recognize(data):
     print(json.dumps([{"number": 42, "confidence": .95, "length": len(image)}]), flush=True)
 
 if stream and mode != "legacy":
-    print("jersey-ocr-v1", flush=True)
+    print("jersey-ocr-v1", end="\r\n" if os.getenv("TEST_OCR_CRLF") else "\n", flush=True)
     for line in sys.stdin:
         if mode == "crash":
             sys.exit(1)
@@ -43,6 +47,7 @@ else:
     return path
 
 
+@pytest.mark.parametrize("helper", [True, False], indirect=True)
 def test_stream_handles_large_requests_and_reaps_worker_on_cancellation(helper):
     with pytest.raises(RuntimeError, match="cancelled"):
         with jerseys.native_session(helper) as session:
@@ -58,6 +63,7 @@ def test_stream_handles_large_requests_and_reaps_worker_on_cancellation(helper):
 
 
 @pytest.mark.parametrize("mode", ["legacy", "crash"])
+@pytest.mark.parametrize("helper", [True, False], indirect=True)
 def test_old_or_exited_helper_retries_current_crop_and_stops_probing(helper, monkeypatch, mode):
     monkeypatch.setenv("TEST_OCR_MODE", mode)
     with jerseys.native_session(helper) as session:
@@ -66,6 +72,16 @@ def test_old_or_exited_helper_retries_current_crop_and_stops_probing(helper, mon
             assert json.loads(session.read(data))[0]["length"] == len(image)
         assert session.worker is None
     assert helper.with_suffix(".starts").read_text().splitlines() == ["stream", "single", "single"]
+
+
+@pytest.mark.parametrize("helper", [False], indirect=True)
+def test_windows_pipe_supports_scoreboard_payloads(helper):
+    pytest.importorskip("cv2")
+    from gridiron_tracking.scoreboard import _captions
+    with jerseys.native_session(helper) as session:
+        for _ in range(2):
+            assert _captions(np.zeros((223, 1800, 3), np.uint8), session, None)[0]["number"] == 42
+    assert helper.with_suffix(".starts").read_text().splitlines() == ["stream"]
 
 
 def test_jersey_consensus_uses_one_process_across_independent_frames(helper, monkeypatch, tmp_path):

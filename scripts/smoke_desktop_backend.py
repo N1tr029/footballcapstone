@@ -3,8 +3,25 @@ from pathlib import Path
 import argparse,json,subprocess,tempfile,time,urllib.request,sys
 
 
+def check_reader(executable):
+    import base64
+    import cv2
+    import numpy as np
+    helper = executable.parent / '_internal' / ('jersey-ocr.exe' if sys.platform=='win32' else 'jersey-ocr')
+    assert helper.is_file(), f'Missing packaged text reader: {helper}'
+    ok, image = cv2.imencode('.png', np.zeros((128, 240, 3), np.uint8))
+    assert ok
+    crops = [json.dumps(dict(png=base64.b64encode(image).decode(), scoreboard=caption))
+             for caption in (False, True)]
+    result = subprocess.run([str(helper), '--stream'], input=('\n'.join(crops)+'\n').encode(),
+                            capture_output=True, timeout=30, check=True)
+    header, number, caption = result.stdout.splitlines()
+    assert header == b'jersey-ocr-v1' and json.loads(number) == [] and json.loads(caption) == []
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('executable',type=Path);parser.add_argument('--port',type=int,default=8021);args=parser.parse_args()
+    check_reader(args.executable.resolve())
     with tempfile.TemporaryDirectory(prefix='hindsight-package-') as directory:
         folder=Path(directory);log=(folder/'backend.log').open('w')
         subprocess.run([str(args.executable.resolve()),'--data-dir',str(folder/'preflight'),

@@ -6,6 +6,7 @@ A single confident digit from a folded jersey is not an identity observation.
 from __future__ import annotations
 
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from contextlib import contextmanager
 import os
 import csv
@@ -62,19 +63,41 @@ def native_binary(cache_dir):
 
 
 def _read_once(binary, payload):
-    result = subprocess.run([str(binary)], input=payload, capture_output=True, timeout=10, check=False)
+    result = subprocess.run([str(binary)], input=payload, capture_output=True, timeout=10, check=False,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return result.stdout if result.returncode == 0 else b"[]"
 
 
 class _VisionSession:
-    """One synchronous line-delimited Vision worker per calibration or jersey pass."""
+    """One line-delimited OCR worker per calibration, jersey or scoreboard pass."""
+
+    # Windows select() accepts sockets only, not the child's stdio pipes.
+    selectable = os.name == "posix"
 
     def __init__(self, binary):
         self.binary = binary
         self.worker = None
         self.legacy = False
+        self.io = None
+
+    def _blocking_exchange(self, payload):
+        if payload:
+            self.worker.stdin.write(payload)
+            self.worker.stdin.flush()
+        line = self.worker.stdout.readline(1024 * 1024)
+        if not line.endswith(b"\n"):
+            raise EOFError
+        return line
 
     def _exchange(self, payload, timeout):
+        if self.io is not None:
+            try:
+                return self.io.submit(self._blocking_exchange, payload).result(timeout=timeout)
+            except FutureTimeout:
+                # Unblock both a full input pipe and an unresponsive reader
+                # before closing the buffered streams on the caller's thread.
+                self.worker.kill()
+                raise TimeoutError("OCR exchange timed out") from None
         # Full-width paint crops can exceed the pipe capacity. Bound both the
         # write and the complete response with the same per-image deadline.
         deadline = time.monotonic() + timeout
@@ -100,10 +123,15 @@ class _VisionSession:
                 if self.worker is None:
                     self.worker = subprocess.Popen(
                         [str(self.binary), "--stream"], stdin=subprocess.PIPE,
-                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
+                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                        bufsize=0 if self.selectable else -1,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
-                    os.set_blocking(self.worker.stdin.fileno(), False)
-                    if self._exchange(b"", 1) != b"jersey-ocr-v1\n":
+                    if self.selectable:
+                        os.set_blocking(self.worker.stdin.fileno(), False)
+                    else:
+                        self.io = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ocr-pipe")
+                    if self._exchange(b"", 3).rstrip(b"\r\n") != b"jersey-ocr-v1":
                         raise ValueError("Unsupported OCR protocol")
                 return self._exchange(payload + b"\n", 10)
             except (OSError, EOFError, ValueError):
@@ -116,6 +144,9 @@ class _VisionSession:
     def close(self):
         if self.worker is None:
             return
+        if self.io is not None:
+            self.io.shutdown(wait=True)
+            self.io = None
         with self.worker as worker:
             worker.stdin.close()
             try:
@@ -128,7 +159,7 @@ class _VisionSession:
 @contextmanager
 def native_session(binary):
     """Start lazily, and reap the helper even after early success or cancellation."""
-    if not binary or os.name != "posix" or isinstance(binary, _VisionSession):
+    if not binary or isinstance(binary, _VisionSession):
         yield binary
         return
     session = _VisionSession(binary)

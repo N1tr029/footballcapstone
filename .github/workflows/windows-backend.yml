@@ -1,7 +1,7 @@
 name: Windows local analysis bundle
 on:
   push:
-    branches: [codex/end-to-end-demo]
+    branches: [codex/end-to-end-demo, codex/varsity-desktop]
     paths: ["apps/**", "packages/tracking/**", "packages/counterfactual/**", "scripts/package_desktop.py", "scripts/smoke_desktop_backend.py", ".github/workflows/windows-backend.yml"]
   workflow_dispatch:
 permissions:

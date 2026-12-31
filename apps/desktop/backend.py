@@ -28,7 +28,7 @@ def main():
     os.environ['FOOTBALL_MODEL_CACHE']=str(args.data_dir/'models/hub')
     os.environ.setdefault('FOOTBALL_LOCAL_MODELS_DIR',str(args.data_dir/'models'))
     if sys.platform!='darwin':os.environ.setdefault('FOOTBALL_VISION_MODEL','ollama:qwen3.5:9b')
-    ocr=root/'jersey-ocr'
+    ocr=root/('jersey-ocr.exe' if sys.platform=='win32' else 'jersey-ocr')
     if ocr.is_file():os.environ['HINDSIGHT_JERSEY_OCR']=str(ocr)
     os.environ['PATH']=os.pathsep.join([str(root),str(Path(sys.executable).parent),os.environ.get('PATH','')])
     for package in ('apps/api','packages/tracking','packages/counterfactual'):

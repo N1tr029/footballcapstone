@@ -14,12 +14,12 @@ import sqlite3
 from statistics import mean
 
 from .audit_tracking_visibility import audit
-from .benchmark_desktop_upload import file_hash, run
+from .benchmark_desktop_upload import desktop_paths, file_hash, run
 from .compare_tracking_runs import jobs
 
 
 def load_manifest(path):
-    cases = json.loads(path.read_text())
+    cases = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(cases, list) or not cases:
         raise ValueError("expected a nonempty list of films")
     ids, sources, groups = set(), set(), {}
@@ -219,11 +219,14 @@ def split_summary(rows):
 
 
 def build_hashes(app):
-    contents = app / "Contents"
-    return {path: file_hash(contents / path) for path in (
-        "_CodeSignature/CodeResources", "Resources/Data/Managed/Assembly-CSharp.dll",
-        "Resources/Backend/HindsightBackend", "Resources/Backend/_internal/resources/data/models/yolo11s.pt",
-        "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib")}
+    player, data, backend = desktop_paths(app)
+    windows = player.suffix.lower() == ".exe"
+    root = player.parent if windows else app / "Contents"
+    resources = backend.parent / "_internal/resources"
+    files = (player if windows else root / "_CodeSignature/CodeResources",
+             data / "Managed/Assembly-CSharp.dll", backend, resources / "data/models/yolo11s.pt",
+             resources / "packages/tracking/models/carrier.joblib")
+    return {path.relative_to(root).as_posix(): file_hash(path) for path in files}
 
 
 def check_inputs(baseline, rows):

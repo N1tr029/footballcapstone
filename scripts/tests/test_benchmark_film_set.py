@@ -7,6 +7,23 @@ import pytest
 from scripts import benchmark_film_set as bench
 
 
+def test_windows_player_paths_and_fingerprints(tmp_path):
+    root = tmp_path / "Hindsight Desktop"
+    player = root / "Hindsight.exe"
+    data = root / "Hindsight_Data"
+    backend = data / "Backend/HindsightBackend.exe"
+    resources = backend.parent / "_internal/resources"
+    for path in (player, data / "Managed/Assembly-CSharp.dll", backend,
+                 resources / "data/models/yolo11s.pt", resources / "packages/tracking/models/carrier.joblib"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"test")
+    assert bench.desktop_paths(root) == bench.desktop_paths(player) == (player, data, backend)
+    before = bench.build_hashes(root)
+    assert len(before) == 5 and before == bench.build_hashes(player)
+    (data / "Managed/Assembly-CSharp.dll").write_bytes(b"updated")
+    assert bench.build_hashes(player) != before
+
+
 def case(tmp_path, name="a", *, game="game", split="development", data=None):
     film = tmp_path / (name + ".mp4")
     film.write_bytes(data or name.encode())

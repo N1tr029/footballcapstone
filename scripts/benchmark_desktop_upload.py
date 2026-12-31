@@ -1,9 +1,10 @@
-"""Time film selection through split view in a packaged Mac player.
+"""Time film selection through split view in a packaged Mac or Windows player.
 
 Example:
     .venv/bin/python scripts/benchmark_desktop_upload.py \
         "runs/demo/Hindsight Desktop.app" film.mp4 runs/fresh-nfl
 Creates a new local library. The user library and original film are not modified.
+On Windows pass Hindsight.exe or its containing folder in place of the .app.
 """
 import argparse
 import hashlib
@@ -33,11 +34,19 @@ def stop(process):
             process.wait()
 
 
+def desktop_paths(app):
+    if app.suffix.lower() == ".exe" or (app / "Hindsight.exe").is_file():
+        player = app if app.suffix.lower() == ".exe" else app / "Hindsight.exe"
+        data = player.with_name(player.stem + "_Data")
+        return player, data, data / "Backend/HindsightBackend.exe"
+    root = app / "Contents"
+    return root / "MacOS/Hindsight", root / "Resources/Data", root / "Resources/Backend/HindsightBackend"
+
+
 def run(app, film, directory, timeout, verify_shots=False):
-    backend = app / "Contents/Resources/Backend/HindsightBackend"
-    player = app / "Contents/MacOS/Hindsight"
+    player, _, backend = desktop_paths(app)
     if not all(p.is_file() for p in (backend, player, film)):
-        raise ValueError("A packaged Apple Silicon desktop app and a source video are required")
+        raise ValueError("A packaged Mac or Windows desktop app and a source video are required")
     directory.mkdir(parents=True, exist_ok=False)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -73,7 +82,7 @@ def run(app, film, directory, timeout, verify_shots=False):
                 deadline = time.monotonic() + timeout
                 previous = ""
                 while time.monotonic() < deadline:
-                    log = viewer.read_text(errors="replace") if viewer.is_file() else ""
+                    log = viewer.read_text(encoding="utf-8", errors="replace") if viewer.is_file() else ""
                     events = "\n".join(line for line in log.splitlines() if "[Upload timing]" in line)
                     if events != previous:
                         print(events[len(previous):].strip(), flush=True)

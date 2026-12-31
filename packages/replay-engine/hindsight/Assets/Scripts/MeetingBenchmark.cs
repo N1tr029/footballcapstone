@@ -182,6 +182,9 @@ namespace Hindsight
                 UnityEngine.Object.Destroy(photo);
                 Check(rig.ActiveCamera.isActiveAndEnabled && Mathf.Abs(player.CurrentFrame-frame) < .01f, name);
             }
+            await Capture("offense",track.SnapIndex-2,CameraRig.View.Offense,-1);
+            await Capture("read",track.Throw.Start-3,CameraRig.View.Offense,-1);
+            await Capture("pursuit",76,CameraRig.View.Offense,-1);
             await Capture("formation", track.SnapIndex, CameraRig.View.TopDown, -1);
             await Capture("sideline", track.Throw.End, CameraRig.View.Broadcast, -1);
             room.ToggleFocus();

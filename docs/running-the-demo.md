@@ -33,8 +33,11 @@ uploaded files and their clips. It starts in Video uploads. The current-selectio
 always shows the game or video and its play/clip; opening a model alternative retains
 that identity. **Settings & help** contains model setup and an explicit example-video action.
 
-The native **Camera view** panel offers **Overhead**, **Sideline**, **Player POV** and
-**Follow player** directly. The player picker appears in the latter two views.
+The native **Camera view** panel opens **Behind offense** above the backfield.
+Use the arrows to slide or change height, **Swap angle** to look from behind the
+defense and **Behind offense** again to reset. **Overhead**, **Sideline**,
+**Player POV** and **Follow player** remain available. The player picker appears
+in the latter two views.
 **Show suggested play** reviews the selected play; **Back to original play** returns to it.
 **Read suggested play** opens a saved written recommendation when no alternate animation exists.
 Unavailable suggestions show the missing evidence beside a disabled action. **Watch original
@@ -135,6 +138,12 @@ TextMeshPro essential resources, generates and saves `Assets/Scenes/Hindsight.un
 runs the actual Unity JSON/timeline checks, and builds `runs/demo/Hindsight Desktop.app`.
 It writes `runs/demo/unity-build.log`. Build output and generated native binaries are
 ignored by git. Set `UNITY_EDITOR` or `HINDSIGHT_BUILD_PATH` to override their paths.
+
+To compare a locally authored athlete, start the executable with
+`-hindsightAthlete "/absolute/path/to/model"`. On Windows use a local drive
+path. Put the matching `Varsity.bytes` (HSA2) and `Folds.bytes` (HSF1) exports
+in that directory. The player logs which pair it loads. If either file fails
+validation, it uses both packaged files. Omit the flag for normal reviews.
 
 In the editor, **Hindsight → Prepare Demo** generates the scene. Press Play with the
 API running. The app bar offers **Data**, **Video uploads**, **Upload video** and

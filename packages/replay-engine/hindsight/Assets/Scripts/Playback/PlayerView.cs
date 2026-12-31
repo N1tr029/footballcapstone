@@ -102,14 +102,15 @@ namespace Hindsight.Playback
                     animator.gameObject.SetActive(false);
                     skin = new AthleteSkin(transform);
                 }
-                BuildScale = lineman ? new Vector3(1.165f,1,1.13f) :
+                BuildScale = lineman ? Local(AthleteMotion.LineBuild) :
                     info.position is "TE" or "LB" or "ILB" or "OLB" ? new Vector3(1.09f,1,1.06f) : Vector3.one;
                 if (string.IsNullOrWhiteSpace(info.position) && info.padScale > 0)
                 {
                     float width = Mathf.Clamp(info.padScale * (lowStance ? 1.13f : 1.045f), .95f, 1.24f);
                     BuildScale = new Vector3(width,1,Mathf.Lerp(1,width,.75f));
                 }
-                Athlete = AthleteTrack.Build(timeline, player, lineman);
+                Athlete = AthleteTrack.Build(timeline, player, lineman,
+                    new System.Numerics.Vector3(BuildScale.x,BuildScale.y,BuildScale.z));
                 skin.Dress(kit,info.DisplayNumber,BuildScale);
                 skin.SetVisible(!hiddenByCamera && !offCamera);
             }

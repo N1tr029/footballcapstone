@@ -87,7 +87,11 @@ can have a timing offset, so verify key moments against the source.
    **0.25x** or **0.5x** to inspect a release or contact.
 3. Press **V** to switch between footage, split view and 3D replay. **F** hides
    the analysis panel and lower tray. Press **F** again to bring them back.
-4. Click a player in **Sideline** or **Overhead** to see their recent path.
+4. The replay opens **Behind offense**. It frames the formation from above
+   the backfield, then follows the play downfield. Use the arrows to slide
+   across the field or change height. **Swap angle** looks back at the offense
+   from the defense. Click **Behind offense** again to reset the camera.
+   Click a player in **Sideline** or **Overhead** to see their recent path.
    Click again to clear it. **Labels** displays identities when available.
    **C** cycles through the available angles. **Player POV** and **Follow player**
    let you select a subject. In **Follow player**, use the left and right arrows

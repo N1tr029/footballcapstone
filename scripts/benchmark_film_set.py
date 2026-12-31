@@ -226,6 +226,9 @@ def build_hashes(app):
     files = (player if windows else root / "_CodeSignature/CodeResources",
              data / "Managed/Assembly-CSharp.dll", backend, resources / "data/models/yolo11s.pt",
              resources / "packages/tracking/models/carrier.joblib")
+    reader = resources.parent / "jersey-ocr.exe"
+    if windows and reader.is_file():
+        files += (reader,)
     return {path.relative_to(root).as_posix(): file_hash(path) for path in files}
 
 

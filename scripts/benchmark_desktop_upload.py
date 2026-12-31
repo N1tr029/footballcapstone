@@ -54,8 +54,12 @@ def run(app, film, directory, timeout, verify_shots=False):
     base = f"http://127.0.0.1:{port}"
     viewer = directory / "viewer.log"
     started = time.monotonic()
+    service_env = dict(os.environ)
+    reader = backend.parent / "_internal/jersey-ocr.exe"
+    if backend.suffix.lower() == ".exe" and reader.is_file():
+        service_env["HINDSIGHT_JERSEY_OCR"] = str(reader.resolve())
     server = subprocess.Popen([backend, "--port", str(port), "--data-dir", directory,
-                               "--log-file", directory / "backend.log"])
+                               "--log-file", directory / "backend.log"], env=service_env)
     try:
         for _ in range(240):
             if server.poll() is not None:

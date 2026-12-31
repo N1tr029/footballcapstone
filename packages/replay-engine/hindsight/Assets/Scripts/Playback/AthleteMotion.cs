@@ -69,7 +69,9 @@ namespace Hindsight.Playback
             return Quaternion.Normalize(new Quaternion(Vector3.Cross(a,b),w));
         }
 
-        public AthleteMotion(Sample[] track, float fps, int snapFrame, bool lineman, int seed)
+        public static readonly Vector3 LineBuild = new Vector3(1.105f,1,1.075f);
+
+        public AthleteMotion(Sample[] track, float fps, int snapFrame, bool lineman, int seed, Vector3? build=null)
         {
             // A few forecast tracks teleport. Limit only the internal stride
             // reference, never the view's recorded world position or ball offset.
@@ -134,7 +136,7 @@ namespace Hindsight.Playback
             }
             LoadTorso();
             AlignPlants();
-            LocatePushOffs(track);
+            LocatePushOffs(track,build ?? (line ? LineBuild : Vector3.One));
         }
 
         // Integrate a critically damped pitch and roll response in play time.
@@ -209,7 +211,7 @@ namespace Hindsight.Playback
         // Sample only strong cuts when preparing a track. Keep the release
         // in the original field coordinates, even if the stride reference
         // was smoothed. Seeking back to an instant reproduces the same spray.
-        void LocatePushOffs(Sample[] track)
+        void LocatePushOffs(Sample[] track, Vector3 build)
         {
             int count=0;
             for(int k=0;k<pushes.Count;k++)
@@ -231,8 +233,7 @@ namespace Hindsight.Playback
                     float t=frame-i;
                     var center=Vector3.Lerp(track[i].Center,track[i+1].Center,t);
                     float yaw=track[i].Heading+t*Angle(track[i+1].Heading-track[i].Heading);
-                    var toe=boot.At(FrontStud);
-                    if(line) toe*=new Vector3(1.165f,1,1.13f);
+                    var toe=boot.At(FrontStud)*build;
                     toe=center+Rotate(toe,yaw);
                     toe.Y=.018f;
                     var exit=At(frame+.08f*hz).Center-At(frame).Center;
@@ -320,7 +321,7 @@ namespace Hindsight.Playback
             local+=pivot*(1-free);
             float clearance=lift*(.112f+.33f*Clamp(speed/8))+.075f*toeOff*free+.055f*landing;
             local.Y=.092f+Math.Max(pivot.Y,local.Y+clearance);
-            var rest=new Vector3(s*(.128f+.091f*crouch),.092f,s*.075f*crouch);
+            var rest=new Vector3(s*(.128f+.075f*crouch),.092f,s*.119f*crouch);
             return Vector3.Lerp(rest,local,moving);
         }
 
@@ -426,13 +427,15 @@ namespace Hindsight.Playback
             var pressure=Rotate(now.Pressure,-now.Heading);
             float contact=Clamp(pressure.Length());
             float ready=Clamp(1-(frame-snap)/(.42f*hz));
-            float crouch=Clamp((line? .82f:.32f)*ready+.17f*(1-active)+.53f*contact);
+            // Lower pads into a staggered football stance without dropping
+            // every lineman into a deep squat before the snap.
+            float crouch=Clamp((line? .57f:.20f)*ready+.10f*(1-active)+.46f*contact);
             // Lower the center of mass on entry, then extend the loaded knee
             // on exit. Braking and backpedaling remain different postures.
             float sink=.115f*cut+.071f*move.Brake+.055f*move.Back+.052f*lateral;
-            float dip=Math.Min(.153f,sink)*(1-crouch)+.068f+.205f*crouch+.085f*now.SnapHand+.043f*active*(1-Sq(wave));
+            float dip=Math.Min(.153f,sink)*(1-crouch)+.055f+.172f*crouch+.083f*now.SnapHand+.043f*active*(1-Sq(wave));
             float bank=Clamp(move.Bank+.18f*pressure.X,-.39f,.39f);
-            float lean=Clamp(.105f-.195f*move.Back-.09f*lateral+.075f*move.Drive+.24f*now.SnapHand+.67f*crouch+.24f*run+move.Pitch-.2f*pressure.Z,-.19f,.97f);
+            float lean=Clamp(.105f-.195f*move.Back-.09f*lateral+.075f*move.Drive+.24f*now.SnapHand+.70f*crouch+.24f*run+move.Pitch-.2f*pressure.Z,-.19f,.97f);
             float yaw=Clamp((float)Math.Atan2(v.X,Math.Abs(v.Z)+.6f)*.43f,-.52f,.52f);
             var hips=new Joint(new Vector3(.018f*wave+.044f*move.Cut,1.01f-dip,-.103f*crouch-.052f*move.Brake)-pressure*.044f,
                 Turn(yaw+.12f*wave,.08f*crouch,bank*.22f));

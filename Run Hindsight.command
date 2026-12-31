@@ -43,10 +43,12 @@ if [[ "${1:-}" == "--api-only" ]]; then
 fi
 open "http://127.0.0.1:8000/demo"
 desktop="$repo_dir/runs/demo/Hindsight Desktop.app"
-varsity="$repo_dir/runs/varsity-desktop/Hindsight Desktop.app"
-if [[ -x "$varsity/Contents/MacOS/Hindsight" && "$varsity" -nt "$desktop" ]]; then
-  desktop="$varsity"
-fi
+for candidate in "$repo_dir/runs/varsity-desktop/Hindsight Desktop.app" \
+                 "$repo_dir/runs/varsity-desktop/behind-offense/Hindsight Desktop.app"; do
+  if [[ -x "$candidate/Contents/MacOS/Hindsight" && "$candidate" -nt "$desktop" ]]; then
+    desktop="$candidate"
+  fi
+done
 if [[ -d "$desktop" ]]; then
   open "$desktop"
 else

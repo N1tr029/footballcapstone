@@ -22,6 +22,9 @@ def test_windows_player_paths_and_fingerprints(tmp_path):
     assert len(before) == 5 and before == bench.build_hashes(player)
     (data / "Managed/Assembly-CSharp.dll").write_bytes(b"updated")
     assert bench.build_hashes(player) != before
+    reader = resources.parent / "jersey-ocr.exe"
+    reader.write_bytes(b"ocr")
+    assert bench.build_hashes(player)["Hindsight_Data/Backend/_internal/jersey-ocr.exe"] == bench.file_hash(reader)
 
 
 def case(tmp_path, name="a", *, game="game", split="development", data=None):

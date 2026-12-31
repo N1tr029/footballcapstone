@@ -6,9 +6,10 @@ using UnityEngine;
 namespace Hindsight.Cameras
 {
     /// <summary>
-    /// Four views, cycled with Next():
+    /// Five replay views, cycled with Next():
     ///   TopDown      orthographic, frames the whole field
-    ///   Broadcast    sideline view that follows play in both axes (default)
+    ///   Broadcast    sideline view that follows play in both axes
+    ///   Offense      wide downfield view behind the pocket (default)
     ///   FirstPerson  from the followed player's head, looking along their body orientation
     ///   ThirdPerson  close behind and above the followed player
     /// The first- and third-person views follow the ball carrier by default, and ride behind
@@ -18,7 +19,7 @@ namespace Hindsight.Cameras
     [DefaultExecutionOrder(-100)] // position cameras before billboards read them
     public class CameraRig : MonoBehaviour
     {
-        public enum View { TopDown, Broadcast, FirstPerson, ThirdPerson }
+        public enum View { TopDown, Broadcast, FirstPerson, ThirdPerson, Offense }
 
         [Header("Top-down")]
         [Tooltip("Yards of space kept around the field.")]
@@ -66,8 +67,8 @@ namespace Hindsight.Cameras
         public Camera TopDown { get; private set; }
         public Camera Broadcast { get; private set; }
         public Camera Follow { get; private set; }
-        public Camera ActiveCamera => Current switch { View.TopDown => TopDown, View.Broadcast => Broadcast, _ => Follow };
-        public bool BroadcastFromFarSideline => broadcastFromFarSideline;
+        public Camera ActiveCamera => Current switch { View.TopDown => TopDown, View.Broadcast or View.Offense => Broadcast, _ => Follow };
+        public bool BroadcastFromFarSideline => Current == View.Offense ? reverseOffense : broadcastFromFarSideline;
 
         /// <summary>nflId the follow views are pinned to, or 0 to follow the ball.</summary>
         public long FollowedPlayerId { get; private set; }
@@ -88,6 +89,10 @@ namespace Hindsight.Cameras
         float broadcastZoomFactor = 1f;
         float orbit, elevation;
         float playerZoom = 1f;
+        float offenseZoom = 1f, offenseSide, offenseHeight;
+        Vector2 formationCenter;
+        float formationWidth, backfieldDepth;
+        bool reverseOffense;
         Vector3[] sidelineSubjects; // field x, field y, availability of a ball or carrier
 
         int followedIndex = -1;        // index into Timeline.Players, -1 = follow the ball
@@ -120,7 +125,7 @@ namespace Hindsight.Cameras
             Follow = CreateCamera("FollowCamera");
             Follow.orthographic = false;
 
-            SetView(View.Broadcast);
+            SetView(View.Offense);
         }
 
         void OnDestroy()
@@ -136,7 +141,7 @@ namespace Hindsight.Cameras
             target = followTarget;
         }
 
-        /// <summary>Cycle top-down > broadcast > first person > third person.</summary>
+        /// <summary>Cycle through all replay cameras.</summary>
         public void Next(int direction = 1)
         {
             int count = Enum.GetValues(typeof(View)).Length;
@@ -150,10 +155,16 @@ namespace Hindsight.Cameras
                 orbit = elevation = 0;
                 playerZoom = 1f;
             }
+            if (view == View.Offense && Current == view)
+            {
+                offenseZoom = 1f;
+                offenseSide = offenseHeight = 0;
+                reverseOffense = false;
+            }
             Current = view;
             contactCloseUp = false;
             TopDown.gameObject.SetActive(view == View.TopDown);
-            Broadcast.gameObject.SetActive(view == View.Broadcast);
+            Broadcast.gameObject.SetActive(view is View.Broadcast or View.Offense);
             Follow.gameObject.SetActive(IsFollowView);
             Follow.fieldOfView = view == View.FirstPerson ? firstPersonFov : thirdPersonFov;
             Follow.nearClipPlane = view == View.FirstPerson ? 0.05f : 0.3f;
@@ -165,6 +176,12 @@ namespace Hindsight.Cameras
         /// <summary>Move the sideline camera to the opposite sideline while keeping the same play target.</summary>
         public void SwapSidelineAngle()
         {
+            if (Current == View.Offense)
+            {
+                reverseOffense = !reverseOffense;
+                offenseSide = 0;
+                return;
+            }
             if (Current != View.Broadcast) return;
             broadcastFromFarSideline = !broadcastFromFarSideline;
             broadcastPanY = -broadcastPanY;
@@ -175,7 +192,9 @@ namespace Hindsight.Cameras
         {
             if (direction == 0) return;
             float step = 5f * Mathf.Sign(direction);
-            if (Current == View.ThirdPerson)
+            if (Current == View.Offense)
+                offenseSide = Mathf.Clamp(offenseSide + .5f*step,-18f,18f);
+            else if (Current == View.ThirdPerson)
                 orbit = Mathf.Repeat(orbit + 30f * Mathf.Sign(direction), 360f);
             else if (Current == View.TopDown)
                 topDownPanX = Mathf.Clamp(topDownPanX + step, -FieldBuilder.Length / 2f, FieldBuilder.Length / 2f);
@@ -191,7 +210,9 @@ namespace Hindsight.Cameras
         {
             if (direction == 0) return;
             float step = 5f * Mathf.Sign(direction);
-            if (Current == View.ThirdPerson)
+            if (Current == View.Offense)
+                offenseHeight = Mathf.Clamp(offenseHeight + .3f*step,-4.5f,9f);
+            else if (Current == View.ThirdPerson)
                 elevation = Mathf.Clamp(elevation + .45f * Mathf.Sign(direction),-1.65f,3f);
             else if (Current == View.TopDown)
                 topDownPanZ = Mathf.Clamp(topDownPanZ + step, -FieldBuilder.Width / 2f, FieldBuilder.Width / 2f);
@@ -203,7 +224,9 @@ namespace Hindsight.Cameras
         {
             if (direction == 0) return;
             float factor = direction > 0 ? 0.86f : 1f / 0.86f;
-            if (Current == View.ThirdPerson)
+            if (Current == View.Offense)
+                offenseZoom = Mathf.Clamp(offenseZoom*factor,.58f,1.65f);
+            else if (Current == View.ThirdPerson)
                 playerZoom = Mathf.Clamp(playerZoom * factor, .49f, 2f);
             else if (Current == View.TopDown)
                 topDownZoomFactor = Mathf.Clamp(topDownZoomFactor * factor, 0.45f, 2.5f);
@@ -250,6 +273,7 @@ namespace Hindsight.Cameras
             heading = AttackDirection(timeline) * 90f;
             if (timeline == null) target = null;
             sidelineSubjects = BuildSidelineSubjects(timeline);
+            ReadFormation(timeline);
             snapReceiver = FindSnapReceiver(timeline);
             // Detector IDs repeat across uploads. Never hand a pinned player
             // to an unrelated clip just because it also has a p01.
@@ -276,7 +300,68 @@ namespace Hindsight.Cameras
             TopDown.transform.position = topDownPosition;
 
             if (Current == View.Broadcast) UpdateBroadcast();
+            if (Current == View.Offense) UpdateOffense();
             if (IsFollowView) UpdateFollow();
+        }
+
+        // Frame from the spread of the observed formation, leaving the
+        // measured roots alone. A lone stray track cannot force a stadium-wide shot.
+        void ReadFormation(PlayTimeline t)
+        {
+            formationWidth = 14f;
+            backfieldDepth = 5f;
+            if (t == null) return;
+            int f = t.SnapIndex;
+            Vector2 spot = t.BallVisible(f) ? t.BallPosition(f) : FocusAt(t, f);
+            if (t.Play.lineOfScrimmage > 0f && Mathf.Abs(t.Play.lineOfScrimmage-spot.x) < 9f)
+                spot.x = t.Play.lineOfScrimmage;
+            float left = spot.y, right = spot.y;
+            float direction = AttackDirection(t);
+            for (int i=0; i<t.Players.Length; i++)
+            {
+                if (!t.PlayerObserved(i,f)) continue;
+                Vector2 point = t.PlayerPosition(i,f);
+                float depth = (spot.x-point.x)*direction;
+                if (depth < -6f || depth > 10f || point.y < 0f || point.y > FieldBuilder.Width) continue;
+                left = Mathf.Min(left,point.y);
+                right = Mathf.Max(right,point.y);
+                backfieldDepth = Mathf.Max(backfieldDepth,depth);
+            }
+            spot.y += Mathf.Clamp((left+right)*.5f-spot.y,-3.25f,3.25f);
+            formationWidth = Mathf.Clamp(Mathf.Max(right-spot.y,spot.y-left)+1.5f,14f,22f);
+            formationCenter = spot;
+        }
+
+        void UpdateOffense()
+        {
+            PlayTimeline t = playback?.Timeline;
+            if (t == null || sidelineSubjects == null || sidelineSubjects.Length == 0) return;
+            float advance = AttackDirection(t);
+            float direction = reverseOffense ? -advance : advance;
+            float f = playback.CurrentFrame;
+            float radius = Mathf.Max(1.6f,t.FrameRate*.48f);
+            Vector3 path = SidelineSample(f,radius);
+            Vector2 lead = SidelineSample(f+radius,radius) - SidelineSample(f-radius,radius);
+            float live = Mathf.SmoothStep(0f,1f,(f-t.SnapIndex)/(t.FrameRate*1.22f));
+            float flight = ThrowArc.HeightAt(t.Throw,f);
+            float attack = Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(-2f,7f,
+                (path.x-formationCenter.x)*advance));
+            float pursuit = live*path.z*attack;
+            Vector2 center = Vector2.Lerp(formationCenter,(Vector2)path + Vector2.ClampMagnitude(.16f*lead,2f),live);
+            float aspect = Mathf.Clamp(Broadcast.pixelWidth/(float)Mathf.Max(1,Broadcast.pixelHeight),.55f,3f);
+            // Leave room below the QB for the backfield, and above the
+            // safeties for developing routes. Narrow split panes dolly back.
+            const float fov = 42f;
+            float fit = formationWidth / (Mathf.Tan(.5f*fov*Mathf.Deg2Rad)*aspect);
+            float formation = Mathf.Clamp(fit,Mathf.Max(18f,backfieldDepth+11.5f),30f);
+            float trailing = Mathf.Lerp(formation,Mathf.Clamp(12f/aspect,11.7f,19f),live*.67f + pursuit*.33f);
+            trailing = (trailing+.43f*flight)*offenseZoom;
+            float height = Mathf.Max(4.1f,trailing*Mathf.Lerp(.50f,.555f,pursuit)+offenseHeight);
+            float offset = Mathf.Lerp(1.7f,3.3f,live);
+            Vector3 eye = new(center.x-direction*trailing,height,center.y-direction*offenseSide);
+            Vector3 aim = new(center.x+direction*offset,.76f+.18f*flight,eye.z);
+            Broadcast.fieldOfView = fov;
+            Broadcast.transform.SetPositionAndRotation(eye,Quaternion.LookRotation(aim-eye));
         }
 
         // Only the camera bridges brief losses of the ball in video. The replay

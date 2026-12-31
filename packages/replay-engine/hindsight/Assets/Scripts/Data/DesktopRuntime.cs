@@ -43,6 +43,11 @@ namespace Hindsight.Data
                     WorkingDirectory=Application.persistentDataPath,
                     Arguments="--data-dir \""+Application.persistentDataPath.Replace("\"","\\\"")+"\" --port "+uri.Port+
                     " --log-file \""+Path.Combine(Application.persistentDataPath,"backend.log").Replace("\"","\\\"")+"\""};
+                // The Windows player can also update an installed service in
+                // place with its native reader, without a machine-wide setting.
+                string reader = Path.Combine(root,"_internal","jersey-ocr.exe");
+                if (Application.platform == RuntimePlatform.WindowsPlayer && File.Exists(reader))
+                    info.EnvironmentVariables["HINDSIGHT_JERSEY_OCR"] = reader;
                 using var process=System.Diagnostics.Process.Start(info);
                 IsStarting=true;
                 Message="Starting local analysis…";Changed?.Invoke();

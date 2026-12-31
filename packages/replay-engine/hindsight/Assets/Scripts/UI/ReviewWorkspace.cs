@@ -150,12 +150,13 @@ namespace Hindsight.UI
 
             var panel=tools=ReviewUi.Panel(transform,"Replay tools",0,88,350,820);
             panel.anchorMin=panel.anchorMax=panel.pivot=Vector2.one;panel.anchoredPosition=new Vector2(-18,-88);
-            ReviewUi.Text(panel,"CAMERA VIEW",22,20,305,28,16,ReviewUi.Mint);
+            ReviewUi.Text(panel,"CAMERA VIEW",22,20,140,28,16,ReviewUi.Mint);
             cameraButtons=new[]{
                 ReviewUi.Button(panel,"Overhead",22,58,145,42,()=>cameras.SetView(CameraRig.View.TopDown)),
                 ReviewUi.Button(panel,"Sideline",183,58,145,42,()=>cameras.SetView(CameraRig.View.Broadcast)),
                 ReviewUi.Button(panel,"Player POV",22,112,145,42,()=>cameras.SetView(CameraRig.View.FirstPerson)),
-                ReviewUi.Button(panel,"Follow player",183,112,145,42,()=>cameras.SetView(CameraRig.View.ThirdPerson))};
+                ReviewUi.Button(panel,"Follow player",183,112,145,42,()=>cameras.SetView(CameraRig.View.ThirdPerson)),
+                ReviewUi.Button(panel,"Behind offense",173,9,155,40,()=>cameras.SetView(CameraRig.View.Offense))};
             foreach (var b in cameraButtons) b.GetComponentInChildren<TextMeshProUGUI>().fontSize = 18;
             cameraAdjustRoot=ReviewUi.Rect(panel,"Camera pan and zoom",22,162,306,84);
             cameraAdjustButtons=new[]
@@ -799,12 +800,13 @@ namespace Hindsight.UI
             SelectTab(headerData,!raw&&loader.CurrentKind!=PlayLoader.SourceKind.Video&&loader.CurrentKind!=PlayLoader.SourceKind.VideoExamples);
             SelectTab(headerUploads,raw||loader.CurrentKind==PlayLoader.SourceKind.Video||loader.CurrentKind==PlayLoader.SourceKind.VideoExamples);
             for(int i=0;i<cameraButtons.Length;i++)SelectTab(cameraButtons[i],(int)cameras.Current==i);
-            bool canAdjustCamera=cameras.Current==CameraRig.View.TopDown||cameras.Current==CameraRig.View.Broadcast;
+            bool canAdjustCamera=!cameras.IsFollowView;
             cameraAdjustRoot.gameObject.SetActive(canAdjustCamera || cameras.Current == CameraRig.View.ThirdPerson);
             followPickerRoot.gameObject.SetActive(cameras.IsFollowView);
-            swapAngleButton.gameObject.SetActive(cameras.Current==CameraRig.View.Broadcast);
+            swapAngleButton.gameObject.SetActive(cameras.Current is CameraRig.View.Broadcast or CameraRig.View.Offense);
             SelectTab(swapAngleButton,cameras.BroadcastFromFarSideline);
             cameraHint.text=cameras.Current switch {
+                CameraRig.View.Offense=>cameras.BroadcastFromFarSideline?"Behind defense · swap to see the pocket.":"Behind offense · adjust height with ↑ and ↓.",
                 CameraRig.View.FirstPerson=>"POV · Choose a player above to see through their eyes.",
                 CameraRig.View.ThirdPerson=>"Arrows orbit the player. Tap Follow player again to reset.",
                 CameraRig.View.Broadcast=>cameras.BroadcastFromFarSideline?"Far sideline · click a player to see their path.":"Near sideline · click a player to see their path.",

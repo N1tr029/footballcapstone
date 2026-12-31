@@ -26,7 +26,7 @@ namespace Hindsight.Playback
             return -1;
         }
 
-        public static AthleteMotion Build(PlayTimeline play,int p,bool lowStance=false)
+        public static AthleteMotion Build(PlayTimeline play,int p,bool lowStance=false,V? build=null)
         {
             var info=play.Players[p];
             var track=new AthleteMotion.Sample[play.FrameCount];
@@ -114,7 +114,7 @@ namespace Hindsight.Playback
                     track[j].Reach=Mathf.Max(track[j].Reach,range*ease);
                 }
             }
-            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line, (int)(info.nflId % 997));
+            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line, (int)(info.nflId % 997),build);
         }
     }
 }

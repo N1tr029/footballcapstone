@@ -36,7 +36,7 @@ namespace Hindsight.Playback
             {
                 int k=p*Shapes;
                 bool heavy=AthleteTrack.IsLine(play.Players[p].position);
-                scale[p]=builds?[p] ?? (heavy ? new Vector3(1.165f,1,1.13f) : Vector3.One);
+                scale[p]=builds?[p] ?? (heavy ? AthleteMotion.LineBuild : Vector3.One);
                 // Relative effective mass. Linemen resist displacement more.
                 mobility[p]=heavy ? .72f:1f;
                 radius[k]=heavy ? .195f:.181f;

@@ -209,3 +209,51 @@ def test_later_paint_labels_calibrate_an_earlier_frame_without_clicked_points(tm
     assert result.homography.to_field([[300,70]])[0,0]==pytest.approx(80)
     monkeypatch.setattr(vision,"snap_to_paint",lambda image,h,spec:(h,1.1))
     assert paint_auto.calibrate(frames,{},fps=30,cache_dir=tmp_path,level="nfl") is None
+
+
+def test_two_hash_rows_distinguish_levels_when_long_yard_lines_match():
+    from gridiron_tracking.field import NCAA, NFL
+    from gridiron_tracking.registration.paint_auto import _hash_support, _number_row
+
+    # Infer field depth only if both expected rows have repeated ticks.
+    ys = np.array([23.8, 30.5, 35.7])
+    counts = np.array([16, 14, 13])
+    assert _hash_support((ys, counts, [0, 1]), NFL) == 14
+    assert _hash_support((ys, counts, [0]), NFL) == 0
+    assert _hash_support((ys, counts, [1, 2]), NCAA) == 0
+    assert _hash_support((np.array(NCAA.hashes), counts, [0, 1]), NCAA) == 14
+    # Exclude the logo and sideline text from a tilted numeral row.
+    row = [[208, 223], [915, 231], [1618, 231]]
+    marks = [row[0], [516, 464], row[1], [1312, 472], row[2], [35, 46]]
+    assert _number_row(marks, (.002, 45.), 1080) == row
+
+
+def test_drifting_field_rejects_an_apparent_pass_but_one_unknown_sample_does_not():
+    from gridiron_tracking.render import _pass_during_drift, registration_verdict
+
+    flight = {"throwFrame": 459, "catchFrame": 478}
+    scores = {"402": 1.89, "449": 1.45, "496": .90}
+    assert _pass_during_drift(scores, flight, 1.6)
+    assert not _pass_during_drift({**scores, "496": None}, flight, 1.6)
+    assert not _pass_during_drift({**scores, "449": 1.6}, flight, 1.6)
+    assert not _pass_during_drift(scores, {"throwFrame": 365, "catchFrame": 416}, 1.6)
+    assert not registration_verdict(["field markings disagree with camera placement around the apparent pass"], "auto")["trustworthy"]
+
+
+def test_forward_flight_cannot_turn_two_rushing_defenders_into_the_offense():
+    from gridiron_tracking.auto_pass import _formation_supports_release
+
+    track, obs, registration = pass_fixture()
+    track.meta.pop("broadcast")
+    for pid in range(12):
+        team = "A" if pid < 6 else "B"
+        track.roster[str(pid)] = RosterEntry(str(pid), team)
+    for i in range(1, 6):
+        players = {str(pid): PlayerFrame(55 if pid < 6 else 50, 20 + pid)
+                   for pid in range(12)}
+        track.frames.insert(0, TrackingFrame(t=-i/10, players=players))
+    assert infer(track, obs, registration, 10, 0)[0] is None
+    assert _formation_supports_release(track, "B", 6)
+    assert _formation_supports_release(track, "A", -6)
+    assert not _formation_supports_release(track, "B", -6)
+    assert _formation_supports_release(track, "A", 1)

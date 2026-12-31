@@ -62,3 +62,13 @@ def test_points_on_the_horizon_come_back_as_nan_not_as_a_number():
     H = np.array([[1.0, 0, 0], [0, 1.0, 0], [1.0, 0, 0]])   # w = x, so x = 0 is at infinity
     out = transform(H, [[0.0, 5.0]])
     assert np.isnan(out).all()
+
+
+def test_batched_four_point_models_match_individual_fits():
+    import numpy as np
+    from gridiron_tracking.registration.homography import _four_point_batch,dlt_homography
+    rng=np.random.default_rng(123)
+    src=rng.normal(size=(40,4,2))
+    dst=rng.normal(size=(40,4,2))*1000
+    individual=np.stack([dlt_homography(a,b) for a,b in zip(src,dst)])
+    np.testing.assert_allclose(_four_point_batch(src,dst),individual,atol=1e-7,rtol=1e-7)

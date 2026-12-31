@@ -16,10 +16,10 @@ def classify(image,detections,*,cache_dir,model=None):
     from .registration.vision import MODEL
     model=(model or os.environ.get("FOOTBALL_VISION_MODEL") or MODEL).removeprefix("mlx:")
     boxes=[[d.x1,d.y1,d.x2,d.y2] for d in detections]
-    key=hashlib.sha256(json.dumps({"version":1,"boxes":boxes,"model":model}).encode()+cv2.resize(image,(160,90)).tobytes()).hexdigest()[:16]
+    key=hashlib.sha256(json.dumps({"version":2,"boxes":boxes,"model":model}).encode()+cv2.resize(image,(160,90)).tobytes()).hexdigest()[:16]
     cache=Path(cache_dir);cache.mkdir(parents=True,exist_ok=True);target=cache/f"roles-{key}.json"
     if target.exists():return json.loads(target.read_text())
-    width,height=160,224;columns=6;rows=math.ceil(len(boxes)/columns)
+    width,height=128,176;columns=6;rows=math.ceil(len(boxes)/columns)
     sheet=np.full((rows*height,columns*width,3),35,np.uint8)
     for i,box in enumerate(boxes):
         x1,y1,x2,y2=map(int,box);crop=image[max(0,y1):min(image.shape[0],y2),max(0,x1):min(image.shape[1],x2)]
@@ -29,15 +29,18 @@ def classify(image,detections,*,cache_dir,model=None):
         sheet[ya:ya+crop.shape[0],xa:xa+crop.shape[1]]=crop
         cv2.putText(sheet,str(i),((i%columns)*width+8,(i//columns)*height+18),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,255,255),1,cv2.LINE_AA)
     cv2.imwrite(str(target.with_suffix('.jpg')),sheet)
-    schema={"type":"object","properties":{"roles":{"type":"array","minItems":len(boxes),"maxItems":len(boxes),
-        "items":{"type":"object","properties":{"id":{"type":"integer","minimum":0,"maximum":len(boxes)-1},
-        "role":{"type":"string","enum":["player","official","other","unclear"]}},"required":["id","role"],"additionalProperties":False}}},"required":["roles"],"additionalProperties":False}
+    # One constrained key per numbered tile. Repeating an ID and field name
+    # inside each record was expensive and allowed duplicate or missing IDs.
+    rolespec = {"type":"string", "enum":["player","official","other","unclear"]}
+    properties = {str(i): rolespec for i in range(len(boxes))}
+    schema = {"type":"object", "properties":properties, "required":list(properties),
+              "additionalProperties":False}
     text,_=generate_json(sheet,"Identify uniforms in American football person crops. Return only the requested JSON.",
         "Each numbered tile shows one detected person. Classify every tile by its number. A player wears a helmet and shoulder pads; "
         "white numbers on a colored jersey still indicate a player. An official wears a black-and-white vertically striped shirt "
         "and a cap, without shoulder pads or a football helmet. Coaches and spectators are other. Use unclear if genuinely hidden. "
         "Do not classify a crouched or partly occluded helmeted player as an official.",schema,model=model,max_tokens=1200)
-    answer=json.loads(text);roles={int(r['id']):r['role'] for r in answer['roles']}
+    answer=json.loads(text);roles={int(k):v for k,v in answer.items()}
     if set(roles)!=set(range(len(boxes))):raise ValueError("formation role reader omitted or duplicated a crop")
     result={"roles":[roles[i] for i in range(len(boxes))],"model":model,"source":"local uniform-role check"}
     atomic_json(target,result);return result

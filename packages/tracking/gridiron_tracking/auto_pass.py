@@ -26,6 +26,44 @@ def interpolate_boxes(source_boxes, frame, fps):
             for pid,box in a.items() if pid in b}
 
 
+def _snap_alignment(track, pid, player, center, depth):
+    """Prefer a set back over a motion receiver passing behind the center.
+
+    Use the median of several pre-snap speeds, since an isolated noisy foot
+    position can otherwise disqualify a stationary shotgun passer. Keep the
+    alignment-only score when the recording starts at the snap.
+    """
+    speeds = [f.players[pid].s for f in track.frames if -.5 <= f.t < 0 and pid in f.players
+              and f.players[pid].s is not None and np.isfinite(f.players[pid].s)]
+    moving = max(0., float(np.median(speeds)) - 1.) if len(speeds) >= 3 else 0.
+    return abs(player.y - center.y) + .05 * depth + min(2., .6 * moving)
+
+
+def _formation_supports_release(track, team, flight_dx):
+    """Reject a downfield throw attributed to two defenders in the same kit.
+
+    For a forward flight the throwing team starts behind the defense.
+    Compare team medians over the last half second before a known snap.
+    Lateral trajectories and incomplete formations give no such evidence.
+    """
+    if abs(flight_dx) < 3 or track.meta.get("clip", {}).get("snap_source_frame") is None:
+        return True
+    margins = []
+    for frame in track.frames:
+        if not -.5 <= frame.t <= 0:
+            continue
+        positions = {}
+        for pid, pose in frame.players.items():
+            club = track.roster[pid].team
+            if club and club != "unknown" and getattr(pose, "observed", True) and np.isfinite(pose.x):
+                positions.setdefault(club, []).append(pose.x)
+        sides = {club: np.median(xs) for club, xs in positions.items() if len(xs) >= 6}
+        if len(sides) == 2 and team in sides:
+            own = sides.pop(team)
+            margins.append((next(iter(sides.values())) - own) * np.sign(flight_dx))
+    return len(margins) < 3 or np.median(margins) >= -1.5
+
+
 def infer(track, observations, registration, fps, offset):
     """Return an evidence-backed pass hypothesis, or an explicit abstention.
 
@@ -37,10 +75,13 @@ def infer(track, observations, registration, fps, offset):
     source_boxes=track.meta.get("identity",{}).get("sourceBoxes",{})
     if not source_boxes:
         return None,"no image-space identity trajectories for endpoint association"
+    from .ball_motion import max_frame_gap
+    max_gap = max_frame_gap(fps)
     sightings=sorted((int(f),p) for f,p in observations.items())
     groups=[]
     for f,point in sightings:
-        if not groups or f-groups[-1][-1][0]>2:
+        if (not groups or f - groups[-1][-1][0] > max_gap
+                or point.get("flightId") != groups[-1][-1][1].get("flightId")):
             groups.append([])
         groups[-1].append((f,point))
     hypotheses=[]
@@ -63,7 +104,7 @@ def infer(track, observations, registration, fps, offset):
             for pid,p in players.items():
                 depth=p.x-los if attacks=="left" else los-p.x
                 if depth>2.5:
-                    candidates.append((abs(p.y-central[center].y)+.05*depth,pid))
+                    candidates.append((_snap_alignment(track,pid,p,central[center],depth),pid))
             if candidates:
                 candidates.sort();quarterback_candidates.add(candidates[0][1])
     for group in groups:
@@ -122,7 +163,11 @@ def infer(track, observations, registration, fps, offset):
         # intervening blockers crossed later by the flight cannot become passers.
         releases=sorted(releases,key=lambda c:(round(c["error"]/.2),c["frame"]))
         arrivals=sorted(arrivals,key=lambda c:(c["error"],c["frame"]))
+        support = {club: _formation_supports_release(track, club, xy[-1, 0] - xy[0, 0])
+                   for club in {c["team"] for c in releases}}
         for release in releases:
+            if not support[release["team"]]:
+                continue
             valid=[a for a in arrivals if a["playerId"]!=release["playerId"] and a["team"]==release["team"]]
             if not valid:
                 continue

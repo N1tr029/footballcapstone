@@ -247,17 +247,25 @@ def prepare(track: PlayTrack, offense: str | None = None) -> tuple[PlayTrack, Pr
     if los is not None:
         out.meta["lineOfScrimmage"] = round(los, 2)
         report.line_of_scrimmage = los
-    if situation.get("yardsToGo") is not None:
-        out.meta["yardsToGo"] = situation["yardsToGo"]
-        if los is not None:
-            out.meta["firstDownLine"] = round(min(los + situation["yardsToGo"], 110.0), 2)
+    score = out.meta.get("scoreboard") or {}
+    if score.get("down"):
+        out.meta.setdefault("down", score["down"])
+        if score.get("period"):
+            out.meta.setdefault("quarter", 5 if score["period"] == "OT" else int(score["period"]))
+        if score.get("clock"):
+            out.meta.setdefault("gameClock", score["clock"])
+    stated = situation.get("yardsToGo")
+    distance = score.get("distance", "")
+    if stated is None and distance.isdigit():
+        stated = int(distance)
+    if stated is not None:
+        out.meta["yardsToGo"] = stated
+        if los is not None and los+stated <= 110.6:
+            out.meta["firstDownLine"] = round(min(los+stated, 110.), 2)
+    elif distance == "Goal":
+        out.meta["firstDownLine"] = 110.
     else:
-        report.notes.append(
-            "no distance to go: this clip has no down-and-distance graphic to read "
-            "it from. Set distance_yards in the spec if you know it. The review does "
-            "not need it — decision_engine only uses the down to choose between "
-            "recommending a run and recommending a punt."
-        )
+        report.notes.append("no distance to go confirmed. Check the graphic or add it in Situation.")
 
     # --- the ball -------------------------------------------------------------
     # Presence is not the test. A ball on a handful of frames is worse than no ball:

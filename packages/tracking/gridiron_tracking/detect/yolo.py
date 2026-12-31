@@ -24,12 +24,33 @@ The upgrades, in the order worth doing them:
 from __future__ import annotations
 
 from typing import Any
+from functools import lru_cache
+import os
+from pathlib import Path
+import threading
 
 import numpy as np
 
 from . import Detection
 
 PERSON_CLASS = 0
+
+
+_load_lock = threading.Lock()
+
+
+@lru_cache(maxsize=1)
+def _service_model(path, modified):
+    from ultralytics import YOLO
+    return YOLO(path)
+
+
+def service_model(path):
+    # The packaged service has one inference worker. The preload thread
+    # only reads local weights, and shares the same lock as that worker.
+    path = Path(path).resolve()
+    with _load_lock:
+        return _service_model(str(path),path.stat().st_mtime_ns)
 
 
 class YoloDetector:
@@ -60,13 +81,21 @@ class YoloDetector:
             raise ImportError(
                 "detection needs ultralytics: pip install 'gridiron-tracking[detect]'"
             ) from e
-        self.model = YOLO(weights)
+        if os.environ.get("HINDSIGHT_DESKTOP") == "1" and Path(weights).is_file():
+            self.model = service_model(weights)
+        else:
+            self.model = YOLO(weights)
         self.conf = conf
         self.imgsz = imgsz
         if device is None:
             import torch
             device="cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
         self.device = device
+        # The local desktop detector is bottlenecked by its MPS convolutions.
+        # Keep the same network, input size and sample cadence. The cached
+        # model must use the same precision on singles, batches and tiles.
+        self.mps_half = (device == "mps" and Path(weights).name == "yolo11s.pt"
+                         and os.environ.get("HINDSIGHT_DESKTOP") == "1")
         self.registration = registration
         self.field_margin = field_margin
         self.max_players = max_players
@@ -85,6 +114,7 @@ class YoloDetector:
         )
         if self.device:
             kw["device"] = self.device
+        kw.update(self._precision())
         out = self._predict(image, frame_index, kw)
         if self.tiles > 1:
             out = merge_boxes(out + self._tiled(image, frame_index, kw), iou=self.merge_iou)
@@ -96,10 +126,32 @@ class YoloDetector:
             out = out[: self.max_players]
         return out
 
+    def detect_batch(self, samples):
+        """Preserve the exact sample order, including frames with no people."""
+        if not samples:
+            return []
+        if self.tiles != 1 or self.registration is not None or self.max_players is not None:
+            return [self.detect(index, image) for index, image in samples]
+        results = self.model.predict([image for _, image in samples],
+                                     conf=self.conf, imgsz=self.imgsz, classes=[PERSON_CLASS],
+                                     device=self.device, verbose=False, **self._precision())
+        if len(results) != len(samples):
+            raise RuntimeError("Incomplete detector batch")
+        return [self._boxes(result, index) for (index, _), result in zip(samples, results)]
+
+    def _precision(self):
+        if not getattr(self, "mps_half", False):
+            return {}
+        from ultralytics.cfg import DEFAULT_CFG_DICT
+        return {"quantize": 16} if "quantize" in DEFAULT_CFG_DICT else {"half": True}
+
     # ------------------------------------------------------------------ tiling
 
     def _predict(self, image, frame_index: int, kw, dx: float = 0.0, dy: float = 0.0):
-        res = self.model.predict(image, **kw)[0]
+        return self._boxes(self.model.predict(image, **kw)[0], frame_index, dx, dy)
+
+    @staticmethod
+    def _boxes(res, frame_index, dx=0., dy=0.):
         out: list[Detection] = []
         if res.boxes is None or len(res.boxes) == 0:
             return out

@@ -6,10 +6,9 @@ how ``simulated``, ``oSource`` and ``provenance`` were sent for a week and did
 nothing, and why a model's forecast drew identically to measured tracking.
 
 Nobody on the Python side can compile the C#. What can be checked, and is checked
-here, is the contract between them: every field the exporter writes is either
-declared in ``PlayData.cs`` or is on a short list of things known to be inert, with
-a reason. A field that drifts off that list fails this test rather than quietly
-doing nothing in the viewer.
+here, is the contract between them. Every top-level field of the reference
+video export must be declared in ``PlayData.cs``. The client reads a typed subset
+of the nested provenance data to restore the original field direction.
 
 The parsing is deliberately crude — a regex over field declarations — because the
 alternative is a C# parser, and the failure mode of the regex is a false alarm
@@ -30,24 +29,12 @@ pytestmark = pytest.mark.skipif(
     reason="packages/replay-engine/hindsight is not merged into this tree",
 )
 
-# Written on purpose and known not to reach the client. Each one needs a reason,
-# because "it is in the list" must never become the explanation.
-INERT = {
-    "provenance": (
-        "a nested object with arbitrary keys. JsonUtility supports neither "
-        "dictionaries nor untyped nesting, so reading it would mean a DTO per "
-        "block. simulated and oSource carry the same warning in a shape the client "
-        "can actually read; this stays in the file for humans and for any other "
-        "consumer."
-    ),
-}
-
-
 def declared_fields() -> dict[str, set[str]]:
     """``class name -> public field names``, with C#'s ``@`` escapes stripped."""
     source = PLAY_DATA_CS.read_text()
     out: dict[str, set[str]] = {}
-    for name, body in re.findall(r"public class (\w+)\s*\{(.*?)\n    \}", source, re.S):
+    # Some small DTOs, including PlayProvenance, fit on one line.
+    for name, body in re.findall(r"public class (\w+)\s*\{([^{}\n]*\}|.*?\n    \})", source, re.S):
         fields = re.findall(r"public\s+[\w\[\]<>?]+\s+@?(\w+)\s*;", body)
         out[name] = set(fields)
     return out
@@ -75,15 +62,14 @@ def test_the_dtos_parse_at_all():
         assert classes[name], f"{name} parsed with no fields"
 
 
-def test_every_field_the_exporter_writes_is_declared_or_known_inert():
+def test_every_top_level_field_of_the_video_export_is_declared():
     classes = declared_fields()
     doc = an_exported_play()
 
-    undeclared = set(doc) - classes["PlayData"] - set(INERT)
+    undeclared = set(doc) - classes["PlayData"]
     assert not undeclared, (
         f"the exporter writes {sorted(undeclared)}, which PlayData.cs does not "
-        f"declare. JsonUtility will drop them without a word. Declare them, or add "
-        f"them to INERT with a reason."
+        f"declare. JsonUtility will drop them without a word."
     )
 
 
@@ -102,21 +88,23 @@ def test_the_two_honesty_fields_are_declared_and_sent():
     assert sources <= {"measured", "from_dir", "from_velocity", "assumed", "authored"}
 
 
-def test_provenance_is_sent_and_is_not_readable_by_the_client():
-    """Pins the thing the handoff note has to say.
+@pytest.mark.parametrize("direction,mirrored", [("left", True), ("right", False)])
+def test_unity_reads_direction_from_the_current_provenance_export(direction, mirrored):
+    from gridiron_tracking.hindsight import read_play, to_play_json
 
-    It is written — a person reading the file should see it — and it cannot be
-    deserialised by JsonUtility. Asserting both stops someone being told to 'just
-    read provenance' and losing an afternoon to it.
-    """
-    doc = an_exported_play()
-    assert "provenance" in doc
-    assert isinstance(doc["provenance"], dict)
-    assert isinstance(doc["provenance"]["coordinates"], dict), (
-        "provenance is nested; if it ever flattens to scalars this test should be "
-        "replaced by a DTO and the handoff note updated"
-    )
-    assert "provenance" not in declared_fields()["PlayData"]
+    # The committed legacy videos predate these fields. Exercise today's writer.
+    track = read_play(an_exported_play())
+    track.meta.update(play_direction=direction, mirrored=mirrored)
+    provenance = to_play_json(track)["provenance"]
+    assert isinstance(provenance["coordinates"], dict)
+    assert provenance["mirrored"] is mirrored
+    assert provenance["sourcePlayDirection"] == direction
+    classes = declared_fields()
+    assert "provenance" in classes["PlayData"]
+    assert {"mirrored", "sourcePlayDirection"} <= classes["PlayProvenance"]
+    source = PLAY_DATA_CS.read_text()
+    assert re.search(r"public\s+PlayProvenance\s+provenance\s*;", source)
+    assert re.search(r"\[Serializable\]\s+public class PlayProvenance\b", source)
 
 
 def test_every_player_frame_field_the_client_reads_is_present():
@@ -150,9 +138,18 @@ def test_the_roster_carries_what_the_views_are_built_from():
     doc = an_exported_play()
     player = doc["players"][0]
 
-    missing = classes["PlayerInfo"] - set(player)
+    # Saved JSON has no source pixels. Only the local video API can add a pad hint.
+    missing = classes["PlayerInfo"] - set(player) - {"padScale"}
     assert not missing, f"PlayerInfo declares {sorted(missing)} and the file has none"
     assert player["side"] in ("offense", "defense", "?") or player["side"]
+
+
+def test_optional_film_appearance_reaches_the_unity_reader():
+    classes = declared_fields()
+    assert "padScale" in classes["PlayerInfo"]
+    assert "filmKits" in classes["PlayData"]
+    assert "sampledPlayers" in classes["FilmKit"]
+    assert {"analysisBallFrames", "jerseyNumbersFound"} <= classes["TrackingQuality"]
 
 
 def test_ids_are_unique_because_the_client_matches_on_them():

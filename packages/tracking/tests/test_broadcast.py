@@ -180,3 +180,16 @@ def test_a_frame_with_only_one_line_is_skipped_not_guessed():
     got = check_markers({0: both, 10: one}, _Flat(0.05), stated_yards=10.0,
                         every=1, min_points=5)
     assert len(got.samples) == 1, "a frame missing a line must not contribute"
+
+
+def test_virtual_lines_beyond_goal_cannot_describe_down_and_distance(monkeypatch):
+    from gridiron_tracking import broadcast
+
+    marker = MarkerCheck(stated_yards=0.)
+    marker.samples = [(0, 104., 109.), (15, 104., 109.)]
+    marker.scatter = [0., 0.]
+    monkeypatch.setattr(broadcast, "check_markers", lambda *args: marker)
+    assert broadcast.infer_situation({}, None)["lineOfScrimmage"] == 104.
+    for a, b in [(125., 126.), (109., 119.), (8., 14.), (11., -2.)]:
+        marker.samples = [(0, a, b), (15, a, b)]
+        assert broadcast.infer_situation({}, None) is None

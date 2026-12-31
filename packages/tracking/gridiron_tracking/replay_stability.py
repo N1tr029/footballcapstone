@@ -46,6 +46,40 @@ def continuous_path(indices, positions, count, rate):
     return path
 
 
+def _contact_estimates(path, indices, player_id, checks, snap, rate, mirrored):
+    """Apply uniform-motion residuals only inside a matching unobserved gap."""
+    if not checks or not player_id or not checks.get("contactPaths"):
+        return 0
+    clock = checks.get("contactClock") or {}
+    fps = clock.get("fps",0)
+    if not fps or fps <= 0 or "snap" not in clock:
+        return 0
+    def tick(frame):
+        return snap + round((frame-clock["snap"]) * rate / fps)
+    observed = set(indices)
+    applied = 0
+    for segment in checks["contactPaths"]:
+        if segment.get("playerId") != player_id:
+            continue
+        start, stop = tick(segment["start"]), tick(segment["stop"])
+        if start not in observed or stop not in observed or stop-start < 2:
+            continue
+        ticks = list(range(start+1,stop))
+        offsets = segment["offsets"]
+        if [tick(frame) for frame,_,_ in offsets] != ticks or observed.intersection(ticks):
+            continue
+        changes = np.array([[dx,dy] for _,dx,dy in offsets],dtype=float)
+        if not np.isfinite(changes).all() or np.max(np.linalg.norm(changes,axis=1)) > .601:
+            continue
+        proposed = path[start:stop+1].copy()
+        proposed[1:-1] += -changes if mirrored else changes
+        if np.max(np.linalg.norm(np.diff(proposed,axis=0),axis=1)) > 12/rate:
+            continue
+        path[start+1:stop] = proposed[1:-1]
+        applied += len(ticks)
+    return applied
+
+
 def stabilize_document(document):
     """Keep one actor per known roster ID on every replay frame.
 
@@ -63,6 +97,11 @@ def stabilize_document(document):
     original_ball_frames=sum(bool(f.get("ball")) for f in frames)
     original_ball_sources=dict(Counter(f["ball"].get("dataOrigin","unverified") for f in frames if f.get("ball")))
     dense=[{} for _ in frames]
+    identity = doc.get("provenance",{}).get("identity")
+    checks = identity.get("observationChecks") if isinstance(identity,dict) else None
+    entrants = {r["playerId"] for r in (checks or {}).get("lateEntries",[])}
+    guided = 0
+    allow_guidance = not (doc.get("simulated") or doc.get("suggested") or doc.get("reviewOnly"))
     for player in roster:
         pid=player["nflId"];indices=[i for i,people in enumerate(original) if pid in people]
         if not indices:
@@ -70,8 +109,14 @@ def stabilize_document(document):
             continue  # There is no defensible coordinate for a never-seen athlete.
         positions=[[original[i][pid]["x"],original[i][pid]["y"]] for i in indices]
         path=continuous_path(indices,positions,count,rate)
+        if allow_guidance:
+            guided += _contact_estimates(path,indices,player.get("trackId"),checks,
+                doc.get("snapFrameId",1)-1,rate,doc.get("provenance",{}).get("mirrored",False))
         kin=kinematics.derive(np.arange(count)/rate,path)
-        for i in range(count):
+        # An entrant observed outside the initial formation has no known
+        # pre-entry position. Never draw that player back at the snap.
+        first = indices[0] if player.get("trackId") in entrants else 0
+        for i in range(first,count):
             right=int(np.searchsorted(indices,i));seen=pid in original[i]
             if seen:
                 status="tracked";at=i;age=0.
@@ -102,9 +147,13 @@ def stabilize_document(document):
     doc.setdefault("provenance",{})["replayStability"]={
         "method":"fixed roster; future-bracketed interpolation; damped coast and hold; smoothed display positions",
         "sources":dict(sources),"neverObservedIds":missing,"maximumDisplaySpeedYardsPerSecond":12,
-        "note":"All roster actors persist. Missing positions are display estimates, not new observations. Original samples are retained in observation."}
+        "note":"Formation actors persist. Late entrants appear at first sight. Missing positions are display estimates. Original samples are retained in observation."}
+    if guided:
+        provenance = doc["provenance"]["replayStability"]
+        provenance["contactEstimates"] = guided
+        provenance["note"] += " Contact gaps with visible uniform motion use bounded offsets, not new observations."
     doc.setdefault("trackingQuality",{}).update(
-        replayPlayersPerFrame=len(roster)-len(missing),replayRosterStable=not missing,
+        replayPlayersPerFrame=min(map(len,dense)),replayRosterStable=not missing and not entrants,
         replayEstimatedSamples=sum(n for source,n in sources.items() if source!="tracked"),
         replayBallFrames=sum(bool(f.get("ball")) for f in frames))
     quality=doc["trackingQuality"]
@@ -150,6 +199,7 @@ def display_track(track):
     from .contract import PlayerFrame,Ball
     from .hindsight import to_play_json,nfl_ids
     doc=to_play_json(track)
+    doc["provenance"]["identity"]={k:v for k,v in track.meta.get("identity",{}).items() if k!="sourceBoxes"}
     doc["provenance"]["automaticPass"]=track.meta.get("automatic_pass")
     doc["provenance"]["reviewedPass"]=track.meta.get("reviewed_pass")
     doc=stabilize_document(doc);ids={n:pid for pid,n in nfl_ids(track).items()}

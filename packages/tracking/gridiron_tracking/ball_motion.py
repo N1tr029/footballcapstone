@@ -30,24 +30,40 @@ class Sighting:
 def candidates(image, boxes, homography, frame):
     import cv2
 
-    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, np.array([0, 55, 25]), np.array([24, 255, 200]))
     height, width = image.shape[:2]
-    mask[:int(height * .1)] = 0
-    mask[int(height * .77):] = 0  # score bug and lower-third graphics
-    for box in boxes:
-        x1, y1, x2, y2 = box
-        cv2.rectangle(mask, (max(0, int(x1) - 3), max(0, int(y1) - 3)),
-                      (int(x2) + 3, int(y2) + 3), 0, -1)
+    scale = width / 1920
+    pad = max(3, round(8 * scale))
+    top, bottom = int(height * .1), int(height * .77)
+    if top >= bottom:
+        return []
+    # Preserve the turf ring at both crop edges. All returned coordinates
+    # are in the original source image, including the component centroids.
+    origin = max(0, top - pad)
+    hsv = cv2.cvtColor(image[origin:bottom + pad], cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv[top-origin:bottom-origin], (0, 55, 25), (24, 255, 200))
+    for x1, y1, x2, y2 in boxes:
+        cv2.rectangle(mask, (max(0, int(x1) - 3), int(y1) - 3 - top),
+                      (int(x2) + 3, int(y2) + 3 - top), 0, -1)
     _, _, stats, centers = cv2.connectedComponentsWithStats(mask)
     out = []
-    scale = width / 1920
-    for (x, y, w, h, area), pixel in zip(stats[1:], centers[1:]):
-        if not (20 * scale ** 2 <= area <= 650 * scale ** 2
-                and .5 <= w / h <= 3 and h >= 5 * scale and w >= 6 * scale):
+    _, _, widths, heights, areas = stats[1:].T
+    # Thin brown compression fringes along diagonal stripes can have the
+    # same bounding box and apparent motion as a football during a pan.
+    # Require a filled component and a solid core around its centroid.
+    possible = ((areas >= .40 * widths * heights)
+                & (areas >= 20 * scale ** 2) & (areas <= 650 * scale ** 2)
+                & (2 * widths >= heights) & (widths <= 3 * heights)
+                & (heights >= 5 * scale) & (widths >= 6 * scale))
+    for index in np.flatnonzero(possible) + 1:
+        x, y, w, h, _ = stats[index]
+        cx, cy = np.rint(centers[index]).astype(int)
+        radius = max(1, min(3, round(.2 * min(w, h))))
+        core = mask[max(0, cy-radius):cy+radius+1, max(0, cx-radius):cx+radius+1]
+        if 2 * np.count_nonzero(core) <= core.size:
             continue
-        pad = max(3, round(8 * scale))
-        ring = hsv[max(0, y-pad):y+h+pad, max(0, x-pad):x+w+pad]
+        y += top
+        pixel = centers[index] + [0, top]
+        ring = hsv[max(0, y-origin-pad):y-origin+h+pad, max(0, x-pad):x+w+pad]
         turf = ((ring[:, :, 0] >= 25) & (ring[:, :, 0] <= 95) & (ring[:, :, 1] >= 40))
         if turf.mean() < .45:
             continue
@@ -62,11 +78,39 @@ def candidates(image, boxes, homography, frame):
     return out
 
 
+def max_frame_gap(fps):
+    """Allow the same short interruption for 30 fps and 60 fps film."""
+    return max(2, round(fps / 15))
+
+
+def unique_sightings(flights, audit):
+    """Keep flight boundaries and withhold any frame with competing tracks."""
+    observations = {}
+    disputed = set()
+    for identity, flight in enumerate(flights):
+        for point in flight:
+            if point.frame in observations:
+                disputed.add(point.frame)
+            observations[point.frame] = dict(point.to_json(), flightId=identity)
+    for frame in disputed:
+        del observations[frame]
+    audit["ambiguousFrames"] = sorted(disputed)
+    return observations
+
+
 def link(candidates_by_frame, fps, min_sightings=6, audit=None):
     """Keep sustained flights, rejecting stationary stains and single-frame noise."""
     tracks = []
+    active = []
+    max_gap = max_frame_gap(fps)
     for frame, observations in sorted(candidates_by_frame.items()):
-        active = [t for t in tracks if frame - t[-1].frame <= 2]
+        remaining = []
+        for history in active:
+            if frame - history[-1].frame <= max_gap:
+                remaining.append(history)
+            elif len(history) >= min_sightings:
+                tracks.append(history)
+        active = remaining
         cost = np.full((len(active), len(observations)), 1e6)
         for i, history in enumerate(active):
             last = history[-1]
@@ -90,7 +134,9 @@ def link(candidates_by_frame, fps, min_sightings=6, audit=None):
             if cost[i, j] < 1e6:
                 active[i].append(observations[j])
                 used.add(j)
-        tracks.extend([point] for j, point in enumerate(observations) if j not in used)
+        active.extend([point] for j, point in enumerate(observations) if j not in used)
+    tracks.extend(active)
+    tracks.sort(key=lambda t: t[0].frame)
     flights = []
     revisions = []
     for history in tracks:

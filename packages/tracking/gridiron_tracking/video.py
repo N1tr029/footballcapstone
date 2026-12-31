@@ -86,12 +86,29 @@ class VideoSource:
     def frame(self, index: int) -> np.ndarray | None:
         """One frame as BGR. Sequential reads avoid a seek, which matters: seeking
         per frame on a long-GOP file is slower than decoding the whole thing."""
-        cv2 = _cv2()
-        if index != self._pos + 1:
-            self._cap.set(cv2.CAP_PROP_POS_FRAMES, index)
-        ok, img = self._cap.read()
-        self._pos = index if ok else -1
+        if not self.advance(index):
+            return None
+        ok, img = self._cap.retrieve()
+        if not ok:
+            self._pos = -1
         return img if ok else None
+
+    def advance(self, index: int) -> bool:
+        """Decode through this source index, deferring BGR conversion until needed."""
+        cv2 = _cv2()
+        # Sparse player samples and paint checks often skip just a few frames.
+        # Seek would decode the entire preceding GOP for every sample.
+        if self._pos >= 0 and 1 < index-self._pos <= 24:
+            while self._pos+1 < index:
+                if not self._cap.grab():
+                    self._pos = -1
+                    return False
+                self._pos += 1
+        elif index != self._pos + 1:
+            self._cap.set(cv2.CAP_PROP_POS_FRAMES, index)
+        ok = self._cap.grab()
+        self._pos = index if ok else -1
+        return ok
 
     def frames(self, start: int = 0, stop: int | None = None, step: int = 1) -> Iterator[tuple[int, np.ndarray]]:
         i = start
@@ -103,7 +120,7 @@ class VideoSource:
             yield i, img
             if step > 1:
                 for _ in range(step - 1):
-                    if self.frame(self._pos + 1) is None:
+                    if not self.advance(self._pos + 1):
                         return
             i += step
 
@@ -135,18 +152,30 @@ class VideoFrames(Mapping):
     def __iter__(self):
         return iter(self.indices)
 
-    def discover_available(self):
+    def __contains__(self, index):
+        if self.closed:
+            raise RuntimeError("video frame store is closed")
+        return index in self.indices
+
+    def discover_available(self, *, keep=None):
         """Discover the decoded prefix without retaining the whole clip in RAM.
 
         Container frame counts can overstate a truncated upload's readable tail.
         Freeze the actual index range before downstream mapping consumers use it.
         """
+        advance = getattr(self.source, "advance", None)
         for index in self.indices:
+            if keep is not None and index not in keep and advance is not None:
+                if advance(index):
+                    continue
+                self.indices = range(self.indices.start, index, self.indices.step)
+                break
             image = self.source.frame(index)
             if image is None:
                 self.indices = range(self.indices.start, index, self.indices.step)
                 break
-            self._remember(index, image)
+            if keep is None or index in keep:
+                self._remember(index, image)
         return self
 
     def __getitem__(self, index):

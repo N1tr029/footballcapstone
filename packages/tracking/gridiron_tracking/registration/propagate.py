@@ -71,6 +71,105 @@ class PropagationReport:
         return s
 
 
+def _stripe_correction(image, h, spec):
+    """Estimate a small, independently supported downfield correction.
+
+    Compare each candidate ridge with both sides in *field* coordinates.
+    The same stripe remains detectable when the broadcast zooms into a
+    shadow or changes exposure. A search never extends half a stripe pitch.
+    """
+    cv2 = _cv2()
+    height, width = image.shape[:2]
+    x, y = np.meshgrid(np.arange(spec.goal_a, spec.goal_b + .01, 5.),
+                       np.arange(1., spec.width - 1., .35))
+    grid = np.column_stack((x.ravel(), y.ravel()))
+    u,v = h.to_image(grid).T
+    grid = grid[(u>=0)&(u<width)&(v > .09*height)&(v < .83*height)]
+    if len(grid)<80:return
+    offsets=np.arange(-48,49)*.05
+    pixels=h.to_image((grid[:,None,:]+np.column_stack((offsets,np.zeros_like(offsets)))).reshape(-1,2)).reshape(len(grid),len(offsets),2).astype('float32')
+    paint=cv2.remap(image,pixels,None,cv2.INTER_LINEAR)
+    values=np.minimum(paint[:,:,0],paint[:,:,2]).astype(float)
+    # A narrow bright ridge with grass either side is a candidate stripe.
+    contrast=values[:,7:-7]-np.maximum(values[:,:-14],values[:,14:])
+    centers=offsets[7:-7]
+    ids=np.argmax(contrast,axis=1)
+    best=contrast[np.arange(len(ids)),ids]
+    shift=centers[ids]
+    xx,yy=grid.T
+    # Require continuous support across the width of the field on each
+    # line. Short hash marks, lettering, and player uniforms are insufficient.
+    use=np.full(len(best),False)
+    for stripe in np.unique(xx):
+        selected=(xx==stripe)&(best>14)
+        if np.sum(selected)<11:continue
+        d=shift[selected]
+        t=yy[selected]
+        weights=np.ones_like(d)
+        for radius in (.5,.26,.15):
+            slope,inter=np.polyfit(t,d,1,w=weights)
+            errors=np.abs(slope*t+inter-d)
+            weights=1/(1+(errors/radius)**2)
+        good=errors<.17
+        if np.sum(good)<10 or np.ptp(t[good])<5:continue
+        use[np.flatnonzero(selected)[good]]=True
+
+    support=grid[use]
+    if len(support)<48 or len(np.unique(support[:,0]))<3:return
+    cx,cy=support.mean(axis=0)
+    x,y=(support-[cx,cy]).T
+    # First-order projective displacement. Regularize curvature hardest
+    # so that a local estimate cannot stretch an entire end zone.
+    design=np.column_stack([np.ones_like(x),x,y,x*x,x*y])
+    penalty=np.diag([.1,2.,2.,1e5,1e5])
+    w=np.ones(len(design))
+    for scale in (.3,.18,.12,.08):
+        lhs=design.T*w
+        params=np.linalg.solve(lhs@design+penalty,lhs@shift[use])
+        errors=np.abs(design@params-shift[use])
+        w=1/(1+(errors/scale)**2)
+    if np.sum(errors<.15)<40 or len(np.unique(x[errors<.15]))<3:return None
+    a,b,c,d,e=params
+    local=np.array([[1+b,c,a],[0.,1.,0.],[-d,-e,1.]])
+    center=np.array([[1.,0.,cx],[0.,1.,cy],[0.,0.,1.]])
+    correction=center@local@np.linalg.inv(center)
+    movement=Homography(correction).to_image(grid)-grid
+
+    if not np.isfinite(movement).all() or np.max(abs(movement))>2.25:return None
+    return correction
+
+
+def _field_corners(gray, mask, maximum):
+    """Crop only the corner detector. LK and the returned points use full pixels."""
+    cv2 = _cv2()
+    active = np.flatnonzero(np.any(mask, axis=1))
+    if not active.size:
+        return None
+    y0 = max(0, int(active[0])-8)
+    y1 = min(len(mask), int(active[-1])+9)
+    points = cv2.goodFeaturesToTrack(
+        gray[y0:y1], maxCorners=maximum, qualityLevel=.01, minDistance=8,
+        mask=mask[y0:y1], blockSize=7)
+    if points is not None:
+        points[:,0,1] += y0
+    return points
+
+
+def _stable_perspective(step, width, height):
+    """Reject a large change in perspective between adjacent camera frames.
+
+    A zoom or a pan can move the whole image a long way without changing
+    its perspective. In contrast, fitting a homography to a small patch of
+    turf may send the opposite corner nearly to infinity. Compare the range
+    of the projective denominator across the image to its value at center.
+    Translation, rotation and uniform scaling do not affect this ratio.
+    """
+    x, y, z = step[2]
+    span = abs(x) * width + abs(y) * height
+    center = abs(z + (x * width + y * height) / 2)
+    return bool(np.isfinite(step).all() and center > 0 and span <= .05 * center)
+
+
 class PropagatedRegistration:
     """One hand-registered anchor, carried across the whole clip.
 
@@ -88,6 +187,7 @@ class PropagatedRegistration:
         max_features: int = 1200,
         mask_boxes: dict[int, list[tuple[float, float, float, float]]] | None = None,
         horizon_frac: float = 0.35,
+        motion_width: int | None = None,
     ) -> None:
         from .. import field as fieldmod
 
@@ -99,28 +199,68 @@ class PropagatedRegistration:
         self.max_features = max_features
         self.mask_boxes = mask_boxes or {}
         self.horizon_frac = horizon_frac
+        self.motion_width = motion_width
 
         self._H: dict[int, np.ndarray] = {anchor_frame: base.H.copy()}
         self.report = PropagationReport()
 
     # ------------------------------------------------------------------ build
 
-    def build(self, source, start: int, stop: int, step: int = 1) -> PropagationReport:
+    def build(self, source, start: int, stop: int, step: int = 1, *, parallel=False) -> PropagationReport:
         """Walk the clip from the anchor and register every frame.
 
         ``source`` is a :class:`~gridiron_tracking.video.VideoSource`.
         """
         cv2 = _cv2()
-        prev_gray = None
-        prev_image = None
-        prev_idx = None
-        # warp[n] takes a point in frame n back into the anchor frame's pixels.
-        to_anchor = np.eye(3)
 
         self.report = PropagationReport(total=0)
 
-        for i, img in source.frames(start, stop, step):
+        def prepare(img):
+            # Estimate the warp at a bounded resolution, retaining every
+            # camera tick. Pixel centers map as (x+.5)*scale-.5. Restore
+            # full source coordinates before storing or testing paint.
+            image_to_motion = None
+            h,w = img.shape[:2]
+            if self.motion_width and w > self.motion_width:
+                mw, mh = self.motion_width, max(1, round(h*self.motion_width/w))
+                img = cv2.resize(img, (mw,mh), interpolation=cv2.INTER_LINEAR)
+                sx,sy = mw/w,mh/h
+                image_to_motion = np.array([[sx,0,(sx-1)/2],[0,sy,(sy-1)/2],[0,0,1.]])
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            return gray, img, image_to_motion
+
+        def pairs(pool):
+            # Only the decoder thread consumes the streamed masks. Bound the
+            # lookahead and serialize the actual composition in source order.
+            from collections import deque
+            pending = deque()
+            last = None
+            for i, img in source.frames(start, stop, step):
+                gray, img, scale = prepare(img)
+                task = None
+                if pool is not None and last is not None:
+                    j, prior, pixels = last
+                    masks = self.mask_boxes.get(j, [])
+                    task = pool.submit(self._hop, prior, gray, i, prev_image=pixels,
+                                       prev_idx=j, regions=masks)
+                pending.append((i, gray, img, scale, task))
+                last = (i, gray, img)
+                if len(pending) >= (5 if pool else 1):
+                    yield pending.popleft()
+            yield from pending
+
+        from contextlib import nullcontext
+        from concurrent.futures import ThreadPoolExecutor
+        pool = ThreadPoolExecutor(3, thread_name_prefix="camera-hop") if parallel else nullcontext()
+        with pool as worker:
+            return self._compose(pairs(worker))
+
+    def _compose(self, pairs):
+        prev_gray = prev_image = prev_idx = previous_sample = None
+        to_anchor = np.eye(3)
+        for i, gray, img, image_to_motion, task in pairs:
+            can_use_pair = task is not None and previous_sample == prev_idx
+            previous_sample = i
             self.report.total += 1
 
             if prev_gray is None:
@@ -131,7 +271,11 @@ class PropagatedRegistration:
                 self.report.hops.append(HopQuality(i, 0, 0, True, "anchor"))
                 continue
 
-            step_H, q = self._hop(prev_gray, gray, i, prev_image=prev_image, prev_idx=prev_idx)
+            # A failed hop changes the reference frame for the next pair.
+            if can_use_pair:
+                step_H, q = task.result()
+            else:
+                step_H, q = self._hop(prev_gray, gray, i, prev_image=prev_image, prev_idx=prev_idx)
             if step_H is None:
                 self.report.hops.append(q)
                 # Keep the last registered frame as the reference. Advancing only
@@ -141,6 +285,8 @@ class PropagatedRegistration:
             # step_H maps previous-frame points to current-frame points. To send a
             # current-frame point back to the anchor we need the inverse, composed
             # onto whatever already took the previous frame there.
+            if image_to_motion is not None:
+                step_H = np.linalg.solve(image_to_motion, step_H @ image_to_motion)
             to_anchor = to_anchor @ np.linalg.inv(step_H)
 
             # base.H is field -> anchor pixels; to_anchor is current -> anchor.
@@ -156,7 +302,73 @@ class PropagatedRegistration:
 
         return self.report
 
-    def _hop(self, prev_gray, gray, idx: int, *, prev_image=None, prev_idx=None):
+    def place_on_field(self, base, anchor, spec):
+        """Compose relative camera motion with the independently solved field."""
+        if anchor not in self._H:
+            raise ValueError("camera could not reach the field reference frame")
+        transform = np.linalg.solve(self._H[anchor], base.H)
+        for k, matrix in self._H.items():
+            placed = matrix @ transform
+            self._H[k] = placed/placed[2,2] if abs(placed[2,2]) > 1e-12 else placed
+        self.base, self.spec, self.anchor_frame = base, spec, anchor
+
+    def _retry_motion(self, prev_gray, gray, idx, prev_image, regions, failure):
+        """Measure pan and zoom on fragmented turf when a full warp failed.
+
+        A four-parameter similarity needs less evidence than a perspective
+        warp. Still require two-way optical flow and broad spatial support.
+        """
+        cv2 = _cv2()
+        if prev_image is None:
+            return None, failure
+        h, w = gray.shape
+        # In close-ups, paint or an end zone can separate the grass into
+        # several islands. Keep texture on all islands and their borders.
+        hsv = cv2.cvtColor(prev_image, cv2.COLOR_BGR2HSV)
+        mask = cv2.inRange(hsv, (25,35,35), (95,255,255))
+        # Solid end-zone paint may fill the frame. Admit only broad
+        # connected color patches, never isolated flags or shirt details.
+        color = cv2.inRange(hsv, (0,75,40), (179,255,235))
+        color = cv2.morphologyEx(color, cv2.MORPH_OPEN, np.ones((17,17),np.uint8))
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(color)
+        if count > 1:
+            region = 1 + int(np.argmax(stats[1:,cv2.CC_STAT_AREA]))
+            if stats[region,cv2.CC_STAT_AREA] > h*w*.12:
+                mask[labels == region] = 255
+        mask = cv2.dilate(mask, np.ones((21,21),np.uint8))
+        mask[:int(h*.19)] = 0
+        mask[int(h*.80):] = 0
+        for x1,y1,x2,y2 in regions:
+            if self.motion_width and self.image_size:
+                sx,sy=w/self.image_size[0],h/self.image_size[1]
+                x1,y1,x2,y2=x1*sx,y1*sy,x2*sx,y2*sy
+            cv2.rectangle(mask,(int(x1)-10,int(y1)-10),(int(x2)+10,int(y2)+10),0,-1)
+        a=cv2.goodFeaturesToTrack(prev_gray,min(500,self.max_features),.0015,6,mask=mask,blockSize=5)
+        if a is None or len(a) < self.min_inliers:
+            return None,failure
+        b,s,_=cv2.calcOpticalFlowPyrLK(prev_gray,gray,a,None,winSize=(25,25),maxLevel=3)
+        if b is None:
+            return None,failure
+        back,t,_=cv2.calcOpticalFlowPyrLK(gray,prev_gray,b,None,winSize=(25,25),maxLevel=3)
+        if back is None:
+            return None,failure
+        keep = (s.ravel()>0)&(t.ravel()>0)&(np.linalg.norm(back-a,axis=2).ravel()<1.)
+        aa,bb=a[keep,0],b[keep,0]
+        if len(aa)<self.min_inliers:
+            return None,failure
+        transform,ok=cv2.estimateAffinePartial2D(aa,bb,ransacReprojThreshold=1.5)
+        if transform is None or ok is None:
+            return None,failure
+        support=aa[ok.ravel()>0]
+        if len(support)<max(self.min_inliers,.48*len(aa)):
+            return None,failure
+        if cv2.contourArea(cv2.convexHull(support)) < w*h*.04:
+            return None,failure
+        if not .88<np.linalg.norm(transform[:,0])<1.12 or abs(transform[1,0])>.08:
+            return None,failure
+        return np.vstack([transform,[0.,0.,1.]]),HopQuality(idx,len(support),len(a),True,"turf similarity")
+
+    def _hop(self, prev_gray, gray, idx: int, *, prev_image=None, prev_idx=None, regions=None):
         cv2 = _cv2()
         h, w = prev_gray.shape[:2]
 
@@ -175,15 +387,21 @@ class PropagatedRegistration:
             # Keep the central field for camera motion; the lower TV caption band
             # stays fixed while the grass pans behind it.
             mask[int(h * 0.8):] = 0
-        for (x1, y1, x2, y2) in self.mask_boxes.get(prev_idx if prev_idx is not None else idx, []):
+        if regions is None:
+            regions = self.mask_boxes.get(prev_idx if prev_idx is not None else idx, [])
+        for (x1, y1, x2, y2) in regions:
+            if self.motion_width and self.image_size:
+                sx, sy = w/self.image_size[0], h/self.image_size[1]
+                x1,y1,x2,y2 = x1*sx,y1*sy,x2*sx,y2*sy
             cv2.rectangle(mask, (int(x1) - 6, int(y1) - 6), (int(x2) + 6, int(y2) + 6), 0, -1)
 
-        p0 = cv2.goodFeaturesToTrack(
-            prev_gray, maxCorners=self.max_features, qualityLevel=0.01,
-            minDistance=8, mask=mask, blockSize=7,
-        )
+        def retry(reason, count, inliers=0):
+            failure = HopQuality(idx, inliers, count, False, reason)
+            return self._retry_motion(prev_gray, gray, idx, prev_image, regions, failure)
+
+        p0 = _field_corners(prev_gray, mask, self.max_features)
         if p0 is None or len(p0) < self.min_inliers:
-            return None, HopQuality(idx, 0, 0 if p0 is None else len(p0), False, "too few features")
+            return retry("too few features", 0 if p0 is None else len(p0))
 
         p1, st, _ = cv2.calcOpticalFlowPyrLK(
             prev_gray, gray, p0, None,
@@ -196,12 +414,14 @@ class PropagatedRegistration:
         good0 = p0[st == 1].reshape(-1, 2)
         good1 = p1[st == 1].reshape(-1, 2)
         if len(good0) < self.min_inliers:
-            return None, HopQuality(idx, 0, len(good0), False, "too few tracked")
+            return retry("too few tracked", len(good0))
 
         H, inl = cv2.findHomography(good0, good1, cv2.RANSAC, 2.0, maxIters=3000)
         n_in = int(inl.sum()) if inl is not None else 0
         if H is None or n_in < self.min_inliers:
-            return None, HopQuality(idx, n_in, len(good0), False, "no consensus")
+            return retry("no consensus", len(good0), n_in)
+        if not _stable_perspective(H, w, h):
+            return retry("unstable perspective", len(good0), n_in)
 
         return H, HopQuality(idx, n_in, len(good0), True)
 
@@ -244,7 +464,61 @@ class PropagatedRegistration:
         )
         return float("nan")
 
-    def resnap(self, frames: dict, spec=None, min_score: float = 1.3, log=None) -> dict:
+    def _follow_pan(self, frames, keys, spec, log):
+        """Carry stripe corrections across sustained pans and focal-length changes.
+
+        Compare the corrected chain with the independent, unadjusted maps.
+        If paint does not corroborate the recovery, leave the chain alone.
+        """
+        from .vision import paint_alignment
+
+        if not self.image_size or len(keys) < 5:
+            return
+        center = np.array([self.image_size], dtype=float) / 2
+        anchor_x = self.base.to_field(center)[0, 0]
+        later = [k for k in keys if k > self.anchor_frame and k in self._H]
+        travel = [abs(self.at(k).to_field(center)[0, 0] - anchor_x) for k in later]
+        # A zoom can have almost no motion at the middle of the image.
+        # Compare the ground footprint around the optical axis as well.
+        probes = center + np.array([[-.2*self.image_size[0],0.],[.2*self.image_size[0],0.]])
+        def footprint(h):
+            a,b = h.to_field(probes)
+            return np.linalg.norm(b-a)
+        base_span = footprint(self.base)
+        zoom = [abs(np.log(max(.001,footprint(self.at(k)))/max(.001,base_span))) for k in later]
+        if max(travel, default=0.) < 15 and max(zoom, default=0.) < .18:
+            return
+        residual = np.eye(3)
+        updates = {self.anchor_frame: residual}
+        recovered = lost = 0
+        for k, distance, scale_change in zip(later, travel, zoom):
+            pixels = frames[k]
+            current = Homography(self._H[k] @ residual)
+            delta = _stripe_correction(pixels, current, spec)
+            if delta is not None:
+                residual = residual @ delta
+                residual = residual / np.linalg.norm(residual[:, 0])
+            updates[k] = residual
+            if distance < 8 and scale_change < .12:
+                continue
+            baseline = paint_alignment(pixels, self.at(k), spec)
+            corrected = paint_alignment(pixels, Homography(self._H[k] @ residual), spec)
+            if np.isfinite(baseline) and np.isfinite(corrected):
+                recovered += int(baseline < 3 and corrected >= max(4., 2*baseline))
+                lost += int(baseline >= 3 and corrected < .6*baseline)
+        if recovered < 3 or lost:
+            return
+        previous = self.anchor_frame
+        for k, correction in updates.items():
+            for f in range(previous + 1, k + 1):
+                if f in self._H:
+                    weight = (f - previous) / (k - previous)
+                    self._H[f] = self._H[f] @ ((1 - weight)*updates[previous] + weight*correction)
+            previous = k
+        if log:
+            log(f"    camera motion: recovered field stripes across {recovered} weak pan or zoom checks")
+
+    def resnap(self, frames: dict, spec=None, min_score: float = 1.3, log=None, stride=1) -> dict:
         """Pull every frame's map back onto that frame's paint.
 
         Propagation composes one homography per hop and the errors multiply, so the chain
@@ -261,25 +535,57 @@ class PropagatedRegistration:
         fit that is nearly right, and on a frame where the paint is hidden it correctly
         declines and the propagated estimate stands.
         """
+        from .sideline import refine_width, sideline_offset
         from .vision import paint_alignment, snap_to_paint
 
         spec = spec or self.spec
         before, after, fixed = [], [], 0
-        for i in sorted(frames):
+        order = sorted(frames)
+        keys = order[::stride]
+        if order and keys[-1] != order[-1]:
+            keys.append(order[-1])
+        if stride > 1:
+            self._follow_pan(frames, keys, spec, log)
+        corrections = {}
+        boundaries = {}
+        for i in keys:
             h = self.at(i)
             if h is None:
                 continue
-            b = paint_alignment(frames[i], h, spec)
-            if b != b or b >= 6.0:
-                continue
-            h2, a = snap_to_paint(frames[i], h, spec, rounds=2)
-            before.append(b)
-            if a > b and a >= min_score:
-                self._H[i] = h2.H.copy()
-                after.append(a)
-                fixed += 1
-            else:
-                after.append(b)
+            corrections[i] = np.eye(3)
+            pixels = frames[i]
+            b = paint_alignment(pixels, h, spec)
+            if b < 6.0:
+                h2, a = snap_to_paint(pixels, h, spec, rounds=2)
+                before.append(b)
+                accept = a > b and a >= min_score
+                if accept and stride > 1:
+                    delta = np.linalg.solve(h.H, h2.H)
+                    accept = abs(delta[2, 2]) >= 1e-8
+                    if accept:
+                        corrections[i] = delta / delta[2, 2]
+                if accept:
+                    self._H[i] = h2.H.copy()
+                    h = h2
+                    fixed += 1
+                after.append(a if accept else b)
+            if stride > 1 and self.image_size:
+                # The stripe score is insensitive to width. Even excellent
+                # stripe agreement can coexist with a displaced sideline.
+                boundaries[i] = sideline_offset(pixels, h, spec)
+        if stride > 1:
+            for start, end in zip(keys, keys[1:]):
+                if start not in corrections or end not in corrections:
+                    continue
+                for f in range(start+1, end):
+                    if f not in self._H:
+                        continue
+                    alpha = (f-start)/(end-start)
+                    residual = (1-alpha)*corrections[start] + alpha*corrections[end]
+                    self._H[f] = self._H[f] @ residual
+            adjusted = refine_width(self._H, boundaries, spec, stride)
+            if adjusted and log:
+                log(f"    sideline paint: adjusted cross-field scale on {adjusted} frames")
         out = {
             "frames": len(before), "resnapped": fixed,
             "before": float(np.median(before)) if before else float("nan"),
@@ -287,7 +593,9 @@ class PropagatedRegistration:
             "worst_before": float(np.min(before)) if before else float("nan"),
             "worst_after": float(np.min(after)) if after else float("nan"),
         }
-        if log:
+        if log and not before:
+            log("    no additional paint adjustments needed or supported")
+        elif log:
             log(f"    re-snapped {fixed}/{out['frames']} frames onto the paint: "
                 f"median alignment {out['before']:.2f} -> {out['after']:.2f}, "
                 f"worst {out['worst_before']:.2f} -> {out['worst_after']:.2f}")

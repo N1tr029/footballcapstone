@@ -7,9 +7,9 @@ position drawn back onto it, above the top-down recreation of the same instant.
 
 Three properties matter more than what it does.
 
-**It always renders.** A stage that fails degrades rather than aborting: no registration
-means no top-down panel, but the detections still draw, and a video you can look at beats
-a traceback every time. The report says what was missing.
+**It separates playback and movie export.** Desktop review uses the original
+film and synchronized tracking. The optional movie uses a saved camera solve.
+A missing registration is reported and blocks the reconstruction.
 
 **It caches by stage, not by run.** Each stage's key covers exactly its own inputs, so
 re-tracking after a tuning change is seconds and re-detecting is minutes, and the two do
@@ -38,10 +38,11 @@ from . import ball as ballmod
 from . import carrier as carriermod
 from . import field as fieldmod
 from . import verify as verifymod
+from .detection_stream import DetectionStream
 from .clips import RUN_DIR, ClipSpec
 from .contract import Ball, PlayTrack
 from .detect import Detection
-from .pipeline import PipelineConfig, run as run_pipeline
+from .pipeline import PipelineConfig, PipelineResult, run as run_pipeline
 from .video import VideoSource, VideoFrames
 from .storage import atomic_json
 
@@ -63,6 +64,7 @@ class RenderResult:
     ball: Any = None
     markers: Any = None
     stages: dict[str, str] = dc_field(default_factory=dict)
+    timings: dict[str, float] = dc_field(default_factory=dict)
     problems: list[str] = dc_field(default_factory=list)
     seconds: float = 0.0
 
@@ -123,13 +125,33 @@ class RenderResult:
 
 
 def _decode(spec: ClipSpec, log) -> tuple[VideoFrames, float, int]:
-    budget = int(os.environ.get("FOOTBALL_FRAME_CACHE_MB", "256")) * 1024 * 1024
+    desktop_flow = spec.track.identity_mode == "flow" and os.environ.get("HINDSIGHT_DESKTOP") == "1"
+    # A 20-second 1080p play has up to 200 detector frames and another
+    # ~60 paint checks. When memory permits, keep that working set so
+    # identity and jersey passes do not repeatedly decode the entire GOP.
+    budget_mb = 800 if desktop_flow else 256
+    if desktop_flow and hasattr(os, "sysconf"):
+        try:
+            ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+            if ram >= 16 * 1024**3:
+                budget_mb = 1664
+        except (OSError, ValueError):
+            pass
+    budget = int(os.environ.get("FOOTBALL_FRAME_CACHE_MB", budget_mb)) * 1024 * 1024
     src = VideoSource(spec.video)
     try:
         fps = spec.fps or src.info.fps
         start, stop = spec.window(src.info.n_frames)
         frames = VideoFrames(src, start, stop, spec.step, max_bytes=budget)
-        frames.discover_available()
+        # Prioritize samples reused by the tracker, OCR, paint and export.
+        # Sequential discovery still checks the full readable prefix.
+        if desktop_flow:
+            reusable = set(_sample_frames(frames.indices, fps))
+            reusable.update(frames.indices[::max(1,round(fps/4))])
+            reusable.update(frames.indices[::max(1,len(frames)//10)])
+            frames.discover_available(keep=reusable)
+        else:
+            frames.discover_available()
     except BaseException:
         src.close()
         raise
@@ -137,12 +159,37 @@ def _decode(spec: ClipSpec, log) -> tuple[VideoFrames, float, int]:
     return frames, fps, src.info.n_frames
 
 
-def _detect(spec: ClipSpec, frames: dict[int, np.ndarray], out_dir: Path, force: set, log):
+def _sample_frames(ordered, fps, rate=10):
+    """Nearest original frame for each replay tick, independent of source frame rate."""
+    if fps <= rate or len(ordered) < 2:
+        return ordered
+    indices = np.rint(np.arange(0, len(ordered), fps / rate)).astype(int)
+    return [ordered[i] for i in indices if i < len(ordered)]
+
+
+def _nearest_boxes(ordered, samples):
+    """Propagate exclusion masks only. Never feed these copies to the athlete tracker."""
+    if not samples or len(ordered) == len(samples):
+        return samples
+    keys = sorted(samples)
+    index = 0
+    result = {}
+    for frame in ordered:
+        while index + 1 < len(keys) and abs(keys[index+1]-frame) < abs(keys[index]-frame):
+            index += 1
+        result[frame] = samples[keys[index]]
+    return result
+
+
+def _detect(spec: ClipSpec, frames: dict[int, np.ndarray], out_dir: Path, force: set, log, *, sample=None, publish=None):
     """Boxes per source frame, cached. The expensive stage, so it is cached hardest."""
     cache = out_dir / f"boxes-{spec.key('detect')}.json"
     if cache.exists() and "detect" not in force:
         raw = json.loads(cache.read_text())
         boxes = {int(k): [Detection(frame=int(k), **b) for b in v] for k, v in raw.items()}
+        if publish:
+            for frame, detections in boxes.items():
+                publish(frame, detections)
         log(f"    detections: cached ({sum(len(v) for v in boxes.values())} boxes)")
         return boxes, "cached"
 
@@ -160,11 +207,22 @@ def _detect(spec: ClipSpec, frames: dict[int, np.ndarray], out_dir: Path, force:
     )
     boxes: dict[int, list[Detection]] = {}
     t0 = time.time()
-    for n, i in enumerate(sorted(frames)):
-        boxes[i] = det.detect(i, frames[i])
-        if n and n % 25 == 0:
-            log(f"      {n}/{len(frames)} frames, {sum(len(v) for v in boxes.values())} boxes, "
-                f"{(time.time() - t0) / n:.2f}s/frame")
+    selected = sorted(frames) if sample is None else sample
+    batch = 4 if (sample is not None and getattr(det, "device", None) in ("mps", "cuda")
+                  and Path(spec.detect.weights).name == "yolo11s.pt" and spec.detect.imgsz <= 1280) else 1
+    for n in range(0, len(selected), batch):
+        chunk = selected[n:n+batch]
+        if batch == 1:
+            predictions = [det.detect(chunk[0], frames[chunk[0]])]
+        else:
+            predictions = det.detect_batch([(i, frames[i]) for i in chunk])
+        for i, people in zip(chunk, predictions, strict=True):
+            boxes[i] = people
+            if publish:
+                publish(i, people)
+        if n % (batch * 6) == 0:
+            log(f"      {len(boxes)}/{len(selected)} frames, {sum(len(v) for v in boxes.values())} boxes, "
+                f"{(time.time() - t0) / len(boxes):.2f}s/frame")
     cache.parent.mkdir(parents=True, exist_ok=True)
     atomic_json(cache,{
         str(k): [{"x1": d.x1, "y1": d.y1, "x2": d.x2, "y2": d.y2, "score": d.score, "kind": d.kind}
@@ -173,6 +231,13 @@ def _detect(spec: ClipSpec, frames: dict[int, np.ndarray], out_dir: Path, force:
     })
     log(f"    detections: {sum(len(v) for v in boxes.values())} boxes in {time.time() - t0:.0f}s")
     return boxes, "computed"
+
+
+def _camera_masks(boxes, ordered, fast):
+    if isinstance(boxes, DetectionStream):
+        return boxes
+    masks = {k: [(d.x1, d.y1, d.x2, d.y2) for d in v if not fast or d.score >= .25] for k, v in (boxes or {}).items()}
+    return _nearest_boxes(ordered, masks) if fast else masks
 
 
 def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
@@ -189,36 +254,70 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
     yards a second, the tracker's gate breaks, and one man leaves six tracks behind him.
     """
     from .registration.homography import Homography
-    from .registration import vision
-
-    base, field_spec, stage, problems = _anchor(spec, frames, n_src, out_dir, force, log,boxes=boxes)
-    if base is None or not spec.register.propagate:
-        return base, field_spec, stage, problems, None
-
     from .registration.propagate import PropagatedRegistration
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
 
     ordered = sorted(frames)
-    anchor = spec.read_frame(n_src)
-    anchor = min(ordered, key=lambda k: abs(k - anchor))
-    any_frame = frames[ordered[0]]
-    size = (any_frame.shape[1], any_frame.shape[0])
+    size = frames[ordered[0]].shape[1::-1]
+    fast = spec.track.identity_mode == "flow"
+    skip_motion = Event()
 
-    # The players are masked out of the motion estimate. Twenty-two men running is the
-    # most salient motion in the frame and none of it belongs to the camera; without the
-    # mask the solved "camera" follows the ball carrier.
-    mask = {k: [(d.x1, d.y1, d.x2, d.y2) for d in v] for k, v in (boxes or {}).items()}
-    prop = PropagatedRegistration(
-        base=base, anchor_frame=anchor, spec=field_spec, image_size=size,
-        min_inliers=spec.register.min_inliers,
-        horizon_frac=spec.register.horizon_frac,
-        mask_boxes=mask,
-    )
+    def motion(images, mask):
+        # Camera motion is relative to the first pixel frame. No absolute
+        # field scale or yard line number is needed until the two solves join.
+        prop = PropagatedRegistration(
+            base=Homography(np.eye(3)), anchor_frame=ordered[0], image_size=size,
+            min_inliers=spec.register.min_inliers, horizon_frac=spec.register.horizon_frac,
+            mask_boxes=mask, motion_width=1440 if fast else None)
+        prop.build(_FrameBag(images, skip_motion), ordered[0], ordered[-1]+1, spec.step, parallel=stream)
+        return prop
+
+    def concurrent_motion():
+        with VideoSource(spec.video) as decoder:
+            images = VideoFrames(decoder, ordered[0], ordered[-1]+1, max_bytes=1)
+            return motion(images, boxes.motion)
+
+    stream = isinstance(boxes, DetectionStream)
+    if stream:
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="hindsight-motion") as pool:
+            moving = pool.submit(concurrent_motion)
+            try:
+                resolved = _anchor(spec, frames, n_src, out_dir, force, log, boxes=boxes)
+                # Finish all real detector samples for the film overlay, but
+                # there is no world transform to propagate if calibration failed.
+                if resolved[0] is None:
+                    skip_motion.set()
+                boxes.finish()  # Progress, cancellation and failure stay on the owner.
+            except BaseException:
+                skip_motion.set()
+                boxes.stopped.set()
+                raise
+    else:
+        resolved = _anchor(spec, frames, n_src, out_dir, force, log, boxes=boxes)
+
+    base, field_spec, stage, problems = resolved
+    if base is None or not spec.register.propagate:
+        return base, field_spec, stage, problems, None
+    anchor = min(ordered, key=lambda k: abs(k-spec.read_frame(n_src)))
     log("    camera motion: following field geometry across the clip")
-    rep = prop.build(_FrameBag(frames), ordered[0], ordered[-1] + 1, spec.step)
+    prop = moving.result() if stream else motion(frames, _camera_masks(boxes, ordered, fast))
+    prop.place_on_field(base, anchor, field_spec)
+    rep = prop.report
     log(f"    propagation: {rep.summary()}")
-    if spec.register.resnap:
+    if spec.register.resnap and not stage.endswith("-end"):
         log("    field marks: rechecking geometry against visible yard markings")
-        prop.resnap(frames, field_spec, log=log)
+        if spec.track.identity_mode == "flow":
+            # All source frames have camera motion. Fit painted lines at 4 Hz
+            # and blend the residual correction on the moving ground plane.
+            source = VideoSource(spec.video)
+            try:
+                hz = spec.fps or source.info.fps
+            finally:
+                source.close()
+            prop.resnap(frames, field_spec, log=log, stride=max(1, round(hz/4)))
+        else:
+            prop.resnap(frames, field_spec, log=log)
     if rep.coverage < 0.9:
         problems.append(f"camera motion only solved on {rep.coverage * 100:.0f}% of frames")
     return base, field_spec, stage, problems, prop
@@ -226,6 +325,8 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
 
 def _scan_frames(spec: ClipSpec, frames, n_src: int) -> list[int]:
     """Frames to try registering on, best guess first, spread across the window."""
+    if spec.register.scan_frames <= 0:
+        return []
     ordered = sorted(frames)
     if not ordered:
         return []
@@ -258,7 +359,8 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log,b
         if d.get("frame") is not None:
             spec.register.frame=int(d["frame"])
         log(f"    anchor: cached ({sp.name}, frame {d.get('frame')})")
-        return H, sp, "cached", list(d.get("problems", []))
+        stage = "cached-end" if (d.get("automaticEvidence") or {}).get("method") == "end view" else "cached"
+        return H, sp, stage, list(d.get("problems", []))
 
     # Several frames, and the best one wins on a number rather than on the first that
     # does not obviously fail. A reading varies run to run — the same frame gave 14, 19
@@ -274,6 +376,49 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log,b
     tried: list[str] = []
     best = None
     tried_paint=False
+    if spec.track.identity_mode == "flow" and boxes:
+        # The deterministic paint solver requires repeated number readings and
+        # a checked fit. Avoid a full vision-model pass when that already succeeds.
+        from .registration.paint_auto import calibrate
+        source = VideoSource(spec.video)
+        try:
+            fps = spec.fps or source.info.fps
+        finally:
+            source.close()
+        rects = _camera_masks(boxes, sorted(frames), True)
+        log("    anchor: checking field numbers against the painted lines")
+        try:
+            paint = calibrate(frames, rects, fps=fps, quick=not wanted and spec.register.scan_frames == 0,
+                              cache_dir=out_dir/"paint-ocr", level=spec.register.level, log=log)
+        except (ValueError, OSError, np.linalg.LinAlgError) as error:
+            log(f"    automatic paint read unavailable: {error}")
+            paint = None
+        if paint is None:
+            # The sideline or the far numeral row may be cropped. A repeated
+            # hash grid can recover depth independently of either boundary.
+            from .registration import stripe_grid
+            try:
+                paint = stripe_grid.calibrate(frames, rects, fps=fps,
+                                              cache_dir=out_dir/"paint-ocr",
+                                              level=spec.register.level, log=log)
+            except (ValueError, OSError, np.linalg.LinAlgError) as error:
+                log(f"    automatic stripe grid unavailable: {error}")
+        if paint is None:
+            from .registration import end_view
+            try:
+                paint = end_view.calibrate(frames, fps, spec.register.level, log)
+            except (ValueError, np.linalg.LinAlgError) as error:
+                log(f"    goal-facing fit unavailable: {error}")
+        if paint and paint.paint >= spec.register.min_paint:
+            best = (paint.paint, paint, paint.frame)
+            wanted = []
+    if not wanted and best is None and spec.register.scan_frames == 0:
+        tried.append("The fast scan could not verify the field markings. "
+                     "Choose Analyze on this clip for a deeper local search.")
+    if wanted and isinstance(boxes, DetectionStream):
+        # Finish the detector before allowing a large fallback vision model
+        # onto the same device. The fallback uses the real sparse samples.
+        boxes, _ = boxes.finish()
     for fi in wanted:
         img = frames.get(fi)
         if img is None:
@@ -284,14 +429,16 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log,b
         log(f"    anchor: reading frame {fi} with the vision model...")
         kw = {"model": spec.register.model} if spec.register.model else {}
         auto = vision.auto_register(img, verify=False, **kw)
-        if spec.track.identity_mode=="sam2" and not tried_paint and (
+        if spec.track.identity_mode in ("flow", "sam2") and not tried_paint and (
                 auto.homography is None or not np.isfinite(auto.paint) or auto.paint<spec.register.min_paint):
             tried_paint=True
             from .registration.paint_auto import calibrate
             source=VideoSource(spec.video);fps=spec.fps or source.info.fps;source.close()
             rects={f:[[d.x1,d.y1,d.x2,d.y2] for d in ds] for f,ds in (boxes or {}).items()}
             hint=spec.register.level or (getattr(auto.reading,"level",None) if auto.reading else None)
-            fallback=calibrate(frames,rects,fps=fps,cache_dir=out_dir/"paint-ocr",level=hint,log=log)
+            fallback=None
+            if spec.track.identity_mode!="flow" or (hint and hint!=spec.register.level):
+                fallback=calibrate(frames,rects,fps=fps,cache_dir=out_dir/"paint-ocr",level=hint,log=log)
             if fallback is None:
                 from .registration.word_calibration import calibrate as word_calibrate
                 fallback=word_calibrate(frames,rects,fps=fps,cache_dir=out_dir/"paint-ocr",level=hint,log=log)
@@ -325,7 +472,8 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log,b
         "automaticEvidence":getattr(auto,"evidence",None),
     })
     log(f"    anchor: fitted on frame {fi} — {auto.summary()}")
-    return auto.homography, auto.spec, "computed", list(auto.problems)
+    stage = "computed-end" if (getattr(auto, "evidence", None) or {}).get("method") == "end view" else "computed"
+    return auto.homography, auto.spec, stage, list(auto.problems)
 
 
 class _FrameBag:
@@ -335,11 +483,14 @@ class _FrameBag:
     decoding them twice costs a minute per clip for nothing.
     """
 
-    def __init__(self, frames: dict[int, np.ndarray]):
+    def __init__(self, frames: dict[int, np.ndarray], stop_event=None):
         self._f = frames
+        self._stop = stop_event
 
     def frames(self, start: int, stop: int, step: int = 1):
         for i in sorted(self._f):
+            if self._stop is not None and self._stop.is_set():
+                return
             if start <= i < stop and (i - start) % step == 0:
                 yield i, self._f[i]
 
@@ -596,7 +747,7 @@ def _drop_static_candidates(cand: dict, log, radius: float = 1.5,
 
 
 _FATAL_FIT = re.compile(
-    r"collinear|folded|not enough to fix scale|no registration|self-crossing",
+    r"collinear|folded|not enough to fix scale|no registration|self-crossing|field markings disagree with camera placement",
     re.I,
 )
 """Problems that mean the coordinates are not coordinates. These are the checks'
@@ -607,6 +758,21 @@ because the wording is the thing a person reads and it should stay one string.""
 MIN_BALL_TRAVEL = 10.0
 """Yards a real ball covers in a play, at the very least. Below this the track is
 of something that does not move, which on a televised game means a graphic."""
+
+
+def _pass_during_drift(paint_audit, hypothesis, minimum):
+    """Withhold a flight reconstructed inside consecutive failed camera checks.
+
+    One missing paint sample during a zoom is inconclusive. Require measured
+    disagreement on both sides of a release or arrival before vetoing it.
+    """
+    checks = sorted((int(k), value) for k, value in paint_audit.items())
+    for (a, left), (b, right) in zip(checks, checks[1:]):
+        if left is None or right is None or max(left, right) >= minimum:
+            continue
+        if any(a <= hypothesis[key] <= b for key in ("throwFrame", "catchFrame")):
+            return True
+    return False
 
 
 def registration_verdict(problems, stage) -> dict:
@@ -722,8 +888,18 @@ def _carrier(spec: ClipSpec, track: PlayTrack, log):
     return xy
 
 
+def _flight(video, start, stop, masks, registration, fps):
+    from .ball_motion import detect
+    audit = {}
+    with VideoSource(video) as source:
+        # This scan uses each frame exactly once. Do not contend for the
+        # player's LRU, share its decoder or hold a second HD clip in memory.
+        images = VideoFrames(source, start, stop, max_bytes=1)
+        return detect(images, masks, registration, fps, audit=audit), audit
+
+
 def _ball(spec: ClipSpec, track: PlayTrack, frames, reg, fps, offset: int, log,
-          rects=None):
+          rects=None, flight=None):
     """The ball: a sighting where there is one, the man holding it where there is not."""
     carrier_xy = _carrier(spec, track, log)
 
@@ -738,11 +914,14 @@ def _ball(spec: ClipSpec, track: PlayTrack, frames, reg, fps, offset: int, log,
 
     observations = {}
     if spec.track.ball_motion:
-        from .ball_motion import detect
+        from .ball_motion import detect, unique_sightings
 
         motion_audit = {}
-        flights = detect(frames, rects or {}, reg, fps, audit=motion_audit)
-        observations = {p.frame: p.to_json() for flight in flights for p in flight}
+        if flight is not None:
+            flights, motion_audit = flight.result()
+        else:
+            flights = detect(frames, rects or {}, reg, fps, audit=motion_audit)
+        observations = unique_sightings(flights, motion_audit)
         log(f"    motion ball: {len(flights)} flights, {len(observations)} visible source frames")
         # A confirmed flight's own pixels take precedence over an unvalidated
         # learned candidate. Keep missing portions unknown, including after catch.
@@ -898,15 +1077,19 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
         res.problems.append(f"step={spec.step} is not supported by the renderer; use step 1")
         return res
 
+    start = time.perf_counter()
     frames, fps, n_src = _decode(spec, log)
+    res.timings["decode"] = round(time.perf_counter() - start, 3)
     try:
-        return _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="hindsight-flight") as pool:
+            return _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool)
     finally:
         if hasattr(frames, "close"):
             frames.close()
 
 
-def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
+def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=None):
     res.n_frames = len(frames)
     if not frames:
         res.problems.append("no frames decoded — check the window")
@@ -915,10 +1098,54 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
     any_frame = frames[ordered[0]]
     size = (any_frame.shape[1], any_frame.shape[0])
 
-    # Detection runs first, and not only because it is cached. Measuring the camera's
-    # motion needs the players painted out of the frame, so the boxes are an input to
-    # registration rather than a consumer of it.
-    boxes, det_stage = _detect(spec, frames, out_dir, force, log)
+    # Camera motion needs the nearest original detections, not a prediction.
+    # Stream those masks on uncached automatic uploads, keeping the original
+    # serial path for cached, pinned, assisted and in-memory jobs.
+    fast = spec.track.identity_mode == "flow" and spec.track.full_roster_frame is None
+    automatic_identity = fast or (spec.track.identity_mode == "sam2" and spec.track.full_roster_frame is None)
+    checkpoint = time.perf_counter()
+    def timed_stage(name):
+        nonlocal checkpoint
+        now = time.perf_counter()
+        res.timings[name] = round(now - checkpoint, 3)
+        checkpoint = now
+    sample = _sample_frames(ordered, fps) if fast else None
+    if sample:
+        log(f"    detections: sampling {len(sample)} of {len(ordered)} source frames")
+    overlap = (fast and isinstance(frames, VideoFrames) and spec.register.mode == "auto"
+               and spec.register.propagate and len(sample) > 1
+               and os.environ.get("HINDSIGHT_SERIAL_TRACKING") != "1"
+               and ("detect" in force or not (out_dir/f"boxes-{spec.key('detect')}.json").exists()))
+    if overlap:
+        from copy import deepcopy
+        detector_spec = deepcopy(spec)
+        # Share immutable arrays only. Neither the LRU nor the decoder
+        # can be shared across the detector and calibration threads.
+        pixels = {i:frames.cache[i] for i in sample if i in frames.cache}
+        def produce(publish, message):
+            if len(pixels) == len(sample):
+                return _detect(detector_spec, pixels, out_dir, force, message,
+                               sample=sample, publish=lambda i,people: publish(i, [p for p in people if p.score >= .25]))
+            with VideoSource(detector_spec.video) as source:
+                images = VideoFrames(source, ordered[0], ordered[-1]+1, max_bytes=1)
+                return _detect(detector_spec, images, out_dir, force, message,
+                               sample=sample, publish=lambda i,people: publish(i, [p for p in people if p.score >= .25]))
+
+        nearest = _nearest_boxes(ordered, {i:i for i in sample})
+        with DetectionStream(produce, nearest, log) as stream:
+            registration = _register(spec, frames, n_src, out_dir, force, log, boxes=stream)
+            boxes, det_stage = stream.finish()
+        # Attribute overlapped time once. Calibration is the additional wall
+        # time beyond detection, not the sum of the two workers' runtimes.
+        res.timings["detection"] = round(stream.elapsed, 3)
+        checkpoint += stream.elapsed
+        res.stages["scheduling"] = "streamed"
+        if registration[-1] is not None:
+            registration[-1].mask_boxes = _camera_masks(boxes, ordered, True)
+    else:
+        boxes, det_stage = _detect(spec, frames, out_dir, force, log, sample=sample)
+        timed_stage("detection")
+        registration = _register(spec, frames, n_src, out_dir, force, log, boxes=boxes)
     res.stages["detect"] = det_stage
     # Recorded here rather than only after the on-field cut, because the cut needs a
     # registration and a clip can fail to register. Reporting zero boxes for a clip
@@ -927,13 +1154,22 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
     res.n_detected = sum(len(v) for v in boxes.values())
     res.n_boxes = res.n_detected
 
-    base, field_spec, reg_stage, reg_problems, prop = _register(
-        spec, frames, n_src, out_dir, force, log, boxes=boxes)
+    base, field_spec, reg_stage, reg_problems, prop = registration
     from .registration.local import release
-    if base is None or spec.track.identity_mode!="sam2" or not spec.track.role_check or spec.track.full_roster_frame is not None:release()
+    if base is None or not automatic_identity or not spec.track.role_check:release()
+    timed_stage("calibration")
     res.stages["register"] = reg_stage + ("+propagated" if prop is not None else "")
     res.problems.extend(reg_problems)
     if base is None:
+        if fast:
+            from .film_tracks import film_tracks
+            film = film_tracks(frames, boxes, fps)
+            from .scoreboard import read
+            film["scoreboard"] = read(frames, fps, spec.snap_frame, log)
+            atomic_json(out_dir / "film-tracks.json", film)
+            if film["tracks"]:
+                res.stages["film"] = "image"
+            timed_stage("film")
         res.problems.append("no registration — nothing can be placed in yards")
         res.seconds = time.time() - t0
         return res
@@ -943,13 +1179,23 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
         prop.spec, prop.image_size = field_spec, size
     res.registration = src_reg
 
+    # Low-confidence observations may support an existing athlete through
+    # contact. They cannot establish field boundaries, snap or ball occlusions.
+    def reliable(people):
+        return [person for person in people if person.score >= .25] if fast else people
+
     projected = {}
-    for k, v in boxes.items():
+    for k, people in boxes.items():
+        v = reliable(people)
         if not v:
             continue
         p = np.atleast_2d(src_reg.to_field(k, np.array([d.anchor()[0] for d in v]), 0.0))
         projected[k] = p[np.isfinite(p).all(axis=1)]
     cuts = sideline_cuts(projected, field_spec, spec.detect.field_margin)
+    if fast:
+        # A pair of wide receivers can look like a bench crowd during a pan.
+        # Only trim inside the painted boundary for a persistent crowd.
+        cuts = broadcast_cuts(projected, field_spec, spec.detect.field_margin)
     if spec.detect.sideline_cut:
         log(f"    sidelines: keeping field y {cuts[0]:.1f} to {cuts[1]:.1f} "
             f"(paint is 0 to {field_spec.width:.1f})")
@@ -959,15 +1205,22 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
              for k, v in boxes.items()}
     res.n_boxes = sum(len(v) for v in boxes.values())
 
-    if spec.track.pre_teams:
+    if spec.track.pre_teams and not fast:
         log("    uniforms: separating team colors")
         _label_kits(spec, frames, boxes, log)
 
-    automatic_identity = spec.track.identity_mode == "sam2" and spec.track.full_roster_frame is None
     snap_estimate = None
     if automatic_identity and spec.snap_frame is None:
         from .automatic import field_points,snap_from_positions
-        snap_estimate = snap_from_positions(field_points(boxes,src_reg),fps)
+        points = field_points({k: reliable(v) for k,v in boxes.items()},src_reg)
+        if fast:
+            # The snap detector's filters are expressed in seconds. Map back to
+            # the actual camera clock before any event, ball or video export.
+            snap_estimate = snap_from_positions({i:points[f] for i,f in enumerate(sample)}, min(fps, 10))
+            if snap_estimate.frame is not None:
+                snap_estimate.frame = sample[snap_estimate.frame]
+        else:
+            snap_estimate = snap_from_positions(points,fps)
         if snap_estimate.frame is not None:
             spec.snap_frame = snap_estimate.frame
             log(f"    automatic snap: source {spec.snap_frame} ({snap_estimate.confidence:.0%} confidence)")
@@ -998,20 +1251,31 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
         keep_unlabelled=spec.track.keep_unlabelled,
         team_cost=spec.track.team_cost,
     )
-    out = run_pipeline(_Seq(), _ByWindowIndex(src_reg, ordered), len(ordered), cfg)
+    # Motion candidates require the fixed camera and masks, never a solved
+    # identity. Process their pixels while the main thread follows players.
+    flight = None
+    if fast and spec.track.ball_motion and isinstance(frames, VideoFrames) and pool and os.environ.get("HINDSIGHT_SERIAL_TRACKING") != "1":
+        flight = pool.submit(_flight, spec.video, ordered[0], ordered[-1]+1,
+                             _camera_masks(boxes, ordered, True), src_reg, fps)
+        res.stages["flight"] = "parallel"
+    timed_stage("formationMotion")
+    if not automatic_identity:
+        out = run_pipeline(_Seq(), _ByWindowIndex(src_reg, ordered), len(ordered), cfg)
     fixed_roster = spec.track.full_roster_frame is not None or automatic_identity
     if automatic_identity:
         from .auto_identity import track as automatic_track
         try:
-            out.track = automatic_track(frames,boxes,src_reg,fps=fps,
+            tracked = automatic_track(frames,boxes,src_reg,fps=fps,fast=fast,
                 snap=spec.snap_frame if spec.snap_frame is not None else ordered[0],
                 weights=spec.track.identity_weights,cache_dir=out_dir/"identity-cache",
                 capacity=spec.track.max_team_players,backward=spec.track.backward_check,
                 snap_known=spec.snap_frame is not None,
                 jerseys=spec.track.jersey_numbers,role_check=spec.track.role_check,
-                detector_spec=spec.detect,role_model=spec.register.model if (spec.register.model or "").startswith("mlx:") else None,field_cuts=cuts,log=log)
+                detector_spec=spec.detect,role_model=spec.register.model if (spec.register.model or "").startswith("mlx:") else None,field_cuts=cuts,log=log,
+                timings=res.timings)
         finally:release()
-        out.tracks_born=out.tracks_kept=len(out.track.roster)
+        count = len(tracked.roster)
+        out = PipelineResult(tracked, res.n_boxes, len(ordered), len(ordered), count, count)
         if spec.snap_frame is None:
             for f in out.track.frames:
                 f.events=[e for e in f.events if e!="ball_snap"]
@@ -1034,15 +1298,20 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
                             spec.track.sideline_band)
         if n:
             log(f"    dropped {n} tracks that never moved off a sideline")
+    if automatic_identity:
+        checkpoint = time.perf_counter()
+    else:
+        timed_stage("identity")
     res.track = out.track
     out.track.meta.setdefault("play_id", spec.name)
     if spec.bdb:
         out.track.meta["bdb"] = dict(spec.bdb)
     if fixed_roster:
-        out.track.meta["teams"] = {"method": "automatic SAM formation identities" if automatic_identity else "fixed formation identities", "max_players_per_team": spec.track.max_team_players}
+        method = "automatic flow formation identities" if fast else "automatic SAM formation identities" if automatic_identity else "fixed formation identities"
+        out.track.meta["teams"] = {"method": method, "max_players_per_team": spec.track.max_team_players}
     out.track.meta["clip"] = {
         "name": spec.name, "video": spec.video, "start_frame": spec.start,
-        "stop_frame": spec.stop, "snap_source_frame": spec.snap_frame,
+        "stop_frame": spec.stop, "snap_source_frame": spec.snap_frame, "image_size": list(size),
         "registration_mode": spec.register.mode, "calibration_frame": spec.register.frame,
         "notes": spec.notes,
     }
@@ -1086,17 +1355,43 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
         if situation:
             out.track.meta["broadcast"]=situation
 
+    timed_stage("verification")
+    if automatic_identity:
+        from .scoreboard import read
+        out.track.meta["scoreboard"] = read(frames, fps, spec.snap_frame, log)
+        timed_stage("scoreboard")
     if spec.track.ball or spec.track.ball_motion or spec.track.carrier:
         try:
-            res.ball = _ball(spec, out.track, frames, src_reg, fps, offset, log, rects)
+            masks = _camera_masks(boxes, ordered, fast) if fast else rects
+            res.ball = _ball(spec, out.track, frames, src_reg, fps, offset, log, masks, flight)
         except Exception as e:  # noqa: BLE001 - a missing ball must not cost the video
             res.problems.append(f"ball tracking failed: {type(e).__name__}: {e}")
         if res.ball is not None:
             _merge_ball(out.track, res.ball, log)
 
+    timed_stage("ballMotion")
+    paint_audit = {}
+    if prop is not None:
+        if reg_stage.endswith("-end"):
+            from .registration.end_view import alignment
+            scores = {i: alignment(frames[i], prop.at(i)) for i in ordered[::max(1,len(ordered)//10)]}
+        else:
+            scores = prop.paint_drift(frames, field_spec, every=max(1, len(frames) // 10))
+        paint_audit = {str(k): float(v) if np.isfinite(v) else None for k, v in scores.items()}
+        failed = [k for k, v in scores.items() if np.isfinite(v) and v < spec.register.min_paint]
+        if failed:
+            res.problems.append(
+                f"field paint alignment below {spec.register.min_paint:.2f}x on "
+                f"{len(failed)}/{len(scores)} sampled frames; first at frame {failed[0]}"
+            )
+    timed_stage("fieldCheck")
     if automatic_identity and res.ball is not None:
         from .auto_pass import infer,apply
         hypothesis,reason = infer(out.track,res.ball.image_observations,src_reg,fps,offset)
+        if hypothesis and _pass_during_drift(paint_audit, hypothesis, spec.register.min_paint):
+            hypothesis = None
+            reason = "field markings disagree with camera placement around the apparent pass"
+            res.problems.append(reason)
         if hypothesis:
             accepted,reason=apply(out.track,hypothesis)
             if accepted:
@@ -1110,20 +1405,30 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
         apply_review(out.track, spec.reviewed_pass)
         log(f"    assisted ball ground path: {out.track.meta['ball']['by_source']}; throw/catch reviewed from film")
 
-    res.video = verifymod.side_by_side(
-        out_dir / "sidebyside.mp4", out.track, timed, frames, rects, field_spec,
-        fps=fps, frame_offset=offset, out_fps=spec.out_fps,
-        team_colors=TEAM_COLORS,
-        ball_seen_at=(lambda t: (res.ball.at(t) or ballmod.BallSample(t, 0, 0, "none")).measured)
-        if res.ball else None,
-        ball_observations=res.ball.image_observations if res.ball else None,
-    )
-    if res.ball is not None and res.ball.image_observations:
-        from .ball_motion import write_preview
+    timed_stage("ball")
+    # Desktop playback reads tracking data directly. Browser and CLI movies
+    # can take longer to encode than the actual analysis of a short play.
+    deferred = fast and os.environ.get("HINDSIGHT_DESKTOP") == "1" and os.environ.get("HINDSIGHT_EAGER_MOVIES") != "1"
+    if deferred:
+        from .preview import recipe, revision
+        plan = recipe(frames, src_reg, rects, fps, offset, spec.out_fps, field_spec)
+        res.stages["render"] = "on-demand"
+    else:
+        res.video = verifymod.side_by_side(
+            out_dir / "sidebyside.mp4", out.track, timed, frames, rects, field_spec,
+            fps=fps, frame_offset=offset, out_fps=spec.out_fps,
+            team_colors=TEAM_COLORS,
+            ball_seen_at=(lambda t: (res.ball.at(t) or ballmod.BallSample(t, 0, 0, "none")).measured)
+            if res.ball else None,
+            ball_observations=res.ball.image_observations if res.ball else None,
+        )
+        if res.ball is not None and res.ball.image_observations:
+            from .ball_motion import write_preview
 
-        write_preview(out_dir / "ball-preview.mp4", frames, res.ball.image_observations,
-                      src_reg, fps)
-    res.stages["render"] = "computed"
+            write_preview(out_dir / "ball-preview.mp4", frames, res.ball.image_observations,
+                          src_reg, fps)
+        res.stages["render"] = "computed"
+    timed_stage("render")
 
     # Everything the render wants to complain about, written into the file rather
     # than only onto the console. devin_td registered with a fit the checks called
@@ -1132,16 +1437,6 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
     # with nothing in it to say the yards were fiction. A consumer reading the file
     # had no way to know, which is the whole failure mode this package is arranged
     # against.
-    paint_audit = {}
-    if prop is not None:
-        scores = prop.paint_drift(frames, field_spec, every=max(1, len(frames) // 10))
-        paint_audit = {str(k): float(v) if np.isfinite(v) else None for k, v in scores.items()}
-        failed = [k for k, v in scores.items() if np.isfinite(v) and v < spec.register.min_paint]
-        if failed:
-            res.problems.append(
-                f"field paint alignment below {spec.register.min_paint:.2f}x on "
-                f"{len(failed)}/{len(scores)} sampled frames; first at frame {failed[0]}"
-            )
     out.track.meta["render_problems"] = list(res.problems)
     out.track.meta["registration"] = registration_verdict(
         res.problems, res.stages.get("register"))
@@ -1149,6 +1444,11 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
         out.track.meta["registration"]["paint_alignment_samples"] = paint_audit
     out.track.meta["verification"] = {"agreement": res.report.agreement} if hasattr(res.report, "agreement") else {}
     atomic_json(out_dir / "track.json",out.track.to_json())
+    if deferred:
+        plan["revision"] = revision(out_dir)
+        atomic_json(out_dir / "preview-plan.json", plan)
+    else:
+        (out_dir / "preview-plan.json").unlink(missing_ok=True)
     from . import bdb
     bdb.write_play(out_dir, out.track)
     report_txt = res.report.table()
@@ -1160,6 +1460,7 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log):
         report_txt += "\n\nAutomatic ball ground path (not detections): " + str(out.track.meta["ball"]["by_source"])
     (out_dir / "report.txt").write_text(report_txt + "\n")
     atomic_json(out_dir / "spec.json",spec.to_json(),indent=2)
+    timed_stage("export")
     res.seconds = time.time() - t0
     return res
 
@@ -1187,6 +1488,19 @@ def _drop_furniture(track: PlayTrack, spec: fieldmod.FieldSpec,
         for f in track.frames:
             f.players.pop(pid, None)
     return len(drop)
+
+
+def broadcast_cuts(projected, spec, margin):
+    """Only infer a bench when people actually extend outside that sideline."""
+    lo, hi = sideline_cuts(projected, spec, margin, min_crowd=4.)
+    if not projected:
+        return lo, hi
+    outside = lambda test: sum(int(test(p[:,1]).sum()) for p in projected.values())/len(projected)
+    if outside(lambda y: y < 0) < 2:
+        lo = -margin
+    if outside(lambda y: y > spec.width) < 2:
+        hi = spec.width + margin
+    return lo, hi
 
 
 def sideline_cuts(pos_by_frame: dict[int, np.ndarray], spec: fieldmod.FieldSpec,

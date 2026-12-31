@@ -63,3 +63,19 @@ def test_invalid_cache_budget_does_not_open_the_video(monkeypatch):
     monkeypatch.setattr(render, "VideoSource", lambda _: pytest.fail("opened before validating budget"))
     with pytest.raises(ValueError):
         render._decode(ClipSpec(name="invalid", video="unused.mp4"), lambda _: None)
+
+
+def test_sparse_discovery_defers_color_conversion_and_stops_on_truncation():
+    from types import SimpleNamespace
+
+    reads = []
+    def read(i):
+        reads.append(i)
+        return np.full((3, 3, 3), i, np.uint8) if i < 7 else None
+
+    source = SimpleNamespace(frame=read, advance=lambda i: i < 7, close=lambda: None)
+    frames = VideoFrames(source, 0, 100).discover_available(keep={1, 5, 10})
+    assert 4 in frames and 7 not in frames and len(frames) == 7
+    assert reads == [1, 5]
+    assert np.all(frames[4] == 4) and reads == [1, 5, 4]
+    frames.close()

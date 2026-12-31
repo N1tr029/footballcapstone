@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import asdict, dataclass, field as dc_field
 from pathlib import Path
 from typing import Any
@@ -113,6 +114,7 @@ class RegisterSpec:
     camera's."""
     scan_frames: int = 8
     """How many frames across the window to try when ``candidate_frames`` is empty.
+    Zero uses only the checked field paint solver on the desktop flow pass.
     Registration is the stage that fails, it fails on the picture rather than on the
     clip, and the next second of footage is usually a different picture."""
 
@@ -126,7 +128,7 @@ class TrackSpec:
     """How detections become players."""
 
     identity_mode: str = "legacy"
-    """Existing specs retain their tracker; new API uploads select automatic SAM 2."""
+    """flow for new uploads, sam2 for segmentation, legacy for original pipeline specs."""
     identity_weights: str = "data/models/sam2.1_t.pt"
     backward_check: bool = True
     jersey_numbers: bool = True
@@ -340,10 +342,19 @@ class ClipSpec:
         re-tracks without re-detecting, and editing the detector re-does both.
         """
         parts: list[Any] = [self.video, self.start, self.stop, self.step]
+        if self.track.identity_mode == "flow":
+            # The sampling schedule affects calibration masks and detector cache contents.
+            parts.extend(["flow-10hz-v1", self.fps])
         if stage in ("detect", "register", "track", "verify"):
-            parts.append(asdict(self.detect) if stage != "register" else None)
+            parts.append(asdict(self.detect) if stage != "register" or self.track.identity_mode == "flow" else None)
+            if (os.environ.get("HINDSIGHT_DESKTOP") == "1"
+                    and self.detect.device in (None, "mps") and Path(self.detect.weights).name == "yolo11s.pt"
+                    and (stage != "register" or self.track.identity_mode == "flow")):
+                parts.append("desktop-mps-fp16-v1")
         if stage in ("register", "track", "verify"):
             parts.append(asdict(self.register))
+            if self.register.mode == "auto":
+                parts.append("paint-camera-end-v5")
         if stage in ("track", "verify"):
             parts.append([asdict(self.track), self.snap_frame, self.fps])
         blob = json.dumps(parts, sort_keys=True, default=str)

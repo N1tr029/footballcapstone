@@ -60,7 +60,6 @@ def _context(doc):
     initial = motion.observed(frames[snap])
     offense = {pid: p for pid, p in initial.items() if roster[pid]["side"] == "offense"}
     qb = [pid for pid in offense if roster[pid].get("position") == "QB"]
-    inferred = False
     if not qb:
         front = [p for p in offense.values() if abs(p["x"]-los) < 2.5]
         if len(front) >= 3:
@@ -68,7 +67,7 @@ def _context(doc):
             back = sorted((abs(p["y"]-middle)+.1*(los-p["x"]), pid) for pid, p in offense.items()
                           if 1.5 < los-p["x"] < 10 and abs(p["y"]-middle) < 3)
             if back and (len(back) == 1 or back[1][0]-back[0][0] > .75):
-                qb = [back[0][1]]; inferred = True
+                qb = [back[0][1]]
     # Pressure is observed as it develops; stop at its first onset rather than
     # looking ahead to a known sack or retrospectively choosing the nicest frame.
     if dropback and qb:
@@ -84,30 +83,43 @@ def _context(doc):
         now = motion.observed(frames[i]); ball = frames[i].get("ball")
         candidates = [pid for pid in now if roster[pid]["side"] == "offense"
                       and roster[pid].get("position") not in LINE]
-        if ball and candidates and ball.get("dataOrigin") not in {"interpolated", "coasted"}:
+        if (ball and candidates and not ball.get("estimated") and ball.get("observed", True)
+                and ball.get("dataOrigin") not in {"carrier", "model", "interpolated", "coasted"}):
             nearest = min(candidates, key=lambda pid: _distance(now[pid], ball))
             if _distance(now[nearest], ball) <= 1.75:
                 return nearest, False
         if handoff is None and qb and qb[0] in now and now[qb[0]]["x"] < los-1:
-            return qb[0], inferred or not ball
+            return qb[0], True
         return None, False
-    selected = None
-    for i in range(start, min(len(frames)-1, start+round(.7*fps)+1)):
+    reason = "The offensive carrier could not be identified consistently at a decision point."
+    loose = False
+    for i in range(snap, min(len(frames)-1, start+round(.7*fps)+1)):
+        # Never fill a hole in coverage with a view from after release.
+        events = _events(frames[i])
+        if events & {"pass_forward", "pass_shovel", "fumble_defense_recovered", "qb_sack", "tackle"}:
+            break
+        if "fumble" in events:
+            loose = True
+        if "fumble_offense_recovered" in events:
+            loose = False
+        if i < start or loose:
+            continue
         checks = [holder_at(j) for j in range(max(0, i-2), i+1)]
-        if len(checks) == 3 and checks[0][0] is not None and len({c[0] for c in checks}) == 1:
-            selected = i, checks[-1][0], any(c[1] for c in checks); break
-    if selected is None:
-        raise ValueError("The offensive carrier could not be identified consistently at a decision point.")
-    start, carrier, inferred = selected
-    now = motion.observed(frames[start])
-    if any(sum(roster[pid]["side"] == side for pid in now) < 6 for side in counts):
-        raise ValueError("Too few observed players from one team at the decision point.")
-    before_i = max(0, start-round(.5*fps))
-    before = motion.observed(frames[before_i])
-    dt = (frames[start]["frameId"]-frames[before_i]["frameId"])/fps
-    if carrier not in before or dt < .2:
-        raise ValueError("Observed carrier movement before the decision point is missing.")
-    return roster, los, start, carrier, now, before, dt, known_snap, inferred, dropback
+        if len(checks) < 3 or checks[0][0] is None or len({c[0] for c in checks}) != 1:
+            continue
+        carrier = checks[-1][0]
+        now = motion.observed(frames[i])
+        if any(sum(roster[pid]["side"] == side for pid in now) < 6 for side in counts):
+            reason = "Too few observed players from one team at the decision point."
+            continue
+        before_i = max(0, i-round(.5*fps))
+        before = motion.observed(frames[before_i])
+        dt = (frames[i]["frameId"]-frames[before_i]["frameId"])/fps
+        if carrier not in before or dt < .2:
+            reason = "Observed carrier movement before the decision point is missing."
+            continue
+        return roster, los, i, carrier, now, before, dt, known_snap, any(c[1] for c in checks), dropback
+    raise ValueError(reason)
 
 
 def review(doc, bundle=None):

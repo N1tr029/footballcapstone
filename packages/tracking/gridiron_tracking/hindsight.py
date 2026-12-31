@@ -14,15 +14,11 @@ and it is imported from there rather than retyped. Hand one schema's angle to th
 other and every player is rotated — a quarterback reading the far hash ends up
 watching the near sideline, and the play still animates smoothly while he does it.
 
-**It has no ``o_source`` and no acceleration.** Its exporter drops ``a``, and its
-player frame has nowhere to say how an orientation was arrived at. Reading, that is
-fine and the values are honest: the plays in ``Assets/StreamingAssets/plays`` are
-the real Big Data Bowl 2025 release, so ``o`` is measured and is marked as such.
-Writing is the problem — a simulated play exported to Unity would draw identically
-to a measured one. So :func:`to_play_json` emits ``oSource`` on every player frame
-and a top-level ``provenance`` block anyway. Unity's ``JsonUtility`` ignores fields
-it does not declare, so the extra keys cannot break the client; they are there for
-when it grows a badge, and `apps/desktop/README.md` records that it has not yet.
+**Legacy release plays omit acceleration and orientation source.** Their ``o``
+is measured. New exports carry ``oSource`` per player and ``simulated`` per play.
+Unity reads ``mirrored`` and ``sourcePlayDirection`` from the nested ``provenance``
+block so it can restore the source view. The rest of that block remains available
+to consumers that need the detailed measurement and estimation history.
 
 **Both normalize left-direction plays the same way**, so nothing here mirrors
 anything. Its field is 160/3 yards wide where ``field.WIDTH`` is 53.3, a third of an

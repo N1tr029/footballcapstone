@@ -69,15 +69,105 @@ namespace Hindsight.Data
         public string[] analysisBlockers;
         public TrackingQuality trackingQuality;
         public SourceVideo sourceVideo;
+        public FilmRead filmRead;
+        public FilmKit[] filmKits;
         /// <summary>The model's caveats on a film review (POST /video/clips/{name}/review).</summary>
         public string[] reviewNotes;
+        /// <summary>Coordinate provenance written by the tracking exporter. Video tracks marked
+        /// mirrored are normalized for the model; the replay restores their source direction.</summary>
+        public PlayProvenance provenance;
+
+        [NonSerialized] bool sourceOrientationRestored;
 
         /// <summary>True for a play estimated from video rather than recorded by NGS. Players and
         /// the ball can be missing from frames (off camera); the timeline hides them there.</summary>
         public bool IsFilm => !string.IsNullOrEmpty(clipName) || (trackingQuality != null && trackingQuality.rosterSize > 0);
+
+        /// <summary>Restore a left-bound video clip for viewing. Analysis and API requests keep
+        /// using normalized coordinates; this is only the presentation transform.</summary>
+        public void RestoreSourceOrientation()
+        {
+            if (sourceOrientationRestored || provenance == null || !provenance.mirrored) return;
+            const float fieldLength = 120f;
+            const float fieldWidth = 160f / 3f;
+            foreach (FrameData frame in frames ?? Array.Empty<FrameData>())
+            {
+                foreach (PlayerState player in frame.players ?? Array.Empty<PlayerState>())
+                {
+                    player.x = fieldLength - player.x;
+                    player.y = fieldWidth - player.y;
+                    player.o = Rotate180(player.o);
+                    player.dir = Rotate180(player.dir);
+                }
+                if (frame.ball != null)
+                {
+                    frame.ball.x = fieldLength - frame.ball.x;
+                    frame.ball.y = fieldWidth - frame.ball.y;
+                }
+            }
+            if (lineOfScrimmage > 0f) lineOfScrimmage = fieldLength - lineOfScrimmage;
+            if (firstDownLine > 0f) firstDownLine = fieldLength - firstDownLine;
+            sourceOrientationRestored = true;
+        }
+
+        static float Rotate180(float angle)
+        {
+            float rotated = (angle + 180f) % 360f;
+            return rotated < 0f ? rotated + 360f : rotated;
+        }
     }
 
-    [Serializable] public class SourceVideo {public string url;public double snapSeconds;}
+    [Serializable] public sealed class Scoreboard
+    {
+        public int down, margin, clockFrame;
+        public bool hasMargin;
+        public int[] frames;
+        public string distance, clock, period;
+        public bool Confirmed => down>=1 && down<=4 && !string.IsNullOrEmpty(distance) && frames?.Length>=2;
+    }
+
+    [Serializable] public sealed class FilmMark
+    {
+        public int frame;
+        public float[] box;
+    }
+
+    [Serializable] public sealed class FilmRead
+    {
+        public Scoreboard scoreboard;
+        public FilmMark[] marks;
+        public bool scanned;
+        public string kind, lane, defender, lineSource, reason, sideSource;
+        public float line, startDepth, endDepth, lateral, seconds, fps;
+        public int tracked, front, rushers, snapSourceFrame, readSourceFrame;
+        public bool Movement => tracked>=4 && seconds>0 && readSourceFrame>snapSourceFrame &&
+            (kind=="penetration" || kind=="bail" || kind=="shift");
+    }
+
+    [Serializable] public class FilmKit
+    {
+        public string club, jersey, pants, helmet, trim;
+        public int sampledPlayers;
+    }
+
+    [Serializable] public class SourceVideo
+    {
+        public string url, videoId;
+        public double snapSeconds, startSeconds;
+
+        // The native preview starts at the clip window. Notes and the full
+        // upload clock start at the beginning of the original recording.
+        public float Origin(int snap, float fps) => (float)(startSeconds + snapSeconds) - snap / fps;
+    }
+
+    /// <summary>Untracked footage is a video, never an empty tracking play.</summary>
+    public sealed class OriginalFilm
+    {
+        public string Id, Name, LocalPath, Url;
+        public float FrameRate, LastFrame;
+        public bool AngleSwitch;
+    }
+    [Serializable] public class PlayProvenance { public bool mirrored; public string sourcePlayDirection; }
     [Serializable] public class ScenarioInfo
     {
         public string author,kind,title,direction;
@@ -99,7 +189,10 @@ namespace Hindsight.Data
         public int rosterSize;
         public float meanObservedPlayers;
         public int ballFrames;
+        public int analysisBallFrames;
         public int totalFrames;
+        public int jerseyNumbersFound;
+        public string[] cameraWarnings;
         /// <summary>True when the throw and catch were reviewed from film by a person.</summary>
         public bool assisted;
         public string identity;
@@ -153,17 +246,23 @@ namespace Hindsight.Data
         public int jerseyNumber;
         public string club;
         public string position;
+        // A visual pad-width hint from repeated player silhouettes. No identity or position inference.
+        public float padScale;
         /// <summary>"offense" or "defense".</summary>
         public string side;
         /// <summary>Video plays only: the tracker's ID (p00..p21), as Hassan's review files use.</summary>
         public string trackId;
+        // A local coach label belongs to one track. Preserve the raw number and
+        // the number recognition report even when the label is corrected.
+        public int? CoachNumber { get; internal set; }
+        public int DisplayNumber => CoachNumber ?? (jerseyNumber > 0 ? jerseyNumber : -1);
 
         /// <summary>"#17", else the position (suggested plays), else the name (video plays have
         /// neither numbers nor positions; their name is the tracker ID).</summary>
-        public string NumberLabel => jerseyNumber > 0 ? $"#{jerseyNumber}" : !string.IsNullOrEmpty(position) ? position : name;
+        public string NumberLabel => DisplayNumber >= 0 ? $"#{DisplayNumber}" : !string.IsNullOrEmpty(position) ? position : name;
 
         /// <summary>The text floating over the player: the bare number, or NumberLabel without one.</summary>
-        public string OverheadLabel => jerseyNumber > 0 ? jerseyNumber.ToString() : NumberLabel;
+        public string OverheadLabel => DisplayNumber >= 0 ? DisplayNumber.ToString() : NumberLabel;
     }
 
     [Serializable]

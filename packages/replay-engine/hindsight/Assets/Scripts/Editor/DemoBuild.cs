@@ -67,6 +67,8 @@ namespace Hindsight.EditorTools
             {
                 scenes = new[] { Scene }, locationPathName = output,
                 target = BuildTarget.StandaloneOSX, options = BuildOptions.None,
+                extraScriptingDefines = Environment.GetEnvironmentVariable("HINDSIGHT_TEST_MEETINGS") == "1"
+                    ? new[] { "HINDSIGHT_TEST_MEETINGS" } : Array.Empty<string>(),
             });
             if (report.summary.result != BuildResult.Succeeded)
                 throw new Exception($"Hindsight build failed: {report.summary.result}, {report.summary.totalErrors} errors.");

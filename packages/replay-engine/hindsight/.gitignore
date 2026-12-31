@@ -123,3 +123,7 @@ __pycache__/
 # Generated native picker binary; scripts/build_demo.sh rebuilds it from Native/FilePicker.m.
 /Assets/Plugins/macOS/HindsightFilePicker.bundle/
 /Assets/Plugins/macOS/HindsightFilePicker.bundle.meta
+
+# Unity keeps crash recovery scenes local to the editor.
+/Assets/_Recovery/
+/Assets/_Recovery.meta

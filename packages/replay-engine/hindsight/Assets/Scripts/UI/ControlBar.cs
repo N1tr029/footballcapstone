@@ -12,8 +12,7 @@ namespace Hindsight.UI
 {
     /// <summary>
     /// Clickable versions of the keyboard controls, in one rounded bar above the play navigator:
-    /// play and frame transport, speed, a scrubber, recorded vs. suggested play, camera view, and
-    /// the shortcuts list. Built in code like the rest of the HUD; the keys keep working alongside it.
+    /// transport, speed, event jumps, a scrubber, loop points and the shortcuts list.
     /// </summary>
     public class ControlBar : MonoBehaviour
     {
@@ -42,10 +41,13 @@ namespace Hindsight.UI
 
         readonly List<Control> controls = new();
         Image playPauseIcon;
+        TMP_Text tackleLabel;
         Slider scrubber;
-        RectTransform predictionMarker;
+        RectTransform predictionMarker, inMarker, outMarker, loopBand;
+        float shownIn = -1f, shownOut = -1f;
         PlayTimeline shownTimeline;
         bool updatingScrubber;
+        readonly List<GameObject> eventButtons = new();
 
         public void Init(PlaybackController playbackController, PlayLoader playLoader, CameraRig cameraRig,
             Action<string> onHoverChanged, Action onShowShortcuts, float textSize)
@@ -61,17 +63,22 @@ namespace Hindsight.UI
 
         void Update()
         {
+            foreach (var moment in eventButtons) moment.SetActive(playback.Film == null);
             foreach (Control c in controls)
             {
                 bool enabled = c.IsEnabled == null || c.IsEnabled();
-                bool active = enabled && c.IsActive != null && c.IsActive();
+                // A set loop point stays lit when the playhead is too close to
+                // the other point to accept a replacement.
+                bool active = c.IsActive != null && c.IsActive();
                 bool hovered = c.Hovered && enabled;
                 c.Background.color = active ? UiStyle.ActiveFill : (hovered ? UiStyle.HoverFill : Color.clear);
-                c.Foreground.color = !enabled ? UiStyle.TextDisabled
-                    : active ? c.ActiveColor
+                c.Foreground.color = active ? c.ActiveColor
+                    : !enabled ? UiStyle.TextDisabled
                     : hovered ? UiStyle.Text
                     : UiStyle.TextMuted;
             }
+            if (tackleLabel != null)
+                tackleLabel.text = playback.Timeline?.Contact.Inferred == true ? "Finish*" : "Tackle";
             playPauseIcon.sprite = UiStyle.Icon(playback.IsPlaying ? UiStyle.Glyph.Pause : UiStyle.Glyph.Play);
             UpdateScrubber();
         }
@@ -81,17 +88,19 @@ namespace Hindsight.UI
         void UpdateScrubber()
         {
             PlayTimeline t = playback.Timeline;
-            scrubber.interactable = t != null;
-            if (t == null) return;
-
-            if (t != shownTimeline)
+            scrubber.interactable = playback.CanPlay;
+            if (t != shownTimeline || scrubber.maxValue != Mathf.Max(playback.LastFrame, .01f))
             {
                 shownTimeline = t;
                 updatingScrubber = true;
-                scrubber.maxValue = Mathf.Max(t.LastFrame, 0.01f);
+                scrubber.maxValue = Mathf.Max(playback.LastFrame, 0.01f);
                 updatingScrubber = false;
-                PlacePredictionMarker(t);
+                if (t == null) predictionMarker.gameObject.SetActive(false);
+                else PlacePredictionMarker(t);
+                shownIn = shownOut = float.NaN;
             }
+            if (shownIn != playback.LoopInFrame || shownOut != playback.LoopOutFrame)
+                PlaceLoopMarkers();
             updatingScrubber = true;
             scrubber.SetValueWithoutNotify(playback.CurrentFrame);
             updatingScrubber = false;
@@ -100,6 +109,21 @@ namespace Hindsight.UI
             if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject == scrubber.gameObject &&
                 UnityEngine.InputSystem.Mouse.current?.leftButton.isPressed != true)
                 EventSystem.current.SetSelectedGameObject(null);
+        }
+
+        void PlaceLoopMarkers()
+        {
+            shownIn = playback.LoopInFrame;
+            shownOut = playback.LoopOutFrame;
+            inMarker.gameObject.SetActive(shownIn >= 0f);
+            outMarker.gameObject.SetActive(playback.HasLoop);
+            loopBand.gameObject.SetActive(playback.HasLoop);
+            if (shownIn < 0f) return;
+            inMarker.anchorMin = inMarker.anchorMax = new Vector2(shownIn / scrubber.maxValue, .5f);
+            if (!playback.HasLoop) return;
+            outMarker.anchorMin = outMarker.anchorMax = new Vector2(shownOut / scrubber.maxValue, .5f);
+            loopBand.anchorMin = inMarker.anchorMin;
+            loopBand.anchorMax = outMarker.anchorMax;
         }
 
         /// <summary>On a suggested play, a gold tick where recorded frames end and the model's prediction begins.</summary>
@@ -120,8 +144,6 @@ namespace Hindsight.UI
             if (!updatingScrubber) playback.Scrub(frame);
         }
 
-        // ---------- Actions ----------
-
         // ---------- Build ----------
 
         void Build()
@@ -140,14 +162,14 @@ namespace Hindsight.UI
             row.childForceExpandHeight = true;
 
 
-            AddIconButton(UiStyle.Glyph.Restart, playback.Restart, () => "Restart (R)");
+            AddIconButton(UiStyle.Glyph.Restart, playback.Restart, () => playback.HasLoop ? "Restart loop (R)" : "Restart (R)");
             AddIconButton(UiStyle.Glyph.StepBack, () => playback.Step(-1), () => "Back one frame (Left)");
             playPauseIcon = (Image)AddIconButton(UiStyle.Glyph.Play, playback.TogglePlay, () => "Play / pause (Space)").Foreground;
             AddIconButton(UiStyle.Glyph.StepForward, () => playback.Step(+1), () => "Forward one frame (Right)");
 
 
             AddDivider();
-            for (int i = 1; i < PlaybackController.Speeds.Length; i++)
+            for (int i = 0; i < PlaybackController.Speeds.Length; i++)
             {
                 int index = i;
                 AddTextButton($"{PlaybackController.Speeds[i]:0.##}x", 46f, () => playback.SetSpeedIndex(index),
@@ -155,16 +177,40 @@ namespace Hindsight.UI
             }
 
             AddDivider();
+            int firstMoment = transform.childCount;
+            AddMoment("Snap", t => t.HasSnap ? t.SnapIndex : -1);
+            AddMoment("Throw", t => t.Throw.IsValid ? t.Throw.Start : -1);
+            AddMoment("Arrival", t => t.Throw.IsValid ? t.Throw.End : -1);
+            AddMoment("Fumble", t => t.FumbleIndex);
+            tackleLabel = AddMoment("Tackle", t => t.Contact.FinishIndex).Foreground as TMP_Text;
+            AddDivider();
+            for (int i = firstMoment; i < transform.childCount; i++) eventButtons.Add(transform.GetChild(i).gameObject);
             BuildScrubber();
 
+            AddDivider();
+            AddTextButton("Loop in", 68f, playback.MarkIn,
+                active: () => playback.LoopInFrame >= 0f, enabled: () => playback.CanMarkIn,
+                hint: () => "Set the start of a new loop (I)").ActiveColor = ReviewUi.Mint;
+            AddTextButton("Loop out", 76f, playback.MarkOut,
+                active: () => playback.HasLoop, enabled: () => playback.CanMarkOut,
+                hint: () => playback.LoopInFrame < 0f ? "Set Loop in first (I)"
+                    : "Choose a later frame and loop back to the start (O)").ActiveColor = ReviewUi.Mint;
+            AddTextButton("Clear", 52f, playback.ClearLoop, enabled: () => playback.LoopInFrame >= 0f,
+                hint: () => "Clear loop points and keep the current frame (X)");
             AddDivider();
             AddTextButton("Shortcuts", 90f, showShortcuts, hint: () => "Keyboard shortcuts (?)");
         }
 
-        void AddView(string label, float width, CameraRig.View view)
+        Control AddMoment(string label, Func<PlayTimeline, int> frame)
         {
-            AddTextButton(label, width, () => cameras.SetView(view),
-                active: () => cameras.Current == view, hint: () => "Camera (C)");
+            int Target() => playback.Timeline == null ? -1 : frame(playback.Timeline);
+            return AddTextButton(label, 68f, () => playback.Scrub(Target()),
+                active: () => Mathf.Abs(playback.CurrentFrame - Target()) < .5f,
+                enabled: () => Target() >= 0,
+                hint: () => Target() < 0 ? $"No {label.ToLowerInvariant()} on this play" :
+                    label == "Tackle" && playback.Timeline.Contact.Inferred ?
+                        "Pause at the estimated finish and check the original footage" :
+                    $"Pause at {label.ToLowerInvariant()}   ·   {Target() / playback.Timeline.FrameRate:0.00}s");
         }
 
         Control AddIconButton(UiStyle.Glyph glyph, Action onClick, Func<string> hint,
@@ -307,10 +353,16 @@ namespace Hindsight.UI
             AddThumbLayer(handle, "ThumbShadow", ThumbSize + 4f, new Color(0f, 0f, 0f, 0.35f));
             AddThumbLayer(handle, "Thumb", ThumbSize, Color.white);
 
+            // Behind the thumb and the gold prediction tick. The band and both
+            // mint end stops use the same inset as the actual slider position.
+            inMarker = LoopGraphic(slideArea, "LoopIn", new Vector2(3f, 22f), ReviewUi.Mint);
+            outMarker = LoopGraphic(slideArea, "LoopOut", new Vector2(3f, 22f), ReviewUi.Mint);
+            loopBand = LoopGraphic(slideArea, "LoopRange", new Vector2(0f, 9f), new Color32(91, 228, 181, 130));
+
             // Shares the handle's slide area, so its x matches the handle's at the same frame.
             predictionMarker = new GameObject("PredictionStart", typeof(RectTransform)).GetComponent<RectTransform>();
             predictionMarker.SetParent(slideArea, false);
-            predictionMarker.SetSiblingIndex(0);
+            predictionMarker.SetSiblingIndex(handle.GetSiblingIndex());
             predictionMarker.sizeDelta = new Vector2(3f, 12f);
             var markerImage = predictionMarker.gameObject.AddComponent<Image>();
             markerImage.sprite = UiStyle.Rounded(1);
@@ -326,6 +378,19 @@ namespace Hindsight.UI
         }
 
         const float ThumbSize = 14f;
+
+        static RectTransform LoopGraphic(RectTransform parent, string name, Vector2 size, Color color)
+        {
+            var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            rect.SetParent(parent, false);
+            rect.SetAsFirstSibling();
+            rect.sizeDelta = size;
+            var image = rect.gameObject.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+            rect.gameObject.SetActive(false);
+            return rect;
+        }
 
         static void AddThumbLayer(RectTransform handle, string name, float size, Color color)
         {

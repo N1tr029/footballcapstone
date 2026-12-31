@@ -119,7 +119,7 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
---- !u!1 &1876588020
+--- !u!1 &850120737
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -127,14 +127,14 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1876588028}
-  - component: {fileID: 1876588027}
-  - component: {fileID: 1876588026}
-  - component: {fileID: 1876588025}
-  - component: {fileID: 1876588024}
-  - component: {fileID: 1876588023}
-  - component: {fileID: 1876588022}
-  - component: {fileID: 1876588021}
+  - component: {fileID: 850120745}
+  - component: {fileID: 850120744}
+  - component: {fileID: 850120743}
+  - component: {fileID: 850120742}
+  - component: {fileID: 850120741}
+  - component: {fileID: 850120740}
+  - component: {fileID: 850120739}
+  - component: {fileID: 850120738}
   m_Layer: 0
   m_Name: Hindsight
   m_TagString: Untagged
@@ -142,13 +142,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &1876588021
+--- !u!114 &850120738
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1876588020}
+  m_GameObject: {fileID: 850120737}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 3d3d7aeb9d79c49a1861c291b4bcd7a4, type: 3}
@@ -159,13 +159,13 @@ MonoBehaviour:
   ballPrefab: {fileID: 428035425652142744, guid: 1300e59dd41574bd6beb181979143f14, type: 3}
   goalPostPrefab: {fileID: 1672515587590830143, guid: f48b0f7ce7ad848c99c1292c9462d63f, type: 3}
   stadiumPrefab: {fileID: 8049606185395436434, guid: 45c83ac67448846fc80dae36b7bbec70, type: 3}
---- !u!114 &1876588022
+--- !u!114 &850120739
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1876588020}
+  m_GameObject: {fileID: 850120737}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 06de7bcf8988c4c75bc347b738775b01, type: 3}
@@ -173,37 +173,36 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Hindsight.UI.PlaybackHud
   fontSize: 22
   navigatorHeight: 116
-  followPickerWidth: 360
   controlBarHeight: 52
---- !u!114 &1876588023
+--- !u!114 &850120740
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1876588020}
+  m_GameObject: {fileID: 850120737}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 1aebae59804064f0482103ea10803769, type: 3}
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::Hindsight.UI.PlaybackInput
---- !u!114 &1876588024
+--- !u!114 &850120741
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1876588020}
+  m_GameObject: {fileID: 850120737}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 97923137de84c40bc8bdab71c0092d0d, type: 3}
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::Hindsight.Cameras.CameraRig
   topDownMargin: 4
-  broadcastFov: 52
-  broadcastHeight: 25
-  broadcastSetback: 7
-  broadcastAimY: 22
+  topDownZoom: 0.94
+  sidelineTower: {x: 18.5, y: 13}
+  formationDepth: 20.5
+  framing: {x: 9.5, y: 6.4, z: 4.25}
   followSmoothTime: 0.35
   minFollowX: 25
   maxFollowX: 95
@@ -218,13 +217,13 @@ MonoBehaviour:
   headingSmoothTime: 0.15
   subjectBlendTime: 0.35
   background: {r: 0.08627451, g: 0.10980392, b: 0.14117648, a: 1}
---- !u!114 &1876588025
+--- !u!114 &850120742
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1876588020}
+  m_GameObject: {fileID: 850120737}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 091cc3a24e8c341359a9d9e229dbf287, type: 3}
@@ -238,13 +237,13 @@ MonoBehaviour:
   firstDownColor: {r: 1, g: 0.83137256, b: 0.12156863, a: 1}
   numberFontSize: 22
   turfMaterial: {fileID: 2100000, guid: 5d67b50ff547b4e77a14e66a4ca92146, type: 2}
---- !u!114 &1876588026
+--- !u!114 &850120743
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1876588020}
+  m_GameObject: {fileID: 850120737}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 3f39a602b8cac4b959d9d9afec84f7da, type: 3}
@@ -258,14 +257,13 @@ MonoBehaviour:
   carryBlendFrames: 3
   spiralDegreesPerSecond: 2400
   fallLeadSeconds: 0.5
-  tackleRollYards: 1.2
---- !u!114 &1876588027
+--- !u!114 &850120744
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1876588020}
+  m_GameObject: {fileID: 850120737}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a99cc7a62fa7b4f0e93c7b4bc9f1a10b, type: 3}
@@ -274,13 +272,13 @@ MonoBehaviour:
   source: 0
   apiBaseUrl: http://localhost:8000
   gameId: 0
---- !u!4 &1876588028
+--- !u!4 &850120745
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1876588020}
+  m_GameObject: {fileID: 850120737}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -293,4 +291,4 @@ Transform:
 SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
-  - {fileID: 1876588028}
+  - {fileID: 850120745}

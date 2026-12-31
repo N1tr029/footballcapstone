@@ -144,6 +144,7 @@ namespace Hindsight.Data
         PlayData Prepare(PlayData play, string playId)
         {
             if (play == null) return null;
+            play.RestoreSourceOrientation();
             play.clipName = playId;
             if (string.IsNullOrEmpty(play.description)) play.description = Title(playId);
             // Video has no home team. Put the defense in its colors and the offense in white, so

@@ -22,6 +22,7 @@ namespace Hindsight.UI
                 + "Stuffed Dog Digital, licensed under CC BY 4.0 (creativecommons.org/licenses/by/4.0).",
             "Football model: \"Football\" (blendswap.com/blends/view/58039) by rnepb13, "
                 + "licensed under CC BY 3.0 (creativecommons.org/licenses/by/3.0).",
+            "Stadium by Innerscene and grass by Poly Haven, both CC0. Player uniforms and animation adapted for Hindsight.",
         };
 
         GameObject root;
@@ -45,7 +46,7 @@ namespace Hindsight.UI
         void Update()
         {
             Keyboard kb = Keyboard.current;
-            if (kb == null) return;
+            if (kb == null || UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject?.GetComponentInParent<TMP_InputField>() != null) return;
             if (kb.slashKey.wasPressedThisFrame && kb.shiftKey.isPressed) Toggle();
             else if (IsOpen && kb.escapeKey.wasPressedThisFrame) SetOpen(false);
         }
@@ -87,7 +88,7 @@ namespace Hindsight.UI
 
             foreach ((string[] keys, string action) in PlaybackInput.Shortcuts)
             {
-                RectTransform row = Row(panel, 32f);
+                RectTransform row = Row(panel, 29f);
                 Label(row, action, fontSize * 0.68f, UiStyle.TextMuted, FontStyles.Normal, flexible: true);
                 foreach (string key in keys) Key(row, key, fontSize * 0.6f);
             }

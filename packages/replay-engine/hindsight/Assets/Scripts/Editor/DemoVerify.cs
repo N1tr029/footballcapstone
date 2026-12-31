@@ -15,6 +15,11 @@ namespace Hindsight.EditorTools
             string legacy = Path.Combine(Application.streamingAssetsPath, "plays/2022090800_56.json");
             PlayData recorded = JsonUtility.FromJson<PlayData>(File.ReadAllText(legacy));
             var original = new PlayTimeline(recorded);
+            AssignmentVerify.Run();
+            MeetingVerify.Run();
+            LoopVerify.Run();
+            ReplayContactVerify.Run();
+            PlayerRigVerify.Run();
             Require(original.VisiblePlayers(0) == 22, "Legacy NGS data must retain its 22 measured players.");
             Require(recorded.receiverWhatIf?.HasEstimate != true, "An absent receiver review must not override recorded context.");
 

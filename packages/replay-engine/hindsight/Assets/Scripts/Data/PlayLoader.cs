@@ -49,6 +49,7 @@ namespace Hindsight.Data
             : !string.IsNullOrEmpty(CurrentOriginalPlay?.visitorTeam)&&!string.IsNullOrEmpty(CurrentOriginalPlay?.homeTeam)?CurrentOriginalPlay.visitorTeam+" at "+CurrentOriginalPlay.homeTeam:"Game "+index?.gameId;
         public string CurrentSelection => source==SourceKind.Video||source==SourceKind.VideoExamples
             ? CurrentEntry?.clipLabel??CurrentTitle : "Play "+(CurrentEntry?.playId??CurrentPlay?.playId??0);
+        internal void UseLocalService(ushort port) => apiBaseUrl = $"http://127.0.0.1:{port}";
         public string ApiBaseUrl => apiBaseUrl.TrimEnd('/');
         /// <summary>The source to go back to from Video (Backend unless the scene starts offline).</summary>
         SourceKind gameSource;
@@ -109,6 +110,18 @@ namespace Hindsight.Data
                 return;
             }
             await InitializeSourceAsync(kind);
+        }
+
+        // A library request may still be in flight when a local file is chosen.
+        // Its late completion must not replace the film under review.
+        public void SelectFootage()
+        {
+            sourceVersion++; requestVersion++;
+            pendingSource = null;
+            IsLoading = false;
+            requestedIndex = CurrentIndex = -1;
+            requestedSuggestedId = CurrentSuggestedId = currentRecordedId = null;
+            CurrentPlay = null;
         }
 
         public async Awaitable OpenUploadedClipAsync(string clip)
@@ -269,6 +282,8 @@ namespace Hindsight.Data
         public async Awaitable LoadUserScenarioAsync(string kind,long playerId=0,string direction="middle")
         {
             string id=currentRecordedId,route=WhatIfClient.Route(this),clip=CurrentOriginalPlay?.clipName;
+            if (CurrentOriginalPlay?.IsFilm == true && CurrentOriginalPlay.provenance?.mirrored == true)
+                direction=direction=="left"?"right":direction=="right"?"left":direction;
             await LoadAsync($"user:{id}:{kind}:{playerId}:{direction}","your what-if",
                 ()=>WhatIfClient.Create(route,kind,playerId,direction,clip),IndexOf(id),id);
         }
@@ -300,6 +315,19 @@ namespace Hindsight.Data
                     originalTargetReviews[suggestedId]=play.recommendation.reason;
                     suggested.RemoveAll(entry=>entry.playId==suggestedId);
                     cacheKey=suggestedId;suggestedId=null;play=original;
+                }
+
+                // Custom scenarios share the recorded clip's wardrobe, even when
+                // the model response only includes revised positions.
+                if (suggestedId != null && cache.TryGetValue(suggestedId, out var film) && film.IsFilm)
+                {
+                    if (play.filmKits == null || play.filmKits.Length == 0) play.filmKits = film.filmKits;
+                    foreach (var player in play.players)
+                    {
+                        if (player.padScale > 0 || string.IsNullOrEmpty(player.trackId)) continue;
+                        var recorded = Array.Find(film.players, p => p.trackId == player.trackId);
+                        if (recorded != null) player.padScale = recorded.padScale;
+                    }
                 }
 
                 // Ownership is checked before cache insertion and before any UI

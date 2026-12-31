@@ -6,9 +6,8 @@ using UnityEngine;
 namespace Hindsight.Playback
 {
     /// <summary>
-    /// Replays a play exactly as recorded. Nothing is simulated: each Update turns elapsed
-    /// playback time into a fractional frame and interpolates between the two nearest
-    /// tracking frames. Data (x, y) maps to Unity (x, height, y); 1 unit = 1 yard.
+    /// Interpolates recorded field tracks and reconstructs body poses and ball height
+    /// at the same fractional frame. Data (x, y) maps to Unity (x, height, y). One unit is a yard.
     /// </summary>
     public class PlaybackController : MonoBehaviour
     {
@@ -30,15 +29,34 @@ namespace Hindsight.Playback
         [Tooltip("The tackled ball carrier starts falling this many seconds before the tackle event, " +
                  "so they hit the turf about when the data says they were down.")]
         [SerializeField] float fallLeadSeconds = 0.5f;
-        [Tooltip("How far the ball rolls out of a tackled carrier's hands once they hit the turf, yards.")]
-        [SerializeField] float tackleRollYards = 1.2f;
 
         public PlayTimeline Timeline { get; private set; }
+        public CoachAssignments Assignments { get; private set; }
+        public string AssignmentHint => Assignments?.Hint;
         public bool IsPlaying { get; private set; }
+        public bool HideEstimates { get; private set; }
+        public void ToggleEstimates()
+        {
+            HideEstimates = !HideEstimates;
+            Apply();
+        }
+        public bool ShowPlayer(int p, float frame) => Timeline.PlayerVisible(p, frame) &&
+            (!HideEstimates || !Timeline.Play.IsFilm || Timeline.Play.simulated || Timeline.PlayerObserved(p, frame));
+
+        public bool WaitingForFootage { get; set; }
         public int SpeedIndex { get; private set; } = 2;
         public float Speed => Speeds[SpeedIndex];
         /// <summary>Current fractional frame index into the timeline.</summary>
-        public float CurrentFrame => Timeline == null ? 0f : elapsed * Timeline.FrameRate;
+        public float CurrentFrame => elapsed * FrameRate;
+        public OriginalFilm Film { get; private set; }
+        public float FrameRate => Timeline?.FrameRate ?? Film?.FrameRate ?? 0f;
+        public float LastFrame => Timeline?.LastFrame ?? Film?.LastFrame ?? 0f;
+        public bool CanPlay => FrameRate > 0f;
+        public float LoopInFrame { get; private set; } = -1f;
+        public float LoopOutFrame { get; private set; } = -1f;
+        public bool HasLoop => LoopInFrame >= 0f && LoopOutFrame > LoopInFrame;
+        public bool CanMarkIn => CanPlay && CurrentFrame <= LastFrame - 1f + .0001f;
+        public bool CanMarkOut => CanPlay && LoopInFrame >= 0f && CurrentFrame >= LoopInFrame + 1f - .0001f;
         public BallView Ball => ball;
         /// <summary>The spawned player views, in the play's roster order. Read-only:
         /// the list is rebuilt on every SetPlay, so hold an index, not a reference.</summary>
@@ -47,12 +65,15 @@ namespace Hindsight.Playback
         public IReadOnlyList<PlayerView> PlayerViews => views;
 
         public event Action<PlayTimeline> PlayChanged;
+        public event Action FilmReady;
+        public event Action LoopWrapped;
 
         readonly List<PlayerView> views = new();
         Transform viewRoot;
         BallView ball;
         float elapsed; // seconds of play time since frame 0
         float endTime; // when playback stops: the last frame, or later if a tackle animation is still going
+        float loopHold; // elapsed part of the final sample, which is included in the loop
 
         public void Configure(PlayerView player, BallView ballView)
         {
@@ -62,37 +83,133 @@ namespace Hindsight.Playback
 
         public void SetPlay(PlayData play)
         {
-            Timeline = new PlayTimeline(play);
+            bool aligned = Film != null && !string.IsNullOrEmpty(Film.Id) && Film.Id == play.sourceVideo?.videoId && CanPlay;
+            float at = elapsed, oldRate = FrameRate, loopIn = LoopInFrame, loopOut = LoopOutFrame;
+            bool running = IsPlaying;
+            Film = null;
+            ClearLoop();
+            Assignments = CoachAssignments.Eligible(play) ? new CoachAssignments(play) : null;
+            Timeline = new PlayTimeline(Assignments?.View ?? play);
             SpawnViews();
             endTime = EndTime();
             ball.ResetHeading();
             Restart();
             IsPlaying = true;
+            if (aligned)
+            {
+                float origin = play.sourceVideo.Origin(Timeline.SnapIndex, FrameRate);
+                float target = (at - origin) * FrameRate;
+                if (target >= -.5f && target <= LastFrame + .5f)
+                {
+                    SeekFrame(target);
+                    IsPlaying = running;
+                    float start = (loopIn / oldRate - origin) * FrameRate;
+                    float end = (loopOut / oldRate - origin) * FrameRate;
+                    if (loopIn >= 0 && start >= 0 && end <= LastFrame && end - start >= 1f)
+                    {
+                        LoopInFrame = start;
+                        LoopOutFrame = end;
+                    }
+                }
+            }
             PlayChanged?.Invoke(Timeline);
         }
 
-        public void Clear()
+        public bool LabelJersey(int index, int? number) =>
+            RefreshAssignments(Assignments?.Number(index, number, Mathf.Clamp(Mathf.RoundToInt(CurrentFrame), 0, Timeline.FrameCount - 1)) == true);
+
+        public bool SwapAssignments(int index, int other) =>
+            !IsPlaying && RefreshAssignments(Assignments?.Swap(index, other, Mathf.RoundToInt(CurrentFrame)) == true);
+
+        public bool ReviewAssignment(bool skip, int player, int partner) =>
+            !IsPlaying && Assignments != null && RefreshAssignments(skip ? Assignments.Skip() :
+                Assignments.Relink(player, partner, Mathf.RoundToInt(CurrentFrame)));
+
+        public bool UndoAssignment() => RefreshAssignments(Assignments?.Undo() == true);
+
+        bool RefreshAssignments(bool changed)
         {
-            IsPlaying = false; Timeline = null; elapsed = 0;
+            if (!changed) return false;
+            // Rebuild derived contacts, possession and movement, keeping the
+            // original source clock, camera, notes, drawings and loop intact.
+            float frame = CurrentFrame;
+            Timeline = new PlayTimeline(Assignments.View);
+            SpawnViews();
+            endTime = EndTime();
+            Scrub(frame);
+            return true;
+        }
+
+        public void Clear() => OpenFilm(null);
+
+        public void OpenFilm(OriginalFilm film)
+        {
+            Assignments = null;
+            Film = film;
+            WaitingForFootage = film != null;
+            ClearLoop();
+            IsPlaying = film != null; Timeline = null; elapsed = endTime = 0f;
             foreach (var view in views) Destroy(view.gameObject);
             views.Clear();
             if (ball != null) ball.SetVisible(false);
             PlayChanged?.Invoke(null);
         }
 
+        public void FilmPrepared(float rate, float last)
+        {
+            if (Film == null || rate <= 0f) return;
+            Film.FrameRate = rate;
+            Film.LastFrame = Mathf.Max(0f, last);
+            endTime = LastFrame / rate;
+            FilmReady?.Invoke();
+        }
+
         public void TogglePlay()
         {
-            if (Timeline == null) return;
-            if (!IsPlaying && elapsed >= endTime - 1e-4f) Restart();
+            if (!CanPlay) return;
+            // Scrubbing and event jumps can inspect any frame while paused.
+            bool restart = HasLoop ? CurrentFrame < LoopInFrame - .0001f || CurrentFrame >= LoopOutFrame
+                : elapsed >= endTime - .0001f;
+            if (!IsPlaying && restart) Restart();
             IsPlaying = !IsPlaying;
+        }
+
+        /// <summary>Begin a new range without interrupting a running play.</summary>
+        public void MarkIn()
+        {
+            if (!CanMarkIn) return;
+            ClearLoop();
+            LoopInFrame = CurrentFrame;
+        }
+
+        /// <summary>Replay both marked frames and everything between them at the selected speed.</summary>
+        public void MarkOut()
+        {
+            if (!CanMarkOut) return;
+            LoopOutFrame = Mathf.Min(CurrentFrame, LastFrame);
+            Restart();
+            IsPlaying = true;
+        }
+
+        public void ClearLoop()
+        {
+            LoopInFrame = LoopOutFrame = -1f;
+            loopHold = 0f;
         }
 
         /// <summary>Pause and move to the next/previous whole frame.</summary>
         public void Step(int direction)
         {
-            if (Timeline == null) return;
+            if (!CanPlay) return;
             IsPlaying = false;
             float frame = CurrentFrame;
+            if (Film != null)
+            {
+                // The decoder displays the closest frame to a paused seek.
+                // A step must leave that picture even at fractional frame rates.
+                SeekFrame(Mathf.Round(frame) + Math.Sign(direction));
+                return;
+            }
             float target = direction > 0
                 ? Mathf.Floor(frame + 0.001f) + 1f
                 : Mathf.Ceil(frame - 0.001f) - 1f;
@@ -101,16 +218,18 @@ namespace Hindsight.Playback
 
         public void Restart()
         {
-            if (Timeline == null) return;
-            float start = Timeline.Play.suggested || Timeline.Play.scenario!=null ? Timeline.ComparisonStartIndex
-                : leadInSeconds < 0f ? 0f : Timeline.SnapIndex - leadInSeconds * Timeline.FrameRate;
-            SeekFrame(start);
+            if (!CanPlay) return;
+            if (Film != null) { SeekFrame(HasLoop ? LoopInFrame : 0f); return; }
+            bool comparison = Timeline.Play.suggested || !string.IsNullOrEmpty(Timeline.Play.scenario?.kind);
+            float start = comparison ? Timeline.ComparisonStartIndex
+                : leadInSeconds < 0f ? 0f : Timeline.SnapIndex - leadInSeconds * FrameRate;
+            SeekFrame(HasLoop ? LoopInFrame : start);
         }
 
         /// <summary>Pause and jump to a fractional frame (the control bar's scrubber).</summary>
         public void Scrub(float frame)
         {
-            if (Timeline == null) return;
+            if (!CanPlay) return;
             IsPlaying = false;
             SeekFrame(frame);
         }
@@ -119,135 +238,151 @@ namespace Hindsight.Playback
 
         public void SeekFrame(float frame)
         {
-            if (Timeline == null) return;
-            elapsed = Mathf.Clamp(frame, 0f, Timeline.LastFrame) / Timeline.FrameRate;
+            if (!CanPlay) return;
+            loopHold = 0f;
+            if (Film != null && !IsPlaying) frame = Mathf.Round(frame);
+            elapsed = Mathf.Clamp(frame, 0f, LastFrame) / FrameRate;
             Apply();
         }
 
-        void Update()
+        void OnEnable()
         {
-            if (Timeline == null) return;
-            if (IsPlaying)
+            if (Timeline != null) Apply();
+        }
+
+        void Update() => Advance(Time.deltaTime);
+
+        void Advance(float deltaTime)
+        {
+            if (!CanPlay || !IsPlaying || WaitingForFootage) return;
+            float next = elapsed + deltaTime * Speed;
+            bool wrapped = false;
+            if (HasLoop)
             {
-                elapsed += Time.deltaTime * Speed;
-                // Past the last frame everyone holds their final position while the fall finishes.
-                if (elapsed >= endTime)
-                {
-                    elapsed = endTime;
-                    IsPlaying = false;
-                }
+                // Show the marked out frame for one tracking interval. This keeps
+                // a catch or tackle visible even when a render lands past it.
+                float start = LoopInFrame / FrameRate;
+                float end = LoopOutFrame / FrameRate;
+                float period = end - start + 1f / FrameRate;
+                next += loopHold;
+                wrapped = next >= start + period;
+                if (wrapped) next = start + Mathf.Repeat(next - start, period);
+                elapsed = Mathf.Min(end, next);
+                loopHold = next - elapsed;
+            }
+            else
+            {
+                elapsed = Mathf.Min(endTime, next);
+                if (elapsed >= endTime) IsPlaying = false;
             }
             Apply();
+            if (wrapped) LoopWrapped?.Invoke();
         }
 
         void Apply()
         {
-            float frame = CurrentFrame;
+            if (Timeline == null) return;
+            float frame = CurrentFrame, rate = Timeline.FrameRate;
+            float seconds = Mathf.Min(frame, Timeline.LastFrame) / rate;
+            int holder = Timeline.BallHolderAt(frame, carryBlendFrames, out float hold);
+            ReplayContact action = Timeline.Contact;
             for (int p = 0; p < views.Count; p++)
             {
+                PlayerView view = views[p];
+                bool visible = ShowPlayer(p, frame);
+                view.SetTracked(visible);
+                view.SetEstimated(!Timeline.PlayerObserved(p, frame));
+                if (!visible) continue;
+
+                float fallen = action.Tackle(p, frame, fallLeadSeconds, out float yaw, out float duration, out float wrap);
+                float height = action.JumpHeight(p, frame);
+                float reach = p == Timeline.Receiver ? Pulse((frame - Timeline.Throw.End) / rate, .28f, .26f) : 0f;
+                float release = p == Timeline.Passer ? Pulse((frame - Timeline.Throw.Start) / rate, .32f, .21f) : 0f;
+                float carry = p == holder ? hold : 0f;
+                float block = action.Block(p, frame) * (1f - Mathf.Max(carry, Mathf.Max(release, reach)));
                 Vector2 xy = Timeline.PlayerPosition(p, frame);
-                float fallen = p == Timeline.TackledPlayer
-                    ? (frame - Timeline.TackleIndex) / Timeline.FrameRate + fallLeadSeconds
-                    : -1f;
-                // Once falling, keep the facing they went down with. The tracked orientation keeps
-                // drifting in the pile, which would spin the body on the turf.
-                float yaw = Timeline.PlayerOrientation(p, fallen >= 0f ? frame - fallen * Timeline.FrameRate : frame);
-                views[p].SetPose(new Vector3(xy.x, 0f, xy.y), yaw);
-                views[p].SetFallen(fallen,fallLeadSeconds);
-                float contact=Timeline.TackleIndex>=0 && Timeline.TackleParticipant(p)
-                    ? (fallLeadSeconds<=0 ? (frame>=Timeline.TackleIndex?1f:0f) : Mathf.SmoothStep(0,1,(frame-Timeline.TackleIndex+fallLeadSeconds*Timeline.FrameRate)/(fallLeadSeconds*Timeline.FrameRate))) : 0f;
-                Vector2 velocity=frame>=Timeline.LastFrame ? Vector2.zero : LocalVelocity(p,frame,yaw);
-                views[p].SetMotion(velocity,Timeline.PlayerTravel(p,frame),Mathf.Min(frame,Timeline.LastFrame)/Timeline.FrameRate,contact);
-                views[p].SetTracked(Timeline.PlayerVisible(p, frame));
-                views[p].SetEstimated(!Timeline.PlayerObserved(p, frame));
+                // Sample against a time window, avoiding a discontinuous switch
+                // to Idle on the final tracked frame or in a slow-motion loop.
+                float at = Mathf.Min(frame, Timeline.LastFrame);
+                Vector2 velocity = Timeline.Motion(p, at, yaw, out float cut, out float drive);
+                view.SetPose(new Vector3(xy.x, height, xy.y), yaw);
+                view.SetFallen(fallen, duration);
+                view.SetMotion(velocity, Timeline.PlayerTravel(p, frame), seconds,
+                    contact: Mathf.Max(wrap, block), carry: carry, jump: Mathf.Clamp01(height / .28f),
+                    reach: reach, cut: cut, release: release, cycles: Timeline.PlayerCycles(p, at),
+                    drive: drive, timeline: Timeline, player: p);
             }
-
-            Vector2 b = Timeline.BallPosition(frame);
-            var position = new Vector3(b.x, BallHeight(frame), b.y);
-            // The ball is tracked separately from the players and wobbles around the carrier by up
-            // to a yard; pin it to their hands instead. Players are posed above, so this is current.
-            int holder = Timeline.BallHolderAt(frame, carryBlendFrames, out float hold);
-            if(Timeline.TackledPlayer>=0 && Timeline.PlayerVisible(Timeline.TackledPlayer,frame) && frame>=Timeline.TackleIndex && (Timeline.FumbleIndex<0||frame<Timeline.FumbleIndex))
-            {holder=Timeline.TackledPlayer;hold=1f;}
-            if (holder >= 0 && holder < views.Count)
-                position = Vector3.Lerp(position, views[holder].BallHoldPosition, hold);
-            bool dead = Timeline.IsBallDead(frame);
-            // The tackled player is the carrier at the tackle by definition, so this doesn't depend on
-            // the carrier guess surviving the pile.
-            if (Timeline.TackledPlayer >= 0 && Timeline.FumbleIndex>=0 && frame>=Timeline.FumbleIndex &&
-                TackleBall(frame, position, out Vector3 loose, out float rollYaw, out float roll))
-                ball.SetRolling(loose, rollYaw, roll);
-            else
-                ball.SetPosition(position, Spiral(frame), lying: dead);
-            ball.SetVisible(dead || Timeline.BallVisible(frame));
+            ApplyBall(frame, holder, hold);
         }
 
-        const float BallRadius = 0.1f; // yd, across the middle of the ball, for how fast it turns as it rolls
-        const float RollSeconds = 0.35f; // time constant of the roll slowing down
-        const float RollAngle = 25f; // degrees off the faller's facing, so it squirts out to the side
+        static float Pulse(float seconds, float before, float after) =>
+            Mathf.SmoothStep(1f, 0f, Mathf.Abs(seconds) / (seconds < 0f ? before : after));
 
-        /// <summary>The tackled carrier's ball: from their hands down to the turf just ahead of them by
-        /// the time they land (the tackle event), then rolling out a little and stopping. Worked out
-        /// from the frame alone, so scrubbing and slow motion agree. False until they start to fall.</summary>
-        bool TackleBall(float frame, Vector3 held, out Vector3 position, out float rollYaw, out float roll)
+        void ApplyBall(float frame, int holder, float hold)
         {
-            position = held; rollYaw = 0f; roll = 0f;
-            float fallen = (frame - Timeline.TackleIndex) / Timeline.FrameRate + fallLeadSeconds;
-            if (fallen < 0f || views[Timeline.TackledPlayer].FallClipLength <= 0f) return false;
+            bool dead = Timeline.IsBallDead(frame);
+            bool visible = Timeline.BallVisible(dead ? Timeline.DeadBallIndex : frame);
+            ball.SetVisible(visible);
+            if (!visible) return;
 
-            int p = Timeline.TackledPlayer;
-            float startFrame = Timeline.TackleIndex - fallLeadSeconds * Timeline.FrameRate;
-            float yaw = Timeline.PlayerOrientation(p, startFrame); // the facing they went down with
-            Vector3 forward = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
-            Vector2 down = Timeline.PlayerPosition(p, Timeline.TackleIndex);
-            // Where their arms hit the turf, about a yard ahead of their feet.
-            Vector3 landing = new Vector3(down.x, ballGroundHeight, down.y) + forward * 0.9f;
-
-            float impact = Mathf.Max(fallLeadSeconds, 0.05f);
-            if (fallen < impact)
+            ThrowArc.Window pass = Timeline.Throw;
+            bool flying = pass.IsValid && frame > pass.Start && frame < pass.End;
+            if (flying)
             {
-                float t = fallen / impact;
-                position = Vector3.Lerp(held, landing, t * t); // accelerating, like the body
-                rollYaw = yaw + RollAngle;
-                return true;
+                // Ease only at the endpoints. The football is free of both players
+                // during flight, including passes that last fewer than six samples.
+                float span = Mathf.Min(.12f * Timeline.FrameRate, (pass.End - pass.Start) * .35f);
+                if (frame < pass.Start + span)
+                {
+                    holder = Timeline.Passer;
+                    hold = Mathf.SmoothStep(1f, 0f, (frame - pass.Start) / span);
+                }
+                else if (frame > pass.End - span)
+                {
+                    holder = Timeline.Receiver;
+                    hold = Mathf.SmoothStep(1f, 0f, (pass.End - frame) / span);
+                }
             }
 
-            rollYaw = yaw + RollAngle;
-            Vector3 direction = Quaternion.Euler(0f, rollYaw, 0f) * Vector3.forward;
-            float distance = tackleRollYards * (1f - Mathf.Exp(-(fallen - impact) / RollSeconds));
-            position = landing + direction * distance;
-            roll = distance / BallRadius * Mathf.Rad2Deg;
-            return true;
+            Vector3 position = TrackedBall(frame);
+            // Derive the tangent from adjacent tracking samples instead of whichever
+            // render happened last. Playback direction cannot reverse a spiral.
+            float sample = dead ? Timeline.DeadBallIndex - .5f : frame;
+            Vector3 delta = TrackedBall(sample + .5f) - TrackedBall(sample - .5f);
+            if (!flying) delta.y = 0;
+            Quaternion rotation = frame > Timeline.SnapIndex && delta.sqrMagnitude > .0004f
+                ? Quaternion.LookRotation(delta) : Quaternion.Euler(0, 90, 0);
+            if (flying)
+                rotation *= Quaternion.Euler(0f, 0f, (frame - pass.Start) / Timeline.FrameRate * spiralDegreesPerSecond);
+            if (holder >= 0 && hold > 0 && ShowPlayer(holder, frame))
+            {
+                position = Vector3.Lerp(position, views[holder].BallHoldPosition, hold);
+                rotation = Quaternion.Slerp(rotation, views[holder].BallHoldRotation, hold);
+            }
+            ball.SetCarried(position, rotation);
         }
 
-        /// <summary>The tracking often stops right at the tackle, before the fall is over, so play
-        /// on until it lands. Scrubbing still stops at the last frame.</summary>
+        Vector3 TrackedBall(float frame)
+        {
+            Vector2 xy = Timeline.BallPosition(frame);
+            return new Vector3(xy.x, BallHeight(frame), xy.y);
+        }
+
         float EndTime()
         {
             float end = Timeline.Duration;
-            int p = Timeline.TackledPlayer;
-            if (p >= 0 && p < views.Count && views[p].FallClipLength > 0f)
-                end = Mathf.Max(end, Timeline.TackleIndex / Timeline.FrameRate + .25f);
+            int runner = Timeline.TackledPlayer;
+            if (runner < 0 || views[runner].FallClipLength <= 0f) return end;
+            // Some recoveries and immediate tackles have less than one full fall
+            // remaining on the source clock. Hold the last track until both settle.
+            for (int p = 0; p < views.Count; p++)
+            {
+                if (p != runner && p != Timeline.Contact.Lead) continue;
+                float elapsedAtEnd = Timeline.Contact.Tackle(p, Timeline.LastFrame, fallLeadSeconds,
+                    out _, out float duration, out _);
+                end = Mathf.Max(end, Timeline.Duration + duration + .24f - elapsedAtEnd);
+            }
             return end;
-        }
-
-        /// <summary>Roll of the ball in flight, from the release; 0 otherwise. Derived from the frame,
-        /// not accumulated, so scrubbing and slow motion stay consistent.</summary>
-        float Spiral(float frame)
-        {
-            ThrowArc.Window t = Timeline.Throw;
-            if (!t.IsValid || frame <= t.Start || frame >= t.End) return 0f;
-            return (frame - t.Start) / Timeline.FrameRate * spiralDegreesPerSecond;
-        }
-
-        /// <summary>Velocity in yd/s relative to the player's facing (x = right, y = forward),
-        /// over two frames to smooth the 10 Hz tracking noise.</summary>
-        Vector2 LocalVelocity(int player, float frame, float yaw)
-        {
-            Vector2 v = (Timeline.PlayerPosition(player, frame + 1f) - Timeline.PlayerPosition(player, frame - 1f))
-                * (Timeline.FrameRate * 0.5f);
-            float r = yaw * Mathf.Deg2Rad, sin = Mathf.Sin(r), cos = Mathf.Cos(r);
-            return new Vector2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
         }
 
         /// <summary>yd/s², for the drop of an incomplete pass.</summary>
@@ -268,10 +403,24 @@ namespace Hindsight.Playback
                 return ballGroundHeight + Mathf.Max(0f, up * s - 0.5f * Gravity * s * s);
             }
 
-            // Rises from the turf into the QB's hands over the first few frames after the snap.
-            float lift = Mathf.Clamp01((frame - Timeline.SnapIndex) / 3f);
+            // A fumble follows its own tracked path until a recorded recovery.
+            if (Timeline.IsLoose(frame))
+            {
+                float loose = (frame - Timeline.FumbleIndex) / Timeline.FrameRate;
+                return Mathf.Max(ballGroundHeight, ballCarryHeight - .5f * Gravity * loose * loose);
+            }
+            if (Timeline.RecoveryIndex >= 0 && frame >= Timeline.RecoveryIndex &&
+                frame < Timeline.RecoveryIndex + carryBlendFrames)
+                return ballGroundHeight;
+
+            float lift = Mathf.Clamp01((frame - Timeline.SnapIndex) / (.3f * Timeline.FrameRate));
             float baseHeight = Mathf.Lerp(ballGroundHeight, ballCarryHeight, lift);
-            return baseHeight + ThrowArc.HeightAt(Timeline.Throw, frame);
+            ThrowArc.Window pass = Timeline.Throw;
+            if (!pass.IsValid || frame < pass.Start || frame > pass.End) return baseHeight;
+            float target = Timeline.Receiver < 0 ? 0f :
+                .5f + Timeline.Contact.JumpHeight(Timeline.Receiver, pass.End);
+            return baseHeight + Mathf.Lerp(.62f, target, Mathf.InverseLerp(pass.Start, pass.End, frame))
+                + ThrowArc.HeightAt(pass, frame);
         }
 
         void SpawnViews()
@@ -296,7 +445,16 @@ namespace Hindsight.Playback
             long recommended = play.suggested && play.recommendation != null ? play.recommendation.targetNflId : 0;
             for (int p = 0; p < players.Length; p++)
             {
-                views[p].Setup(players[p], TeamColors.ForPlayer(players[p], play));
+                // A tight alignment around the snap calls for a low stance. This
+                // visual cue never writes a position or assignment to the roster.
+                int snap = Timeline.SnapIndex;
+                bool lowStance = false;
+                if (play.IsFilm && snap >= 0 && Timeline.BallVisible(snap) && Timeline.PlayerObserved(p, snap))
+                {
+                    var offset = Timeline.PlayerPosition(p, snap) - Timeline.BallPosition(snap);
+                    lowStance = Mathf.Abs(offset.x) <= 1.85f && Mathf.Abs(offset.y) <= 5.1f && p != Timeline.Passer;
+                }
+                views[p].Setup(players[p], TeamColors.ForPlayer(players[p], play), lowStance, p == Timeline.Passer);
                 views[p].SetRecommended(recommended != 0 && players[p].nflId == recommended);
             }
         }

@@ -19,10 +19,11 @@ namespace Hindsight.Data
         public event Action Changed;
         string api;
         System.Threading.Tasks.Task<bool> startup;
+        public bool IsStarting {get;private set;}
         public async Awaitable<bool> EnsureAsync(string apiBaseUrl)
         {
-            startup ??= StartAsync(apiBaseUrl);
-            if(startup.IsCompleted && Status?.backendReady!=true)startup=StartAsync(apiBaseUrl);
+            if(startup==null || (startup.IsCompleted && Status?.backendReady!=true))
+                startup=StartAsync(apiBaseUrl);
             return await startup;
         }
         async System.Threading.Tasks.Task<bool> StartAsync(string apiBaseUrl)
@@ -43,15 +44,33 @@ namespace Hindsight.Data
                     Arguments="--data-dir \""+Application.persistentDataPath.Replace("\"","\\\"")+"\" --port "+uri.Port+
                     " --log-file \""+Path.Combine(Application.persistentDataPath,"backend.log").Replace("\"","\\\"")+"\""};
                 using var process=System.Diagnostics.Process.Start(info);
+                IsStarting=true;
                 Message="Starting local analysis…";Changed?.Invoke();
-                for(int i=0;i<30;i++)
-                {await Awaitable.WaitForSecondsAsync(1,destroyCancellationToken);if(await RefreshAsync())return true;}
+                // On a first launch the OS can spend tens of seconds checking the bundled libraries.
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                while(timer.Elapsed.TotalSeconds<120)
+                {
+                    await Awaitable.WaitForSecondsAsync(1,destroyCancellationToken);
+                    if(await RefreshAsync())return true;
+                    if(process.HasExited)
+                    {
+                        Debug.LogWarning($"[Hindsight] Local analysis exited with code {process.ExitCode}. See backend.log.");
+                        break;
+                    }
+                }
             }
+            catch(OperationCanceledException){return false;}
             catch(Exception e){Debug.LogWarning("[Hindsight] Backend start: "+e.Message);}
+            finally{IsStarting=false;}
             Message="Analysis service could not start. Samples remain available.";Changed?.Invoke();return false;
         }
 
-        void Offline(){Status=null;Message="Analysis service is offline. Reconnect or use samples.";Changed?.Invoke();}
+        void Offline()
+        {
+            Status=null;
+            if(IsStarting)return;
+            Message="Analysis service is offline. Reconnect or use samples.";Changed?.Invoke();
+        }
 
         public async Awaitable<bool> RefreshAsync()
         {

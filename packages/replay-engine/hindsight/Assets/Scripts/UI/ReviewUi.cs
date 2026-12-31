@@ -21,12 +21,13 @@ namespace Hindsight.UI
         {
             var r=Rect(parent,value,x,y,w,h);var text=r.gameObject.AddComponent<TextMeshProUGUI>();
             text.text=value;text.fontSize=size;text.color=color??UiStyle.Text;text.raycastTarget=false;
-            text.textWrappingMode=TextWrappingModes.Normal;text.overflowMode=TextOverflowModes.Ellipsis;return text;
+            text.textWrappingMode=TextWrappingModes.Normal;text.overflowMode=TextOverflowModes.Truncate;return text;
         }
         public static Button Button(Transform parent,string value,float x,float y,float w,float h,UnityEngine.Events.UnityAction action,bool primary=false)
         {
             var r=Panel(parent,value,x,y,w,h,primary?Mint:new Color32(41,60,74,255));
             var button=r.gameObject.AddComponent<Button>();button.onClick.AddListener(action);
+            button.navigation=new Navigation{mode=Navigation.Mode.None};
             var text=Text(r,value,8,0,w-16,h,20,primary?Ink:UiStyle.Text);text.alignment=TextAlignmentOptions.Center;
             var colors=button.colors;colors.disabledColor=new Color(.5f,.5f,.5f,.5f);button.colors=colors;return button;
         }

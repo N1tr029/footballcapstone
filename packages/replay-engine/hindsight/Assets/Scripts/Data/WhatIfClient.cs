@@ -31,7 +31,9 @@ namespace Hindsight.Data
             request.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(body)));
             request.downloadHandler=new DownloadHandlerBuffer();request.SetRequestHeader("Content-Type","application/json");
             await request.SendWebRequest();Check(request);
-            var play=JsonUtility.FromJson<PlayData>(request.downloadHandler.text);play.clipName=clipName;return play;
+            var play=JsonUtility.FromJson<PlayData>(request.downloadHandler.text);
+            if (!string.IsNullOrEmpty(clipName)) play.RestoreSourceOrientation();
+            play.clipName=clipName;return play;
         }
 
         static void Check(UnityWebRequest request)

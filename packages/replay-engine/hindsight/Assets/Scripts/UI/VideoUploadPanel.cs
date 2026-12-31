@@ -21,7 +21,72 @@ namespace Hindsight.UI
         Button choose;
         Button resume;
         Button cancel;
-        Button hide;
+        Button hide, watch, queueAction, queuePrev, queueNext;
+        TextMeshProUGUI queueHint, queueLabel;
+        RectTransform queueRow;
+        QueuedPlay[] candidates = Array.Empty<QueuedPlay>();
+        int selection;
+        internal QueuedPlay[] Candidates => candidates;
+        internal bool HasAvailablePlay => candidates.Length > 1 && Array.Exists(candidates, item => item.state == "ready");
+        public string ReadyAt(float frame)
+        {
+            foreach (var item in candidates)
+                if (item.state == "ready" && frame >= item.startFrame && frame < item.stopFrame)
+                    return item.clip;
+            return null;
+        }
+
+        void ShowQueue(QueuedPlay[] items, int delta = 0)
+        {
+            candidates = items ?? Array.Empty<QueuedPlay>();
+            bool multi = candidates.Length > 1;
+            queueRow.gameObject.SetActive(multi);
+            queueHint.gameObject.SetActive(!multi);
+            if (!multi) { selection=0; return; }
+            selection = Mathf.Clamp(selection+delta, 0, candidates.Length-1);
+            var item = candidates[selection];
+            int seconds = (int)(item.startFrame / Math.Max(1d,item.fps));
+            queueLabel.text = $"Play {item.number} / {candidates.Length}   ·   {seconds/60}:{seconds%60:00}";
+            queuePrev.interactable = selection > 0;
+            queueNext.interactable = selection+1 < candidates.Length;
+            queueAction.GetComponentInChildren<TextMeshProUGUI>().text = item.state switch
+            {
+                "ready" => "Open replay", "film" => "Follow on film", "failed" => "Watch film", "running" => "Tracking…",
+                _ => item.nextUp ? "Up next" : "Track next"
+            };
+            queueAction.interactable = item.state == "ready" || item.state == "film" || item.state == "failed" || (item.state == "queued" && !item.nextUp && IsBusy);
+        }
+
+        async void SelectPlay()
+        {
+            if (selection >= candidates.Length) return;
+            var item = candidates[selection];
+            if (item.state == "film" || item.state == "failed")
+            {
+                panel.SetActive(false);
+                FindAnyObjectByType<ReviewWorkspace>().WatchShot(activeVideoId, filename, item.clip,
+                    item.startFrame, item.stopFrame, item.state == "film");
+                return;
+            }
+            if (item.state == "ready")
+            {
+                panel.SetActive(false);
+                FindAnyObjectByType<ReviewWorkspace>().OpenReady(item.clip);
+                return;
+            }
+            string ticket = pendingTicket;
+            if (!IsBusy || string.IsNullOrEmpty(ticket)) return;
+            try
+            {
+                var path = $"/video/jobs/{UnityWebRequest.EscapeURL(ticket)}/plays/{item.number}/next";
+                using var request = UnityWebRequest.PostWwwForm(loader.ApiBaseUrl+path,"");
+                await request.SendWebRequest();
+                Check(request);
+                if (!destroyed && ticket == pendingTicket)
+                    ShowQueue(JsonUtility.FromJson<Job>(request.downloadHandler.text).playQueue);
+            }
+            catch (Exception) { if (!destroyed) SetStatus("Could not move that play. Check its current status."); }
+        }
         string pendingTicket;
         string TicketKey => "Hindsight.UploadJob." + loader.ApiBaseUrl;
         string FilenameKey => TicketKey + ".Filename";
@@ -35,6 +100,11 @@ namespace Hindsight.UI
         public bool IsOpen => panel!=null&&panel.activeSelf;
         public void Open(){panel.SetActive(true);transform.SetAsLastSibling();FocusAction();}
         public string Status { get; private set; }
+        public event Action<OriginalFilm> ReviewFilm;
+        public event Action<OriginalFilm, string> FilmSaved;
+        public string VideoId => activeVideoId;
+        public string ReadyClip { get; private set; }
+        public OriginalFilm SelectedFilm { get; private set; }
         bool destroyed;
 
 #if UNITY_STANDALONE_OSX && !UNITY_EDITOR
@@ -89,7 +159,7 @@ namespace Hindsight.UI
         void FocusAction() => (IsBusy ? hide : resume.gameObject.activeSelf ? resume : choose).Select();
 
         public bool IsAnalyzingClip(string clip,string videoId) => IsBusy &&
-            ((!string.IsNullOrEmpty(activeVideoId)&&activeVideoId==videoId)||activeClip==clip);
+            ((!string.IsNullOrEmpty(activeVideoId)&&activeVideoId==videoId)||(!string.IsNullOrEmpty(clip)&&activeClip==clip));
 
         async Awaitable ResolveFilenameAsync()
         {
@@ -116,6 +186,7 @@ namespace Hindsight.UI
         void Update()
         {
             if(elapsedLabel==null)return;
+            watch.gameObject.SetActive(SelectedFilm != null || !string.IsNullOrEmpty(activeVideoId));
             if(!IsBusy||analysisStarted<=0){elapsedLabel.text="";return;}
             int seconds=Math.Max(0,(int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds()-analysisStarted));
             elapsedLabel.text=$"Elapsed {seconds/60}:{seconds%60:00} · "+(analysisResumed?"Resumed saved analysis.":"Processing on this computer.");
@@ -147,6 +218,17 @@ namespace Hindsight.UI
 
         void OnDestroy() => destroyed = true;
 
+        void WatchOriginal()
+        {
+            var film = SelectedFilm;
+            if (film == null && !string.IsNullOrEmpty(activeVideoId))
+                film = new OriginalFilm { Id = activeVideoId, Name = string.IsNullOrEmpty(filename) ? VideoPlaySource.UploadName(activeVideoId) : filename,
+                    Url = "/video/uploads/" + UnityWebRequest.EscapeURL(activeVideoId) + "/source" };
+            if (film == null) return;
+            panel.SetActive(false);
+            ReviewFilm?.Invoke(film);
+        }
+
         void PickVideo()
         {
             string path = null;
@@ -172,6 +254,7 @@ namespace Hindsight.UI
         public async void Reanalyze(string clip)
         {
             if(IsBusy)return;
+            ShowQueue(null); ReadyClip = null; SelectedFilm = null;
             SetFilename(clip);activeClip=clip;activeVideoId="";analysisStarted=DateTimeOffset.UtcNow.ToUnixTimeSeconds();analysisResumed=false;
             panel.SetActive(true);transform.SetAsLastSibling();IsBusy=true;choose.interactable=false;
             resume.gameObject.SetActive(false);
@@ -188,18 +271,34 @@ namespace Hindsight.UI
         }
         [Serializable] class RunTicket{public string jobId;}
 
-        async void Upload(string path)
+        internal async void Upload(string path)
         {
             if (IsBusy) return;
             IsBusy = true;
             SetFilename(Path.GetFileName(path));analysisStarted=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             analysisResumed=false;
-            activeClip="";activeVideoId="";
+            ShowQueue(null); activeClip="";activeVideoId="";SelectedFilm = null;
             choose.interactable = false;
             resume.gameObject.SetActive(false);
             cancel.gameObject.SetActive(false);
             try
             {
+                ReadyClip = null;
+                var info = new FileInfo(path);
+                // This provisional key also keeps notes accessible after a
+                // failed upload when the same local recording is selected.
+                SelectedFilm = new OriginalFilm
+                {
+                    Name = filename, LocalPath = info.FullName,
+                    Id = "local-" + Hash128.Compute(info.FullName + "/" + info.Length + "/" + info.LastWriteTimeUtc.Ticks)
+                };
+                panel.SetActive(false);
+                ReviewFilm?.Invoke(SelectedFilm);
+                SetStatus("Connecting to local analysis…");
+                var runtime = loader.GetComponent<DesktopRuntime>();
+                if (runtime != null && runtime.Status?.backendReady != true && !await runtime.EnsureAsync(loader.ApiBaseUrl))
+                    throw new IOException("Local analysis is offline. You can still review this file.");
+                if (destroyed) return;
                 SetStatus("Preparing upload…");
                 string ticket;
                 using (var body = await MultipartVideoUpload.CreateAsync(path, Application.temporaryCachePath, destroyCancellationToken))
@@ -217,6 +316,13 @@ namespace Hindsight.UI
                     Check(request);
                     var response=JsonUtility.FromJson<UploadResponse>(request.downloadHandler.text);
                     ticket=response?.analysisJobId;activeVideoId=response?.videoId;
+                    if (!string.IsNullOrEmpty(activeVideoId))
+                    {
+                        SelectedFilm.Url = response.sourceUrl;
+                        string prior = SelectedFilm.Id;
+                        SelectedFilm.Id = activeVideoId;
+                        FilmSaved?.Invoke(SelectedFilm, prior);
+                    }
                 }
                 if (string.IsNullOrEmpty(ticket)) throw new Exception("The API returned no automatic-analysis job.");
                 SaveTicket(ticket);
@@ -248,6 +354,11 @@ namespace Hindsight.UI
         {
             if (IsBusy || string.IsNullOrEmpty(pendingTicket)) return;
             IsBusy = true; choose.interactable = false;
+            ReadyClip = null;
+            activeVideoId = PlayerPrefs.GetString(VideoKey, "");
+            activeClip = PlayerPrefs.GetString(ClipKey, "");
+            if (SelectedFilm?.Id != activeVideoId) SelectedFilm = null;
+            SetFilename(PlayerPrefs.GetString(FilenameKey, ""));
             cancel.gameObject.SetActive(true); resume.gameObject.SetActive(false);
             try
             {
@@ -312,12 +423,29 @@ namespace Hindsight.UI
                 analysisResumed=job.attempt>1;
                 if(!string.IsNullOrEmpty(job.videoId))activeVideoId=job.videoId;
                 await ResolveFilenameAsync();
+                ShowQueue(job.playQueue);
                 if (job.state == "failed") throw new Exception(job.error ?? "Automatic analysis failed.");
-                if (job.state == "cancelled") { SaveTicket(""); throw new Exception("Analysis cancelled."); }
+                if (job.state == "cancelled")
+                {
+                    if (candidates.Length < 2) SaveTicket("");
+                    ShowQueue(null);
+                    SetStatus(string.IsNullOrEmpty(pendingTicket) ? "Analysis cancelled." :
+                        "Analysis stopped. Resume to finish the remaining plays. Completed replays are in Videos.");
+                    return;
+                }
                 if (job.state == "done")
                 {
                     ResultPlay playable = Array.Find(job.result?.plays ?? Array.Empty<ResultPlay>(), p => p.hasTrack);
                     if(playable==null && job.result?.hasTrack==true)playable=new ResultPlay{clip=job.result.clip,hasTrack=true,analysisReady=job.result.analysisReady};
+                    if (candidates.Length > 1 || Array.Exists(candidates, c => c.state == "film"))
+                    {
+                        ReadyClip = playable?.clip;
+                        SaveTicket("");
+                        int ready = Array.FindAll(candidates, c => c.state == "ready").Length;
+                        int film = Array.FindAll(candidates, c => c.state == "film").Length;
+                        SetStatus($"{ready} of {candidates.Length} shots have 3D replay. {film} have film-only tracking. Open Videos to review.");
+                        return;
+                    }
                     if (playable == null)
                     {
                         SaveTicket("");
@@ -326,16 +454,19 @@ namespace Hindsight.UI
                             reasons.AddRange(play.problems ?? Array.Empty<string>());
                         throw new Exception(reasons.Count > 0 ? string.Join("; ", reasons) : "No field shot could be tracked from this video.");
                     }
-                    await loader.OpenUploadedClipAsync(playable.clip);
+                    // Never interrupt a coach marking up the original footage
+                    // or reviewing another recording when tracking finishes.
+                    ReadyClip = playable.clip;
                     SaveTicket("");
                     SetStatus(playable.analysisReady
                         ? "Replay ready. Show suggested play from the replay."
                         : "Replay ready. The clip lacks enough evidence for a model review; the replay lists the reasons.");
-                    panel.SetActive(false);
                     return;
                 }
-                SetStatus(job.cancelRequested?"Stopping at the next analysis checkpoint…":ProgressMessage(job.progress));
-                await Awaitable.WaitForSecondsAsync(2f, destroyCancellationToken);
+                string count = candidates.Length > 1 ?
+                    $"{Array.FindAll(candidates,c=>c.state == "ready").Length} of {candidates.Length} ready. " : "";
+                SetStatus(job.cancelRequested?"Stopping at the next analysis checkpoint…":count + ProgressMessage(job.progress));
+                await Awaitable.WaitForSecondsAsync(candidates.Length>1 ? .65f : .25f, destroyCancellationToken);
             }
         }
 
@@ -362,14 +493,22 @@ namespace Hindsight.UI
             var box = ReviewUi.Panel(rect,"Upload panel",0,0,680,430);
             box.anchorMin = box.anchorMax = new Vector2(.5f, .5f);
             box.pivot=new Vector2(.5f,.5f);box.anchoredPosition=Vector2.zero;
-            Label(box, "Upload football video", 26, new Vector2(24, -20), new Vector2(592, 44));
+            Label(box, "Upload football video", 26, new Vector2(24, -20), new Vector2(390, 44));
+            watch = ReviewUi.Button(box, "Watch original", 454, 20, 202, 44, WatchOriginal);
             videoLabel=Label(box,"",22,new Vector2(24,-78),new Vector2(632,64));
             videoLabel.color=ReviewUi.Mint;videoLabel.overflowMode=TextOverflowModes.Ellipsis;
-            message = Label(box, "Choose a short field-view clip. Tracking and backward recovery run automatically.\n\n" +
+            message = Label(box, "Choose a video to watch, slow down, loop and annotate right away. Tracking runs in the background.\n\n" +
                 "Close views and obstructed footage may lack usable field coordinates or pass evidence.",
                 21, new Vector2(24, -152), new Vector2(632, 120));
             elapsedLabel=Label(box,"",17,new Vector2(24,-282),new Vector2(632,28));
-            Label(box,"You can hide this window. The replay opens automatically when ready.",17,new Vector2(24,-316),new Vector2(632,46));
+            queueHint = Label(box,"Review the original while tracking runs. Ready clips appear in Videos.",17,new Vector2(24,-316),new Vector2(632,46));
+            queueRow = ReviewUi.Rect(box,"Review queue",24,316,632,42);
+            queuePrev = ReviewUi.Button(queueRow,"‹",0,0,48,42,()=>ShowQueue(candidates,-1));
+            queueNext = ReviewUi.Button(queueRow,"›",58,0,48,42,()=>ShowQueue(candidates,1));
+            queueLabel = ReviewUi.Text(queueRow,"",128,0,305,42,20,ReviewUi.Mint);
+            queueLabel.alignment = TextAlignmentOptions.MidlineLeft;
+            queueAction = ReviewUi.Button(queueRow,"Track next",442,0,190,42,SelectPlay,true);
+            ShowQueue(null);
             choose = ReviewUi.Button(box,"Choose video…",24,368,192,42,PickVideo,true);
             resume = ReviewUi.Button(box,"Resume analysis",232,368,208,42,() => ResumePending(true));
             resume.gameObject.SetActive(false);
@@ -390,8 +529,15 @@ namespace Hindsight.UI
 
         [Serializable] class ClipLabels { public ClipLabel[] clips; }
         [Serializable] class ClipLabel { public string sourceVideoId,sourceFilename; }
-        [Serializable] class UploadResponse { public string analysisJobId,videoId; }
-        [Serializable] class Job { public string id; public string state; public string error,videoId; public double started; public int attempt; public bool cancelRequested; public Progress progress; public Result result; }
+        [Serializable] class UploadResponse { public string analysisJobId,videoId,sourceUrl; }
+        [Serializable] internal class QueuedPlay
+        {
+            public int number, startFrame, stopFrame;
+            public double fps;
+            public string state, clip;
+            public bool nextUp;
+        }
+        [Serializable] class Job { public QueuedPlay[] playQueue; public string id; public string state; public string error,videoId; public double started; public int attempt; public bool cancelRequested; public Progress progress; public Result result; }
         [Serializable] class Progress { public string stage; public string message; }
         [Serializable] class Result { public string clip;public bool hasTrack,analysisReady; public ResultPlay[] plays; }
         [Serializable] class ResultPlay { public string clip; public bool hasTrack; public bool analysisReady; public string[] problems; }

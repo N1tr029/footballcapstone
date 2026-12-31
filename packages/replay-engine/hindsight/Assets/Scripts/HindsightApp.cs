@@ -28,6 +28,8 @@ namespace Hindsight
         FieldBuilder field;
         CameraRig cameras;
 
+        UploadBenchmark uploadBenchmark;
+
         void Awake()
         {
             if (unlitMaterial == null || playerPrefab == null || ballPrefab == null)
@@ -38,6 +40,7 @@ namespace Hindsight
             }
 
             loader = GetComponent<PlayLoader>();
+            uploadBenchmark = UploadBenchmark.FromCommandLine(loader);
             playback = GetComponent<PlaybackController>();
             field = GetComponent<FieldBuilder>();
             cameras = GetComponent<CameraRig>();
@@ -57,9 +60,22 @@ namespace Hindsight
         async void Start()
         {
             if (!enabled) return;
+#if HINDSIGHT_TEST_MEETINGS
+            await Awaitable.NextFrameAsync();
+            MeetingBenchmark.Run(GetComponentInChildren<ReviewWorkspace>(true), playback);
+#else
             var runtime=GetComponent<DesktopRuntime>()??gameObject.AddComponent<DesktopRuntime>();
-            if(await runtime.EnsureAsync(loader.ApiBaseUrl))
-                if(loader.Index==null&&!loader.IsLoading)await loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
+            bool connected = await runtime.EnsureAsync(loader.ApiBaseUrl);
+            if (this == null || playback.Film != null || loader.Index != null || loader.IsLoading) return;
+            if (connected)
+            {
+                await loader.SwitchSourceAsync(PlayLoader.SourceKind.Video);
+                if (this != null && uploadBenchmark != null)
+                    StartCoroutine(uploadBenchmark.Run(GetComponentInChildren<ReviewWorkspace>(true),
+                        GetComponentInChildren<VideoUploadPanel>(true), playback, loader));
+            }
+            else GetComponentInChildren<ReviewWorkspace>(true)?.OpenData();
+#endif
         }
 
         void OnDestroy()
@@ -69,12 +85,11 @@ namespace Hindsight
 
         void OnPlayLoaded(PlayData play)
         {
-            if (play == null) { playback.Clear(); field.SetMarkers(0,0); return; }
+            if (play == null) { playback.Clear(); field.SetMarkers(-1,-1); return; }
             playback.SetPlay(play);
             if(FindAnyObjectByType<ReviewWorkspace>()?.IsNavigationOpen==true)playback.Scrub(playback.CurrentFrame);
             field.SetMarkers(play.lineOfScrimmage, play.firstDownLine);
             cameras.SetTarget(playback.Ball.transform);
-
         }
     }
 }

@@ -1,0 +1,249 @@
+#if HINDSIGHT_TEST_MEETINGS
+using System;
+using System.IO;
+using System.Linq;
+using TMPro;
+using UnityEngine.UI;
+using Hindsight.Data;
+using Hindsight.Playback;
+using Hindsight.UI;
+using UnityEngine;
+
+namespace Hindsight
+{
+    // Compiled only in the offline test player. The two camera views of the
+    // same play have different speeds and use separate native and VP9 readers.
+    internal static class MeetingBenchmark
+    {
+        public static string Root => Environment.GetEnvironmentVariable("MEETING_CHECK") ??
+            throw new InvalidOperationException("Supply an isolated MEETING_CHECK directory.");
+        public static string Library => Path.Combine(Root, Mode=="create" ? "first" : "recovered");
+        static string Mode => Environment.GetEnvironmentVariable("MEETING_STEP");
+        const float Fps = 30000f/1001;
+        const int Start = 2918, End = 2950, SecondStart = 3492-3150, SecondEnd = 3596-3150;
+        static void Check(bool ok, string message)
+        {
+            if (!ok) throw new InvalidOperationException(message);
+            Debug.Log("[Meeting] " + message);
+        }
+
+        static async Awaitable WaitFor(Func<bool> ready, string action)
+        {
+            double deadline = Time.realtimeSinceStartupAsDouble + 10;
+            do
+            {
+                await Awaitable.NextFrameAsync();
+                if (Time.realtimeSinceStartupAsDouble > deadline) throw new TimeoutException(action);
+            } while (!ready());
+        }
+
+        static async Awaitable CheckSituation(ReviewWorkspace room, PlaybackController player)
+        {
+            var list=room.Playlist;
+            var sample=new MeetingRep{down="3",distance="2",ballSpot="Own 49",period="4",clock="1:45",margin="-4"};
+            var shortCall=PlaySituation.Read(sample);
+            Check(shortCall.Valid && shortCall.Target=="Opp 49" && shortCall.Clock.Contains("field goal"),"Across midfield and down four");
+            sample.distance="12";
+            Check(PlaySituation.Read(sample).Offense!=shortCall.Offense,"Third and long changes the call");
+            sample.ballSpot="Opp 8";
+            Check(!PlaySituation.Read(sample).Valid,"Reject target beyond goal");
+            sample.distance="Goal";
+            Check(PlaySituation.Read(sample).Target=="Goal line   ·   8 yd","Goal to go");
+            sample.clock="0:73";
+            Check(!PlaySituation.Read(sample).Valid,"Reject invalid clock");
+            room.Watch(new OriginalFilm {Id="situation-test",Name="San Francisco at Seattle",
+                LocalPath=Environment.GetEnvironmentVariable("RECORDING")});
+            await WaitFor(()=>player.CanPlay && !player.WaitingForFootage && room.Preview.PresentedTime>=0,"Open local recording");
+            player.Scrub(32);player.MarkIn();player.Scrub(197);player.MarkOut();player.Scrub(80);
+            void Click(string name)
+            {
+                var b=room.GetComponentsInChildren<Button>().Last(t=>t.name==name && t.interactable);
+                b.onClick.Invoke();
+            }
+            TMP_InputField Input(string name)=>room.GetComponentsInChildren<TMP_InputField>().First(x=>x.name==name);
+            async Awaitable Capture(string name)
+            {
+                for(int i=0;i<5;i++)await Awaitable.NextFrameAsync();
+                await Awaitable.EndOfFrameAsync();
+                var px=ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(Root,name+".jpg"),px.EncodeToJPG(92));
+                UnityEngine.Object.Destroy(px);
+            }
+            if(Mode=="reopen-situation")
+            {
+                Check(list.Count==1 && list.GetRep(0).margin=="-4","Saved rep survived relaunch");
+                list.ShowSituation();
+                Check(Input("6 or Goal").text=="6" && Input("Own 35 / Opp 8").text=="Own 47","Loop context survived relaunch");
+                list.Close();
+                player.Scrub(80);player.MarkIn();player.Scrub(223);player.MarkOut();
+                list.ShowSituation();
+                Check(Input("6 or Goal").text=="","Different range has no inherited down");
+                return;
+            }
+            Check(list.Count==0,"Isolated library");
+            await Capture("before");
+            Click("Situation");Click("3");
+            Input("6 or Goal").text="6";Input("Own 35 / Opp 8").text="Own 47";
+            Input("1–4 / OT").text="4";Input("2:04").text="1:45";Input("-4 / 0 / +3").text="-4";
+            await Capture("situation");
+            Click("Save situation");
+            Check(!list.IsOpen,"Saved and returned to film");
+            await Capture("saved");
+            Check(await list.SaveAsync("Third down"),"Create rep with situation");
+            var rep=list.GetRep(0);
+            Check(rep.down=="3" && rep.distance=="6" && rep.ballSpot=="Own 47" && rep.margin=="-4","Saved rep retained situation");
+            var path=Path.Combine(Root,"reps.csv");
+            Check(list.ExportCsv(path),"Export rep");
+            var copy=MeetingCsv.Import(new System.Collections.Generic.List<MeetingRep>{rep},File.ReadAllText(path))[0];
+            Check(copy.period=="4" && copy.clock=="1:45" && copy.margin=="-4" && copy.ballSpot=="Own 47","Context CSV round trip");
+            list.Open();
+            list.Details(0);
+            await Capture("details");
+            Click("Situation");
+            Input("6 or Goal").text="12";Click("Save situation");
+            Check(list.GetRep(0).distance=="12" && list.Undo() && list.GetRep(0).distance=="6","Edit and undo on one rep");
+        }
+
+        static async Awaitable CheckFilmRead(ReviewWorkspace room,PlaybackController player)
+        {
+            string clips=File.ReadAllText(Environment.GetEnvironmentVariable("MEETING_CLIPS"));
+            var row=room.AcceptClips(clips).Single(c=>c.clip==Environment.GetEnvironmentVariable("MEETING_CLIP"));
+            var read=row.filmRead;
+            var score=read?.scoreboard;
+            Check(read?.Movement==true && score?.Confirmed==true,"Clip has confirmed scoreboard and movement");
+            string path=Environment.GetEnvironmentVariable("RECORDING");
+            room.Watch(new OriginalFilm{Id=row.sourceVideoId, Name=row.displayTitle, LocalPath=path});
+            await WaitFor(()=>player.CanPlay && !player.WaitingForFootage && room.Preview.PresentedTime>=0,"Open original");
+            player.Scrub(read.snapSourceFrame);
+            await WaitFor(()=>Math.Abs(room.Preview.PresentedTime-room.Preview.TargetTime)<.1,"Film reached snap");
+            room.AcceptClips(clips);
+            room.Playlist.ShowSituation();
+            TMP_InputField Field(string name)=>room.GetComponentsInChildren<TMP_InputField>().Single(f=>f.name==name);
+            void Click(string name)=>room.GetComponentsInChildren<Button>().Last(b=>b.name==name && b.interactable).onClick.Invoke();
+            Check(Field("6 or Goal").text==score.distance && Field("2:04").text==score.clock &&
+                Field("-4 / 0 / +3").text==(score.hasMargin?score.margin.ToString():""), "Automatic clock, distance and score margin");
+            var call=room.GetComponentsInChildren<TextMeshProUGUI>().Single(t=>t.text.StartsWith("At least ") || t.text.StartsWith("The defender "));
+            Check(call.text.Contains("yd"),"Measured post-snap movement shown");
+            for(int i=0;i<8;i++)await Awaitable.NextFrameAsync();
+            await Awaitable.EndOfFrameAsync();
+            var px=ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(Root,"automatic.jpg"),px.EncodeToJPG(94));
+            UnityEngine.Object.Destroy(px);
+            Field("6 or Goal").text="2";
+            Click("Use film");
+            Check(Field("6 or Goal").text==score.distance,"Restore automatic values");
+            Click($"+{read.seconds:0.0}s");
+            Check(!room.Playlist.IsOpen && Mathf.Abs(player.CurrentFrame-read.readSourceFrame)<.51f,"Jump to observed movement");
+            await WaitFor(()=>room.Preview.HighlightVisible && Math.Abs(room.Preview.PresentedTime-room.Preview.TargetTime)<.02,"Show defender on original frame");
+            await Awaitable.EndOfFrameAsync();
+            var marked=ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(Root,"defender.jpg"),marked.EncodeToJPG(94));
+            UnityEngine.Object.Destroy(marked);
+            room.Playlist.ShowSituation();Click("Snap");
+            Check(Mathf.Abs(player.CurrentFrame-read.snapSourceFrame)<.51f,"Return to snap");
+            player.Scrub(read.readSourceFrame+read.fps);
+            await WaitFor(()=>!room.Preview.HighlightVisible,"Remove stale defender box");
+            player.Scrub(row.window[0]);player.MarkIn();player.Scrub(row.window[1]-1);player.MarkOut();
+            player.Scrub(read.snapSourceFrame);
+            Check(await room.Playlist.SaveAsync("Film read"),"Save automatic context");
+            var rep=room.Playlist.GetRep(0);
+            Check(rep.distance==score.distance && rep.filmRead?.kind==read.kind,"Saved rep has measured defense");
+            player.ClearLoop();
+            player.Scrub(row.window[1]+3);
+            Check(room.ClipAtPlayhead()!=row.clip || player.LastFrame<=row.window[1],"Read is isolated to its clip");
+        }
+
+        public static async void Run(ReviewWorkspace room, PlaybackController player)
+        {
+            try
+            {
+                var list = room.Playlist;
+                var screen = room.Preview;
+                bool Ready() => player.CanPlay && !player.WaitingForFootage && screen.PresentedTime >= 0;
+                bool At(int frame) => Ready() && Math.Abs(screen.PresentedTime * Fps - frame) < .55;
+                if(Mode=="review-film")
+                {
+                    await CheckFilmRead(room,player);
+                    Debug.Log("[Meeting] DONE");
+                    Application.Quit();
+                    return;
+                }
+                if(Mode=="situation" || Mode=="reopen-situation")
+                {
+                    await CheckSituation(room,player);
+                    Debug.Log("[Meeting] DONE");
+                    Application.Quit();
+                    return;
+                }
+                string backup = Path.Combine(Root, "backup");
+                string[] labels = {"Tackle", "Catch", "First steps"};
+                int[] starts = {Start, 1650, 4100}, ends = {End, 1740, 4220};
+                if (Mode=="create")
+                {
+                    Check(list.Count==0, "Empty library");
+                    room.Watch(new OriginalFilm { Id=Guid.NewGuid().ToString("N"), Name="SF at Seattle",
+                        LocalPath=Environment.GetEnvironmentVariable("RECORDING") });
+                    await WaitFor(Ready, "Opening full recording");
+                    for (int i=0; i<labels.Length; ++i)
+                    {
+                        player.Scrub(starts[i]); player.MarkIn();
+                        player.Scrub(ends[i]); player.MarkOut();
+                        Check(await list.SaveAsync(labels[i]), "Save " + labels[i] + " " + list.Error);
+                        var rep=list.GetRep(i);
+                        rep.prompt="Where is the defender?"; rep.notes="Pause on " + labels[i]; rep.tags="film";
+                        Check(list.SaveDetails(i,rep), "Save details " + i);
+                        player.ClearLoop();
+                    }
+                    string csv=Path.Combine(Root, "breakdown.csv");
+                    Check(list.ExportCsv(csv) && list.ImportCsv(csv), "CSV round trip");
+                    Check(await list.AttachAngleAsync(0, Path.Combine(Root,"angleB.mp4"),
+                        (SecondStart-Start)/Fps,(SecondEnd-End)/Fps), "Attach alternate camera " + list.Error);
+                    Check(await list.ExportMeetingAsync(backup), "Export meeting " + list.Error);
+                }
+                else if (Mode=="restore")
+                {
+                    Check(list.Count==0, "Separate empty library");
+                    Check(await list.RestoreMeetingAsync(backup), "Restore meeting " + list.Error);
+                }
+                else Check(Mode=="reopen", "Offline relaunch");
+                Check(list.Count==3 && list.Filter("tags=film").Length==3, "Three tagged reps");
+                list.Filter("");
+                for (int i=0; i<3; ++i)
+                {
+                    var r=list.GetRep(i);
+                    Check(r.label==labels[i] && r.notes=="Pause on "+labels[i] && r.prompt=="Where is the defender?" &&
+                        r.inFrame==starts[i] && r.outFrame==ends[i], "Preserved order, frames and notes " + i);
+                }
+                list.Play(0);
+                await WaitFor(()=>list.CurrentIndex==0 && player.HasLoop && Ready(), "Start first rep");
+                foreach (int step in new[]{8,16,24})
+                {
+                    int main=Start+step;
+                    int other=SecondStart+step*(SecondEnd-SecondStart)/(End-Start);
+                    player.Scrub(main);
+                    await WaitFor(()=>At(main), "Seek primary " + main);
+                    Check(list.SwitchAngle(), "Switch to alternate camera");
+                    await WaitFor(()=>list.OnAngle && At(other), "Alternate camera frame " + other);
+                    double before = Time.realtimeSinceStartupAsDouble;
+                    Check(list.SwitchAngle(), "Return to recording");
+                    await WaitFor(()=>!list.OnAngle && At(main), "Original frame " + main);
+                    double elapsed = Time.realtimeSinceStartupAsDouble-before;
+                    Check(elapsed<.85, $"Return to frame {main} in {elapsed:F3} s");
+                }
+                for (int i=1; i<3; ++i)
+                {
+                    Check(list.StepRep(1), "Next rep " + i);
+                    await WaitFor(()=>list.CurrentIndex==i && player.HasLoop && Ready(), "Playing rep " + i);
+                }
+                Debug.Log("[Meeting] DONE");
+                Application.Quit();
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[Meeting] FAILED " + e);
+                Application.Quit(1);
+            }
+        }
+    }
+}
+#endif

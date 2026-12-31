@@ -26,6 +26,15 @@ namespace Hindsight.Playback
                 if (r != null) r.enabled = show;
         }
 
+        /// <summary>Use a sampled pose for carries and replay flight. No previous frame is required.</summary>
+        public void SetCarried(Vector3 position, Quaternion rotation)
+        {
+            heading = rotation;
+            lastPosition = position;
+            hasLast = true;
+            transform.SetPositionAndRotation(position, rotation);
+        }
+
         /// <param name="spin">Degrees of roll about the long axis (the spiral of a thrown ball).</param>
         /// <param name="lying">Dead on the turf: keep its compass direction but lie level, instead of
         /// pointing along its (mostly vertical) drop.</param>

@@ -6,19 +6,12 @@ namespace Hindsight.Playback
 {
     /// <summary>
     /// Visual for one player. Lives on PlayerAnimated.prefab (Hindsight > Setup Animated Player).
-    /// The root's forward (+z) is the player's facing. The Animator's locomotion blend tree
-    /// follows the tracking velocity; a prefab without an Animator just slides.
+    /// The root's forward (+z) is the player's facing. The animation graph uses the
+    /// controller's humanoid clips, with an optional football-specific pose layer.
     /// </summary>
-    public class PlayerView : MonoBehaviour
+    public class PlayerView : MonoBehaviour, System.IDisposable
     {
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
-        static readonly int ForwardParam = Animator.StringToHash("Forward");
-        static readonly int StrafeParam = Animator.StringToHash("Strafe");
-        static readonly int LocomotionState = Animator.StringToHash("Locomotion");
-        static readonly int TackledState = Animator.StringToHash("Tackled");
-        /// <summary>Seconds of play time for the blend parameters to catch up; the data is 10 Hz.</summary>
-        const float MotionDamping = 0.15f;
-
         [Tooltip("Renderers tinted with the jersey color.")]
         [SerializeField] Renderer[] jerseyRenderers;
         [Tooltip("Renderers tinted with the number/trim color (e.g. the facing marker).")]
@@ -43,22 +36,37 @@ namespace Hindsight.Playback
         bool labelsVisible = true;
         bool offCamera;
         float fallSeconds = -1f;
+        float fallDuration = .65f;
+        FootballMotion motion;
+        FootballPose pose;
+        PlayerUniform uniform;
+        FieldHelmet helmet;
+        bool lineman, passer;
+        float phaseOffset;
+        Vector3 originalScale;
         bool positionEstimated;
         bool recommended;
         string Label => (recommended ? "* " : "") + Info.OverheadLabel + (positionEstimated ? " ~" : "");
 
         public PlayerInfo Info { get; private set; }
-        public float EyeHeight => eyeHeight;
-        /// <summary>World position of a ball this player is carrying. (When they are tackled,
-        /// PlaybackController takes over and knocks it loose.)</summary>
-        public Vector3 BallHoldPosition
+        public float EyeHeight => pose == null ? eyeHeight : Mathf.Clamp(pose.EyeHeight, .35f, eyeHeight + .12f);
+        // Follow the actual crouch and fall. Limit side-to-side gait sway
+        // while keeping a level horizon and the tracked body heading.
+        public Vector3 EyePosition
         {
             get
             {
-                Transform hand=animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.RightHand) : null;
-                return hand != null ? hand.position + transform.right * .06f : transform.TransformPoint(ballHoldOffset);
+                Vector3 anchor = transform.position + Vector3.up * EyeHeight;
+                if (pose == null) return anchor;
+                Vector3 offset = Vector3.ProjectOnPlane(pose.Head - anchor, Vector3.up);
+                float weight = Mathf.InverseLerp(1.35f, .47f, EyeHeight);
+                return anchor + Vector3.ClampMagnitude(offset * Mathf.Lerp(.52f, .91f, weight),
+                    Mathf.Lerp(.19f, .61f, weight));
             }
         }
+        public bool Tracked => !offCamera;
+        public Vector3 BallHoldPosition => pose != null ? pose.BallPosition : transform.TransformPoint(ballHoldOffset);
+        public Quaternion BallHoldRotation => pose != null ? pose.BallRotation : transform.rotation;
 
         /// <summary>Seconds the Tackled clip lasts; 0 when the prefab has none.</summary>
         public float FallClipLength => animator != null ? fallClipLength : 0f;
@@ -66,23 +74,72 @@ namespace Hindsight.Playback
         /// <summary>True while the Tackled animation is showing.</summary>
         public bool IsFallen => fallSeconds >= 0f;
 
-        public void Setup(PlayerInfo info, TeamColors.Kit kit)
+        public void Setup(PlayerInfo info, TeamColors.Kit kit, bool lowStance = false, bool throwing = false)
         {
             Info = info;
             positionEstimated = false;
             recommended = false;
             name = $"{info.club} {info.NumberLabel} {info.name}";
-            foreach(var renderer in GetComponentsInChildren<Renderer>(true))
+            fallSeconds = -1f;
+            lineman = info.position is "C" or "G" or "T" or "OG" or "OT" or "DT" or "DE" or "NT" or "OL" or "DL";
+            if (string.IsNullOrWhiteSpace(info.position)) lineman = lowStance;
+            passer = info.position == "QB" || throwing;
+            phaseOffset = ((info.nflId % 97) * 37 % 97) / 97f;
+
+            bool hasShirt = jerseyRenderers is { Length: 1 } && jerseyRenderers[0] != null && jerseyRenderers[0].name == "shirt";
+            if (hasShirt && animator && animator.isHuman && helmet == null)
             {
-                if(renderer is MeshRenderer && renderer.GetComponent<TMP_Text>()!=null)continue;
-                renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.On;renderer.receiveShadows=true;
+                helmet = FieldHelmet.Attach(animator.GetBoneTransform(HumanBodyBones.Head), jerseyRenderers[0].sharedMaterial);
+                // Refresh after adding the distant helmet. First-person and off-camera
+                // visibility must include both levels of detail.
+                renderers = null;
             }
-            Tint(jerseyRenderers, kit.Jersey);
+            renderers ??= GetComponentsInChildren<Renderer>(true);
+            foreach (Renderer renderer in renderers)
+            {
+                if (renderer is MeshRenderer && renderer.GetComponent<TMP_Text>() != null) continue;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                renderer.receiveShadows = true;
+            }
+            if (animator != null)
+            {
+                if (motion == null) originalScale = animator.transform.localScale;
+                // Wider pads and a deeper torso distinguish the line from the backs.
+                // Always use the original proportions when this view changes players.
+                Vector3 build = lineman ? new(1.19f, 1.035f, 1.13f) :
+                    info.position is "TE" or "LB" or "ILB" or "OLB" ? new(1.09f, 1.025f, 1.06f) :
+                    info.position is "RB" or "HB" ? new(1.05f, .975f, 1.04f) : Vector3.one;
+                // Source silhouettes are a cue for pad width only. They say
+                // nothing about height, position, stride or athletic ability.
+                if (string.IsNullOrWhiteSpace(info.position) && info.padScale > 0f)
+                {
+                    float width = Mathf.Clamp(info.padScale * (lowStance ? 1.13f : 1.045f), .95f, 1.24f);
+                    build = new Vector3(width, 1f, Mathf.Lerp(1f, width, .75f));
+                }
+                animator.transform.localScale = Vector3.Scale(originalScale, build);
+                motion ??= new FootballMotion(animator);
+                if (motion.IsValid) pose ??= new FootballPose(animator, transform);
+            }
+            if (hasShirt)
+            {
+                uniform ??= new PlayerUniform();
+                uniform.Dress(jerseyRenderers[0], renderers, kit, info.DisplayNumber, helmet);
+            }
+            else Tint(jerseyRenderers, kit.Jersey);
             Tint(trimRenderers, kit.Number);
             if (numberLabel != null)
             {
                 numberLabel.text = info.OverheadLabel;
-                numberLabel.color = kit.Number;
+                // Keep the floating label legible over turf and white yard lines.
+                // Dark away numbers read well on the shirt but disappear on grass.
+                Color accent = kit.Number.grayscale >= .52f ? kit.Number : kit.Jersey;
+                numberLabel.color = Color.Lerp(accent, Color.white, .33f);
+                if (numberLabel.fontSharedMaterial != null)
+                {
+                    numberLabel.fontSize = 6f;
+                    numberLabel.outlineColor = new Color32(7, 17, 26, 255);
+                    numberLabel.outlineWidth = .25f;
+                }
             }
         }
 
@@ -93,43 +150,64 @@ namespace Hindsight.Playback
             transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
         }
 
-        /// <param name="velocity">Yards per second of play time in the player's own frame: x = right, y = forward.</param>
-        /// <param name="rate">Playback speed; 0 while paused, which freezes the pose.</param>
-        public void SetMotion(Vector2 velocity, float distance, float seconds, float contact = 0f)
+        /// <summary>Accumulate once per tracking step. Stride length grows with
+        /// speed, limiting the cadence even at a sprint or during noisy video estimates.</summary>
+        public static float StrideCycles(float distance, float speed, float turn = 0f)
         {
-            if (animator == null || fallSeconds >= 0f) return;
-            if (velocity.magnitude < .3f) velocity=Vector2.zero;
-            velocity *= 1f-contact*.85f;
-            animator.SetFloat(StrafeParam, velocity.x);
-            animator.SetFloat(ForwardParam, velocity.y);
-            // Distance, rather than accumulated render time, drives the gait.
-            // Pause, scrubbing, reverse seeking and repeated loads agree.
-            float phase=velocity.sqrMagnitude>.01f ? distance/2.4f : seconds*.25f;
-            animator.speed=0f;
-            animator.Play(LocomotionState,0,Mathf.Repeat(phase,1f));
-            animator.Update(0f);
-            if (contact>0 && animator.isHuman)
-            {
-                Transform spine=animator.GetBoneTransform(HumanBodyBones.Spine);
-                if(spine!=null)spine.localRotation*=Quaternion.Euler(18f*contact,0,0);
-            }
+            float stride = Mathf.Lerp(1.45f, 2.52f, Mathf.InverseLerp(1.25f, 3.2f, speed));
+            stride = Mathf.Lerp(stride, 4.12f, Mathf.InverseLerp(3.2f, 8.1f, speed));
+            return distance / Mathf.Max(stride * (1f - .19f * turn), speed / 2.45f);
         }
 
-        /// <param name="seconds">Play time since the fall began; negative = on their feet. The pose is
-        /// set from this every frame rather than played forward, so scrubbing and slow motion match.</param>
+        /// <summary>Local velocity is right/forward in yards per second. Pose weights are
+        /// 0..1, except cut and drive (-1..1). The caller owns jump height via SetPose.</summary>
+        public void SetMotion(Vector2 velocity, float distance, float seconds, float contact = 0f,
+            float carry = 0f, float jump = 0f, float reach = 0f, float cut = 0f, float release = 0f,
+            float cycles = -1f, float drive = 0f, PlayTimeline timeline = null, int player = -1)
+        {
+            if (motion == null || !motion.IsValid) return;
+            float phase = (cycles < 0f ? distance / 2.6f : cycles) + phaseOffset;
+            motion.Sample(velocity, seconds + phaseOffset * 4f, phase, topClipSpeed, fallSeconds, fallDuration, out float falling);
+            float landing = Mathf.Clamp01((fallSeconds + .01f) / (fallDuration + .23f));
+            PlayTimeline.FootPlant left = default, right = default;
+            ReplayContact.Impact impact = default;
+            float compression = 0f;
+            if (timeline != null && player >= 0 && jump < 1f)
+            {
+                float frame = Mathf.Clamp(seconds * timeline.FrameRate, 0, timeline.LastFrame);
+                impact = timeline.Contact.ImpactAt(player, frame);
+                compression = timeline.Contact.JumpCompression(player, frame);
+                if (falling < 1f)
+                {
+                    left = timeline.Plant(player, frame, phase, velocity.magnitude, -1f);
+                    right = timeline.Plant(player, frame, phase, velocity.magnitude, 1f);
+                }
+            }
+            pose.Apply(velocity, phase, falling, landing, lineman, passer,
+                contact, carry, jump, reach, cut, release, drive, left, right, impact, compression);
+        }
+
+        /// <summary>Queue a fall for this frame's SetMotion. Negative seconds restore
+        /// locomotion immediately, including when seeking backward through contact.</summary>
         public void SetFallen(float seconds, float duration = .65f)
         {
-            if (animator == null || fallClipLength <= 0f) return;
-            if (seconds < 0f)
-            {
-                if (fallSeconds >= 0f) animator.Play(LocomotionState, 0, 0f); // scrubbed back before the tackle
-                fallSeconds = -1f;
-                return;
-            }
-            fallSeconds = seconds;
-            animator.speed = 0f;
-            animator.Play(TackledState, 0, Mathf.Clamp01(seconds / Mathf.Max(duration,.1f)));
-            animator.Update(0f);
+            fallSeconds = FallClipLength > 0f ? seconds : -1f;
+            fallDuration = Mathf.Max(.1f, duration);
+        }
+
+        void OnDestroy() => Dispose();
+
+        // Editor verification instantiates the prefab without entering play mode,
+        // so OnDestroy is not guaranteed there.
+        public void Dispose()
+        {
+            motion?.Dispose();
+            uniform?.Dispose();
+            helmet?.Dispose();
+            motion = null;
+            pose = null;
+            uniform = null;
+            helmet = null;
         }
 
         /// <summary>Hide or show this player's meshes and number (e.g. for a first-person camera inside them).</summary>
@@ -160,6 +238,12 @@ namespace Hindsight.Playback
             positionEstimated = estimated;
             if (numberLabel != null && Info != null)
                 numberLabel.text = Label;
+        }
+
+        public void RefreshNumber(TeamColors.Kit kit)
+        {
+            if (uniform != null) uniform.Dress(jerseyRenderers[0], renderers, kit, Info.DisplayNumber, helmet);
+            if (numberLabel != null) numberLabel.text = Label;
         }
 
         public void SetRecommended(bool value)

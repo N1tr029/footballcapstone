@@ -30,6 +30,7 @@ namespace Hindsight.UI
         TMP_Dropdown dropdown;
         readonly List<long> optionIds = new(); // nflId per option, 0 = ball
         bool updating;
+        PlayTimeline.FollowEvidence? shownQuality;
 
         public void Init(PlaybackController playbackController, CameraRig cameraRig, float fontSize)
         {
@@ -56,9 +57,28 @@ namespace Hindsight.UI
             }
         }
 
+        void LateUpdate()
+        {
+            if (!dropdown.gameObject.activeSelf || shownQuality == cameras.FollowQuality ||
+                dropdown.value < 0 || dropdown.value >= dropdown.options.Count) return;
+            shownQuality = cameras.FollowQuality;
+            string label = dropdown.options[dropdown.value].text;
+            var suffix = shownQuality switch
+            {
+                PlayTimeline.FollowEvidence.LastSeen => "Last seen",
+                PlayTimeline.FollowEvidence.Estimated => "Estimated",
+                PlayTimeline.FollowEvidence.Waiting => "Awaiting sighting",
+                _ => null
+            };
+            dropdown.captionText.color = suffix == null ? Text : Accent;
+            dropdown.captionText.text = suffix == null ? label :
+                (dropdown.value == 0 ? "Carrier" : label) + " · " + suffix;
+        }
+
         /// <summary>Rebuild the options for the current play and select the current choice.</summary>
         void Refresh()
         {
+            shownQuality = null;
             optionIds.Clear();
             var labels = new List<string> { BallOption };
             optionIds.Add(0);
@@ -72,8 +92,8 @@ namespace Hindsight.UI
                     .ThenBy(p => p.jerseyNumber);
                 foreach (PlayerInfo p in players)
                 {
-                    string team=p.club=="teamA"?"Blue team":p.club=="teamB"?"Yellow team":p.club;
-                    string person=p.jerseyNumber>0?p.NumberLabel+" "+p.name:!string.IsNullOrEmpty(p.trackId)?p.trackId:p.name;
+                    string team=p.club=="teamA"?"Team A":p.club=="teamB"?"Team B":p.club;
+                    string person=p.DisplayNumber>=0?p.NumberLabel+" "+p.name:!string.IsNullOrEmpty(p.trackId)?p.trackId:p.name;
                     labels.Add($"{team} · {person}".Trim());
                     optionIds.Add(p.nflId);
                 }
@@ -113,6 +133,9 @@ namespace Hindsight.UI
 
             Style(dropdown.captionText, fontSize * 0.8f);
             dropdown.captionText.text = BallOption;
+            dropdown.captionText.enableAutoSizing = true;
+            dropdown.captionText.fontSizeMax = fontSize * .8f;
+            dropdown.captionText.fontSizeMin = fontSize * .53f;
             ((RectTransform)dropdown.captionText.transform).offsetMax = new Vector2(-36f, 0f);
             root.transform.Find("Arrow").gameObject.SetActive(false);
             var arrow=ReviewUi.Text(root.transform,"v",0,0,22,32,17,UiStyle.TextMuted);

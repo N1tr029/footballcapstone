@@ -11,9 +11,14 @@ namespace Hindsight.Playback
     {
         public readonly struct Kit
         {
-            public readonly Color Jersey;
-            public readonly Color Number;
-            public Kit(Color jersey, Color number) { Jersey = jersey; Number = number; }
+            public readonly Color Jersey, Number, Pants, Helmet, Trim;
+            public Kit(Color jersey, Color number)
+                : this(jersey, number, jersey.grayscale > .82f ? number : Color.white,
+                    jersey.grayscale > .82f ? number : jersey, number) { }
+            public Kit(Color jersey, Color number, Color pants, Color helmet, Color trim)
+            {
+                Jersey = jersey; Number = number; Pants = pants; Helmet = helmet; Trim = trim;
+            }
         }
 
         static readonly Color AwayWhite = Hex("F2F2F2");
@@ -40,8 +45,8 @@ namespace Hindsight.Playback
         public static Kit For(string club, bool isHome)
         {
             string group = (club ?? "").ToLowerInvariant();
-            if (group == "teama" || group == "kita") return new Kit(Hex("39B7EF"), Hex("102731"));
-            if (group == "teamb" || group == "kitb") return new Kit(Hex("F2BB49"), Hex("302817"));
+            if (group == "teama" || group == "kita") return new Kit(Hex("F2BB49"), Hex("302817"));
+            if (group == "teamb" || group == "kitb") return new Kit(Hex("39B7EF"), Hex("102731"));
             if (group == "unknown" || group == "?" || group == "") return new Kit(Hex("7A8B98"), Color.white);
             Color primary = Hex("808080"), number = Color.white;
             if (club != null && Clubs.TryGetValue(club, out var c))
@@ -54,6 +59,21 @@ namespace Hindsight.Playback
 
         public static Kit ForPlayer(Data.PlayerInfo player, Data.PlayData play)
         {
+            if (play.IsFilm && play.filmKits != null)
+                foreach (var kit in play.filmKits)
+                {
+                    if (kit == null || kit.sampledPlayers < 3 ||
+                        !string.Equals(kit.club, player.club, System.StringComparison.OrdinalIgnoreCase) ||
+                        !ColorUtility.TryParseHtmlString(kit.jersey ?? "", out var jersey)) continue;
+                    // A cropped helmet or an unreadable sleeve should not erase
+                    // a sampled jersey. Keep the observed swatches independent.
+                    Color readable = jersey.grayscale > .49f ? Hex("101820") : AwayWhite;
+                    if (!ColorUtility.TryParseHtmlString(kit.trim ?? "", out var trim)) trim = readable;
+                    if (!ColorUtility.TryParseHtmlString(kit.helmet ?? "", out var helmet)) helmet = jersey;
+                    if (!ColorUtility.TryParseHtmlString(kit.pants ?? "", out var pants)) pants = AwayWhite;
+                    var ink = Mathf.Abs(jersey.grayscale - trim.grayscale) > .46f ? trim : readable;
+                    return new Kit(jersey, ink, pants, helmet, trim);
+                }
             if (Clubs.ContainsKey(player.club ?? "") || IsSynthetic(player.club))
                 return For(player.club, string.IsNullOrEmpty(play.homeTeam) || string.Equals(player.club, play.homeTeam, System.StringComparison.OrdinalIgnoreCase));
             // College/custom clubs also need distinct kits when possession and

@@ -14,13 +14,17 @@ namespace Hindsight.Playback
         readonly Quaternion[] yaw;
         readonly float[] radius, mobility;
         readonly int[] pairs;
+        readonly bool[] active;
+        readonly Vector3[] scale;
         int used;
 
-        public AthleteContact(PlayTimeline timeline, AthleteMotion[] motions)
+        public AthleteContact(PlayTimeline timeline, AthleteMotion[] motions, Vector3[] builds = null)
         {
             play=timeline;
             players=motions;
             int n=players.Length;
+            active=new bool[n];
+            scale=new Vector3[n];
             center=new Vector3[n];
             offset=new Vector3[n];
             yaw=new Quaternion[n];
@@ -32,6 +36,7 @@ namespace Hindsight.Playback
             {
                 int k=p*Shapes;
                 bool heavy=AthleteTrack.IsLine(play.Players[p].position);
+                scale[p]=builds?[p] ?? (heavy ? new Vector3(1.165f,1,1.13f) : Vector3.One);
                 // Relative effective mass. Linemen resist displacement more.
                 mobility[p]=heavy ? .72f:1f;
                 radius[k]=heavy ? .195f:.181f;
@@ -43,40 +48,53 @@ namespace Hindsight.Playback
 
         Vector3 World(int p,Vector3 local)
         {
-            if(mobility[p]<1) local*=new Vector3(1.165f,1,1.13f);
+            local*=scale[p];
             return center[p]+Vector3.Transform(local,yaw[p]);
         }
 
         Vector3 Local(int p,Vector3 delta)
         {
             var v=Vector3.Transform(delta,Quaternion.Conjugate(yaw[p]));
-            if(mobility[p]<1) v/=new Vector3(1.165f,1,1.13f);
+            v/=scale[p];
             return v;
         }
 
+        public void Skip(int p) => active[p]=false;
+        public void Begin() => used=0;
+
         public void Sample(float frame)
         {
-            used=0;
+            Begin();
             for(int p=0;p<players.Length;p++)
             {
                 var xy=play.PlayerPosition(p,frame);
-                center[p]=new Vector3(xy.x,0,xy.y);
-                yaw[p]=Quaternion.CreateFromAxisAngle(Vector3.UnitY,play.PlayerOrientation(p,frame)*((float)Math.PI/180));
-                offset[p]=Vector3.Zero;
                 players[p].Solve(frame);
-                var pose=players[p].Pose;
-                int k=p*Shapes;
-                shape[k]=World(p,pose[2].At(new Vector3(0,.175f,.055f)));
-                shape[k+1]=World(p,pose[1].At(Vector3.UnitY*.396f));
-                shape[k+2]=World(p,pose[6].Point);
-                shape[k+3]=World(p,pose[12].Point);
-                shape[k+4]=World(p,pose[0].Point);
-                for(int j=0;j<p;j++)
-                {
-                    if(Vector3.DistanceSquared(center[p],center[j])>4.84f) continue;
-                    pairs[used++]=p;
-                    pairs[used++]=j;
-                }
+                SamplePlayer(p,play.PlayerObserved(p,frame),new Vector3(xy.x,0,xy.y),
+                    play.PoseFacing(p,frame));
+            }
+        }
+
+        // Called in roster order. Hidden or estimated tracks never contribute
+        // collision shapes, occlusion pressure or a hand target.
+        public void SamplePlayer(int p,bool measured,Vector3 position,float degrees)
+        {
+            active[p]=measured;
+            center[p]=position;
+            yaw[p]=Quaternion.CreateFromAxisAngle(Vector3.UnitY,degrees*((float)Math.PI/180));
+            offset[p]=Vector3.Zero;
+            if (!measured) return;
+            var pose=players[p].Pose;
+            int k=p*Shapes;
+            shape[k]=World(p,pose[2].At(new Vector3(0,.175f,.055f)));
+            shape[k+1]=World(p,pose[1].At(Vector3.UnitY*.396f));
+            shape[k+2]=World(p,pose[6].Point);
+            shape[k+3]=World(p,pose[12].Point);
+            shape[k+4]=World(p,pose[0].Point);
+            for(int j=0;j<p;j++)
+            {
+                if(!active[j] || Vector3.DistanceSquared(center[p],center[j])>4.84f) continue;
+                pairs[used++]=p;
+                pairs[used++]=j;
             }
         }
 
@@ -121,6 +139,7 @@ namespace Hindsight.Playback
             // rather than dragging the shoe across the turf.
             value.Y=0;
             value/=Math.Max(1,value.Length()/.235f);
+            if(players[p].Falling) return value;
             var local=Local(p,value);
             var pose=players[p].Pose;
             for(int i=3;i<=9;i+=6)
@@ -149,6 +168,7 @@ namespace Hindsight.Playback
             }
             for(int p=0;p<players.Length;p++)
             {
+                if (!active[p]) continue;
                 float strongest=0;
                 Vector3 target=Vector3.Zero;
                 for(int i=0;i<used;i+=2)

@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using UnityEngine;
 using V = System.Numerics.Vector3;
 
@@ -11,140 +10,35 @@ namespace Hindsight.Playback
         static V Ground(Vector2 xy) => new V(xy.x,0,xy.y);
 
         public static bool IsLine(string position) => position is "C" or "G" or "T" or "OL"
-            or "LT" or "RT" or "LG" or "RG" or "DL" or "DE" or "DT" or "NT";
+            or "OG" or "OT" or "LT" or "RT" or "LG" or "RG" or "DL" or "DE" or "DT" or "NT";
 
-        // Only one athlete can hold the ball at each sample. Build the same
-        // event history for the whole roster even when seeking out of order.
-        enum Phase { Exchange, Run, Pass, Loose, Caught, Recovery, Dead }
-
-        readonly struct Grip
+        // Match the timeline's possession decisions, including multi-event
+        // frames, manual corrections and deliberately absent ball samples.
+        static int NearbyHolder(PlayTimeline play,int frame,int step)
         {
-            public readonly int Owner;
-            public readonly float Strength;
-            public Grip(int owner, float strength) { Owner=owner; Strength=strength; }
-        }
-
-        static readonly ConditionalWeakTable<PlayTimeline,Grip[]> Grips = new();
-
-        static Grip[] InferGrips(PlayTimeline play)
-        {
-            var result=new Grip[play.FrameCount];
-            int qb=System.Array.FindIndex(play.Players,player=>player.position=="QB" && player.side!="defense");
-            int previous=-1, transition=play.SnapIndex, giver=-1;
-            bool defense=false;
-            var phase=Phase.Exchange;
-            for(int f=play.SnapIndex;f<play.FrameCount;f++)
+            for(int i=1;i<=Mathf.CeilToInt(.4f*play.FrameRate);i++)
             {
-                var frame=play.Play.frames[f];
-                switch(frame.@event)
-                {
-                    case "handoff":
-                    case "lateral":
-                        giver=previous>=0 ? previous : qb;
-                        transition=f;
-                        phase=Phase.Run;
-                        break;
-                    case "run":
-                        phase=Phase.Run;
-                        break;
-                    case "pass_forward":
-                    case "pass_shovel":
-                    case "pass_tipped":
-                    case "pass_arrived":
-                    case "dropped_pass":
-                        // Proximity is not possession. Even a dropped pass
-                        // can be intercepted several samples later.
-                        phase=Phase.Pass;
-                        break;
-                    case "pass_outcome_incomplete":
-                        phase=Phase.Dead;
-                        break;
-                    case "pass_outcome_caught":
-                    case "pass_outcome_touchdown":
-                    case "pass_outcome_interception":
-                        defense=frame.@event=="pass_outcome_interception";
-                        phase=play.Play.passResult=="I" ? Phase.Dead : Phase.Caught;
-                        transition=f;
-                        break;
-                    case "fumble":
-                        phase=Phase.Loose;
-                        break;
-                    case "fumble_offense_recovered":
-                    case "fumble_defense_recovered":
-                        defense=frame.@event=="fumble_defense_recovered";
-                        phase=Phase.Recovery;
-                        transition=f;
-                        break;
-                }
-
-                // No pocket on the snap, at release, while loose, or on
-                // absent observations. Zero grip at transitions also keeps
-                // linear interpolation from inventing an early reception.
-                if(f==transition || phase==Phase.Pass || phase==Phase.Loose || phase==Phase.Dead ||
-                    frame.ball==null || frame.players==null || frame.players.Length==0)
-                {
-                    previous=-1;
-                    continue;
-                }
-
-                var ball=play.BallPosition(f);
-                int best=-1;
-                float score=1.22f,distance=0;
-                for(int p=0;p<play.Players.Length;p++)
-                {
-                    var player=play.Players[p];
-                    if(player.side==(defense ? "offense" : "defense")) continue;
-                    if(phase==Phase.Exchange && (player.position=="C" || (qb>=0 && p!=qb))) continue;
-                    if(phase==Phase.Run && (p==giver || IsLine(player.position))) continue;
-
-                    // Ignore positions filled by PlayTimeline for a missing track.
-                    float d=Vector2.Distance(play.PlayerPosition(p,f),ball);
-                    float cost=d-(p==previous ? .24f:0);
-                    if(cost>=score || d>=1.22f) continue;
-                    bool visible=false;
-                    foreach(var sample in frame.players)
-                        if(sample.nflId==player.nflId) { visible=true; break; }
-                    if(!visible) continue;
-                    best=p;
-                    distance=d;
-                    score=cost;
-                }
-                if(best<0) { previous=-1; continue; }
-                float proximity=Mathf.Clamp01((1.22f-distance)/.57f);
-                float blend=Mathf.Clamp01((f-transition)/(.16f*play.FrameRate));
-                result[f]=new Grip(best,proximity*blend);
-                previous=best;
-            }
-            return result;
-        }
-
-        // Use the established holder before and after a handoff, since both
-        // athletes can be within a few inches of the ball at the exchange.
-        static int NearbyHolder(Grip[] grips,int frame,int step,float frameRate)
-        {
-            for(int i=1;i<=Mathf.CeilToInt(.4f*frameRate);i++)
-            {
-                int index=frame+i*step;
-                if(index<0 || index>=grips.Length) break;
-                if(grips[index].Strength>.15f) return grips[index].Owner;
+                int f=frame+i*step;
+                if(f<0 || f>=play.FrameCount) break;
+                int owner=play.CarrierAt(f);
+                if(owner>=0 && play.PlayerObserved(owner,f)) return owner;
             }
             return -1;
         }
 
-        public static AthleteMotion Build(PlayTimeline play,int p)
+        public static AthleteMotion Build(PlayTimeline play,int p,bool lowStance=false)
         {
             var info=play.Players[p];
             var track=new AthleteMotion.Sample[play.FrameCount];
             var pass=play.Throw;
-            var grips=Grips.GetValue(play,InferGrips);
             var pressure=V.Zero;
             var velocity=V.Zero;
             float tick=1/play.FrameRate;
-            bool line=IsLine(info.position);
+            bool line=lowStance || IsLine(info.position);
             // A depth-chart position is not a snap assignment. Two rostered
             // centers can play on the same line, but only one reaches down.
             bool snapper=info.position=="C" && info.side!="defense" &&
-                play.Play.frames[play.SnapIndex].ball!=null;
+                play.BallVisible(play.SnapIndex) && play.PlayerObserved(p,play.SnapIndex);
             if(snapper)
             {
                 var spot=play.BallPosition(play.SnapIndex);
@@ -152,7 +46,7 @@ namespace Hindsight.Playback
                 snapper=d<1.5f;
                 for(int j=0;snapper && j<play.Players.Length;j++)
                 {
-                    if(play.Players[j].position!="C" || play.Players[j].side=="defense") continue;
+                    if(!play.PlayerObserved(j,play.SnapIndex) || play.Players[j].position!="C" || play.Players[j].side=="defense") continue;
                     float other=Vector2.Distance(play.PlayerPosition(j,play.SnapIndex),spot);
                     if(other<d || (other==d && j<p)) snapper=false;
                 }
@@ -160,10 +54,12 @@ namespace Hindsight.Playback
             for(int f=0;f<track.Length;f++)
             {
                 V pos=Ground(play.PlayerPosition(p,f));
+                bool measured=play.PlayerObserved(p,f);
+                if(!measured) pressure=velocity=V.Zero;
                 V force=V.Zero;
                 for(int j=0;j<play.Players.Length;j++)
                 {
-                    if (play.Players[j].club==info.club) continue;
+                    if (!measured || play.Players[j].club==info.club || !play.PlayerObserved(j,f)) continue;
                     var delta=Ground(play.PlayerPosition(j,f))-pos;
                     float d=delta.Length();
                     if (d<.001f || d>1.04f) continue;
@@ -178,45 +74,47 @@ namespace Hindsight.Playback
                     velocity+=((force-pressure)*stiffness-velocity*23)*dt;
                     pressure+=velocity*dt;
                 }
-                var ball=Ground(play.BallPosition(f));
+                var ball=play.BallVisible(f) ? Ground(play.BallPosition(f)) : pos;
                 float distance=V.Distance(pos,ball);
-                float carry=grips[f].Owner==p ? grips[f].Strength : 0;
-                float reach=0,release=0;
+                float carry=play.BallHolderAt(f,3,out float grip)==p ? grip : 0;
+                float reach=0,release=0,through=0;
                 if (pass.IsValid)
                 {
                     float windup=(pass.Start-f)*tick;
-                    if (windup>=0 && windup<.45f && info.position=="QB" && f>play.SnapIndex)
+                    if (windup>=0 && windup<.45f && p==play.Passer && f>play.SnapIndex)
                         release=Mathf.Sin(Mathf.PI*windup/.45f);
-                    if (info.position=="QB" && windup<=0 && windup>-.22f && distance<3)
-                        reach=1+windup/.22f;
+                    if (p==play.Passer && windup<.14f && windup>-.22f && distance<3)
+                        through=Mathf.SmoothStep(1f,0f,Mathf.Abs(windup)/(windup>0 ? .14f : .22f));
                     float arrival=(pass.End-f)*tick;
-                    if (arrival>=-.12f && arrival<.3f &&
-                        V.Distance(Ground(play.PlayerPosition(p,pass.End)),Ground(play.BallPosition(pass.End)))<1.5f)
-                        reach=Mathf.Clamp01(1-Mathf.Abs(arrival)*4);
+                    if (arrival>=-.30f && arrival<.3f && p==play.Receiver)
+                        reach=Mathf.SmoothStep(1,0,Mathf.Abs(arrival)/.30f);
                 }
                 ball.Y=1.2f+ThrowArc.HeightAt(pass,f);
+                if(pass.IsValid && p==play.Receiver) ball.Y+=.5f;
+                ball.Y-=play.Contact.JumpHeight(p,f);
                 track[f]=new AthleteMotion.Sample {
-                    Center=pos,Heading=play.PlayerOrientation(p,f)*Mathf.Deg2Rad,
-                    Pressure=pressure,Ball=ball,Carry=carry,Reach=reach,Release=release,
+                    Center=pos,Heading=play.PoseFacing(p,f)*Mathf.Deg2Rad, Unobserved=!measured,
+                    Pressure=pressure,Ball=ball,Carry=carry,Reach=reach,Release=release,ThrowThrough=through,
                     SnapHand=snapper ? Mathf.Clamp01(1-(f-play.SnapIndex)*tick*5) : 0
                 };
             }
             for(int f=play.SnapIndex+1;f<track.Length;f++)
             {
-                if(play.Play.frames[f].@event!="handoff") continue;
-                if(NearbyHolder(grips,f,-1,play.FrameRate)!=p && NearbyHolder(grips,f,1,play.FrameRate)!=p)
+                var sample=play.Play.frames[f];
+                if(!ThrowArc.Has(sample,"handoff")) continue;
+                if(NearbyHolder(play,f,-1)!=p && NearbyHolder(play,f,1)!=p)
                     continue;
                 int radius=Mathf.CeilToInt(.22f*play.FrameRate);
                 for(int j=Mathf.Clamp(f-radius,play.SnapIndex+1,f);j<=Mathf.Min(track.Length-1,f+radius);j++)
                 {
-                    if(play.Play.frames[j].ball==null) continue;
+                    if(!play.BallVisible(j) || !play.PlayerObserved(p,j)) continue;
                     float distance=Vector2.Distance(play.PlayerPosition(p,j),play.BallPosition(j));
                     float range=Mathf.Clamp01((1.5f-distance)/.65f);
                     float ease=Mathf.Clamp01(1-Mathf.Abs(j-f)*tick/.22f);
                     track[j].Reach=Mathf.Max(track[j].Reach,range*ease);
                 }
             }
-            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line,info.jerseyNumber);
+            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line, (int)(info.nflId % 997));
         }
     }
 }

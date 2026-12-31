@@ -71,6 +71,9 @@ namespace Hindsight.Playback
         readonly List<PlayerView> views = new();
         Transform viewRoot;
         BallView ball;
+        AthleteContact athletes;
+        // Retain the December FBX rig for comparison and fallback.
+        static readonly bool Varsity = Environment.GetEnvironmentVariable("HINDSIGHT_CLASSIC_RIG") != "1";
         float elapsed; // seconds of play time since frame 0
         float endTime; // when playback stops: the last frame, or later if a tackle animation is still going
         float loopHold; // elapsed part of the final sample, which is included in the loop
@@ -151,6 +154,7 @@ namespace Hindsight.Playback
             IsPlaying = film != null; Timeline = null; elapsed = endTime = 0f;
             foreach (var view in views) Destroy(view.gameObject);
             views.Clear();
+            athletes = null;
             if (ball != null) ball.SetVisible(false);
             PlayChanged?.Invoke(null);
         }
@@ -286,31 +290,49 @@ namespace Hindsight.Playback
             float seconds = Mathf.Min(frame, Timeline.LastFrame) / rate;
             int holder = Timeline.BallHolderAt(frame, carryBlendFrames, out float hold);
             ReplayContact action = Timeline.Contact;
+            athletes?.Begin();
             for (int p = 0; p < views.Count; p++)
             {
                 PlayerView view = views[p];
                 bool visible = ShowPlayer(p, frame);
                 view.SetTracked(visible);
                 view.SetEstimated(!Timeline.PlayerObserved(p, frame));
-                if (!visible) continue;
+                if (!visible)
+                {
+                    athletes?.Skip(p);
+                    continue;
+                }
 
                 float fallen = action.Tackle(p, frame, fallLeadSeconds, out float yaw, out float duration, out float wrap);
                 float height = action.JumpHeight(p, frame);
+                Vector2 xy = Timeline.PlayerPosition(p, frame);
+                view.SetPose(new Vector3(xy.x, height, xy.y), yaw);
+                view.SetFallen(fallen, duration);
+                if (athletes != null)
+                {
+                    view.SampleAthlete(Timeline,p,frame,p==holder ? hold : 0f);
+                    athletes.SamplePlayer(p,Timeline.PlayerObserved(p,frame),
+                        new System.Numerics.Vector3(xy.x,height,xy.y),yaw);
+                    continue;
+                }
                 float reach = p == Timeline.Receiver ? Pulse((frame - Timeline.Throw.End) / rate, .28f, .26f) : 0f;
                 float release = p == Timeline.Passer ? Pulse((frame - Timeline.Throw.Start) / rate, .32f, .21f) : 0f;
                 float carry = p == holder ? hold : 0f;
                 float block = action.Block(p, frame) * (1f - Mathf.Max(carry, Mathf.Max(release, reach)));
-                Vector2 xy = Timeline.PlayerPosition(p, frame);
                 // Sample against a time window, avoiding a discontinuous switch
                 // to Idle on the final tracked frame or in a slow-motion loop.
                 float at = Mathf.Min(frame, Timeline.LastFrame);
                 Vector2 velocity = Timeline.Motion(p, at, yaw, out float cut, out float drive);
-                view.SetPose(new Vector3(xy.x, height, xy.y), yaw);
-                view.SetFallen(fallen, duration);
                 view.SetMotion(velocity, Timeline.PlayerTravel(p, frame), seconds,
                     contact: Mathf.Max(wrap, block), carry: carry, jump: Mathf.Clamp01(height / .28f),
                     reach: reach, cut: cut, release: release, cycles: Timeline.PlayerCycles(p, at),
                     drive: drive, timeline: Timeline, player: p);
+            }
+            if (athletes != null)
+            {
+                athletes.Resolve();
+                for (int p=0; p<views.Count; p++)
+                    if (views[p].Tracked) views[p].DisplayAthlete();
             }
             ApplyBall(frame, holder, hold);
         }
@@ -430,7 +452,15 @@ namespace Hindsight.Playback
                 viewRoot = new GameObject("Players").transform;
                 viewRoot.SetParent(transform, false);
             }
-            if (ball == null) ball = Instantiate(ballPrefab, transform);
+            if (ball == null)
+            {
+                ball = Instantiate(ballPrefab, transform);
+                if (Varsity && ball.transform.Find("Model"))
+                {
+                    ball.UseLeather();
+                    ballGroundHeight = .097f;
+                }
+            }
 
             PlayData play = Timeline.Play;
             PlayerInfo[] players = Timeline.Players;
@@ -441,6 +471,7 @@ namespace Hindsight.Playback
             if (views.Count > players.Length)
                 views.RemoveRange(players.Length, views.Count - players.Length);
 
+            bool useRig = Varsity && playerPrefab && playerPrefab.transform.Find("Model");
             // On a suggested play, the receiver the model would have thrown to stands out.
             long recommended = play.suggested && play.recommendation != null ? play.recommendation.targetNflId : 0;
             for (int p = 0; p < players.Length; p++)
@@ -454,9 +485,12 @@ namespace Hindsight.Playback
                     var offset = Timeline.PlayerPosition(p, snap) - Timeline.BallPosition(snap);
                     lowStance = Mathf.Abs(offset.x) <= 1.85f && Mathf.Abs(offset.y) <= 5.1f && p != Timeline.Passer;
                 }
-                views[p].Setup(players[p], TeamColors.ForPlayer(players[p], play), lowStance, p == Timeline.Passer);
+                views[p].Setup(players[p], TeamColors.ForPlayer(players[p], play), lowStance, p == Timeline.Passer,
+                    useRig ? Timeline : null, p);
                 views[p].SetRecommended(recommended != 0 && players[p].nflId == recommended);
             }
+            athletes = useRig ? new AthleteContact(Timeline,views.ConvertAll(v => v.Athlete).ToArray(),
+                views.ConvertAll(v => new System.Numerics.Vector3(v.BuildScale.x,1,v.BuildScale.z)).ToArray()) : null;
         }
     }
 }

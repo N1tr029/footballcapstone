@@ -52,13 +52,16 @@ namespace Hindsight.Field
         readonly List<Material> materials = new();
         Texture2D turf;
         Material turfPaint, stripePaint;
+        Shader turfShader;
 
         /// <param name="goalPost">Optional. Uprights' plane at its origin, base behind it toward -x;
         /// one is placed on each end line with its base outside the field.</param>
         public void Build(Material unlit, GameObject goalPost = null)
         {
             baseMaterial = unlit;
-            if (turfMaterial != null) turf = MakeTurf();
+            turfShader = Resources.Load<Shader>("Hindsight/Turf");
+            if (turfShader && turfShader.isSupported) turf = BuildGrain();
+            else if (turfMaterial != null) turf = MakeTurf();
 
             var surround = new QuadMeshBuilder();
             surround.Rect(-70f, -85f, Length + 70f, Width + 85f, SurroundY);
@@ -248,6 +251,23 @@ namespace Hindsight.Field
             return b;
         }
 
+        // Repeat one deterministic linear tile at several scales. Mipmaps average
+        // away the blades as the camera pulls back, without hashing every pixel.
+        static Texture2D BuildGrain()
+        {
+            const int size = 256;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true, true)
+            {
+                name = "Turf grain", wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear, anisoLevel = 4
+            };
+            var samples = new byte[size * size * 4];
+            new System.Random(732).NextBytes(samples);
+            texture.SetPixelData(samples, 0);
+            texture.Apply(true, true);
+            return texture;
+        }
+
         // Seeded, mipmapped pile with fine fibres and broader wear variation.
         // Tile both axes exactly to avoid seams in long, low follow shots.
         static Texture2D MakeTurf()
@@ -294,9 +314,19 @@ namespace Hindsight.Field
             geometry.Add(mesh);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.AddComponent<MeshRenderer>();
-            bool lit = !overlay && turfMaterial != null;
-            var material = new Material(lit ? turfMaterial : baseMaterial) { name = meshName, color = color };
-            if (lit)
+            bool textured = !overlay && turfShader && turfShader.isSupported;
+            bool lit = !overlay && (textured || turfMaterial != null);
+            var material = textured ? new Material(turfShader) : new Material(lit ? turfMaterial : baseMaterial);
+            material.name = meshName;
+            material.color = color;
+            if (textured)
+            {
+                material.SetTexture("_Grain",turf);
+                material.SetFloat("_Paint",color == lineColor ? 1f : 0f);
+                // The desktop field already alternates its five-yard strips.
+                material.SetFloat("_Mown",0);
+            }
+            else if (lit)
             {
                 material.mainTexture = turf;
                 material.SetColor("_EmissionColor", color * (color == lineColor ? .17f : .08f));
@@ -314,7 +344,7 @@ namespace Hindsight.Field
             Color tint = sample.HasValue ? Color.Lerp(grassColor, sample.Value, .82f) : grassColor;
             turfPaint.color = tint;
             stripePaint.color = tint * .93f;
-            if (!turfMaterial) return;
+            if (!turfPaint.HasProperty("_EmissionColor")) return;
             turfPaint.SetColor("_EmissionColor", tint * .08f);
             stripePaint.SetColor("_EmissionColor", tint * .074f);
         }

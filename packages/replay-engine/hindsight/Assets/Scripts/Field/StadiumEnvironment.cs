@@ -17,9 +17,9 @@ namespace Hindsight.Field
         {
             RenderSettings.skybox = sky;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(.54f, .63f, .77f);
-            RenderSettings.ambientEquatorColor = new Color(.42f, .46f, .51f);
-            RenderSettings.ambientGroundColor = new Color(.24f, .29f, .23f);
+            RenderSettings.ambientSkyColor = new Color(.64f, .72f, .84f);
+            RenderSettings.ambientEquatorColor = new Color(.51f, .55f, .60f);
+            RenderSettings.ambientGroundColor = new Color(.29f, .35f, .28f);
             // Keep the entire field legible even in builds that strip fog variants.
             RenderSettings.fog = false;
 

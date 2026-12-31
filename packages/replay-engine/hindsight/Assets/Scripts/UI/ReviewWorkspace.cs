@@ -800,13 +800,13 @@ namespace Hindsight.UI
             SelectTab(headerUploads,raw||loader.CurrentKind==PlayLoader.SourceKind.Video||loader.CurrentKind==PlayLoader.SourceKind.VideoExamples);
             for(int i=0;i<cameraButtons.Length;i++)SelectTab(cameraButtons[i],(int)cameras.Current==i);
             bool canAdjustCamera=cameras.Current==CameraRig.View.TopDown||cameras.Current==CameraRig.View.Broadcast;
-            cameraAdjustRoot.gameObject.SetActive(canAdjustCamera);
+            cameraAdjustRoot.gameObject.SetActive(canAdjustCamera || cameras.Current == CameraRig.View.ThirdPerson);
             followPickerRoot.gameObject.SetActive(cameras.IsFollowView);
             swapAngleButton.gameObject.SetActive(cameras.Current==CameraRig.View.Broadcast);
             SelectTab(swapAngleButton,cameras.BroadcastFromFarSideline);
             cameraHint.text=cameras.Current switch {
                 CameraRig.View.FirstPerson=>"POV · Choose a player above to see through their eyes.",
-                CameraRig.View.ThirdPerson=>"Follow · Choose a player above to follow behind them.",
+                CameraRig.View.ThirdPerson=>"Arrows orbit the player. Tap Follow player again to reset.",
                 CameraRig.View.Broadcast=>cameras.BroadcastFromFarSideline?"Far sideline · click a player to see their path.":"Near sideline · click a player to see their path.",
                 CameraRig.View.TopDown=>"Overhead · click a player to see their path.",
                 _=>"Follow · Choose a player above to follow."};

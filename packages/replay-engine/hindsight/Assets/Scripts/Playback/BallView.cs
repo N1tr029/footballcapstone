@@ -1,3 +1,4 @@
+using System.IO;
 using UnityEngine;
 
 namespace Hindsight.Playback
@@ -8,6 +9,55 @@ namespace Hindsight.Playback
     /// </summary>
     public class BallView : MonoBehaviour
     {
+        static Mesh mesh;
+        static Material material;
+
+        static void Load()
+        {
+            using var stream=new MemoryStream(Resources.Load<TextAsset>("Hindsight/Leather").bytes);
+            using var r=new BinaryReader(stream);
+            if(new string(r.ReadChars(4))!="HSB1") throw new InvalidDataException("Unknown football format");
+            int count=r.ReadInt32(),faces=r.ReadInt32();
+            var pos=new Vector3[count];
+            var normals=new Vector3[count];
+            var parts=new Vector2[count];
+            var uv=new Vector2[count];
+            var color=new Color32[count];
+            var indices=new int[faces*3];
+            for(int i=0;i<count;i++)
+            {
+                pos[i]=new Vector3(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());
+                normals[i]=new Vector3(r.ReadSingle(),r.ReadSingle(),r.ReadSingle());
+                uv[i]=new Vector2(Mathf.Atan2(pos[i].x,pos[i].y)*.093f,pos[i].z);
+                color[i]=new Color32(255,255,255,255);
+            }
+            for(int i=0;i<indices.Length;i+=3)
+            {
+                for(int j=0;j<3;j++) indices[i+j]=r.ReadUInt16();
+                int panel=r.ReadByte();
+                for(int j=0;j<3;j++) parts[indices[i+j]].x=panel==0 ? 10 : panel==1 ? 2 : 3;
+            }
+            mesh=new Mesh {name="Leather",vertices=pos,normals=normals,uv=uv,uv2=parts,
+                colors32=color,triangles=indices};
+            mesh.SetUVs(2,pos);
+            mesh.UploadMeshData(true);
+            material=new Material(Resources.Load<Shader>("Hindsight/Athlete"));
+        }
+
+        internal void UseLeather()
+        {
+            if (!mesh) Load();
+            var model = transform.Find("Model");
+            if (model) model.gameObject.SetActive(false);
+            var leather = new GameObject("Four panel football");
+            leather.transform.SetParent(transform,false);
+            leather.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var surface = leather.AddComponent<MeshRenderer>();
+            surface.sharedMaterial = material;
+            surface.enabled = visible;
+            renderers = new Renderer[] { surface };
+        }
+
         const float MinMoveForHeading = 0.02f;
 
         Vector3 lastPosition;

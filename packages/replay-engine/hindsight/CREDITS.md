@@ -2,6 +2,10 @@
 
 ## 3D models
 
+The default Varsity player, uniform folds, football, number atlas and stadium
+reflection panorama were authored for Hindsight. The source tools are in
+`tools/`. The following models remain available for the earlier desktop rig.
+
 - "Gridiron Jumpman - An American Football Player" (https://skfb.ly/6WNRU) by Stuffed Dog Digital
   is licensed under Creative Commons Attribution 4.0 (http://creativecommons.org/licenses/by/4.0/).
   Adapted for position-specific builds, a humanoid rig, team uniforms, numbers and movement.

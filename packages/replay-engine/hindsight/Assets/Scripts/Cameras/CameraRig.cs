@@ -86,6 +86,8 @@ namespace Hindsight.Cameras
         float broadcastPanX;
         float broadcastPanY;
         float broadcastZoomFactor = 1f;
+        float orbit, elevation;
+        float playerZoom = 1f;
         Vector3[] sidelineSubjects; // field x, field y, availability of a ball or carrier
 
         int followedIndex = -1;        // index into Timeline.Players, -1 = follow the ball
@@ -143,6 +145,11 @@ namespace Hindsight.Cameras
 
         public void SetView(View view)
         {
+            if (view == View.ThirdPerson && Current == view)
+            {
+                orbit = elevation = 0;
+                playerZoom = 1f;
+            }
             Current = view;
             contactCloseUp = false;
             TopDown.gameObject.SetActive(view == View.TopDown);
@@ -163,12 +170,14 @@ namespace Hindsight.Cameras
             broadcastPanY = -broadcastPanY;
         }
 
-        /// <summary>Pan horizontally or change magnification in the overhead or sideline view.</summary>
+        /// <summary>Pan a field camera or orbit the pinned player in the follow view.</summary>
         public void PanHorizontal(int direction)
         {
             if (direction == 0) return;
             float step = 5f * Mathf.Sign(direction);
-            if (Current == View.TopDown)
+            if (Current == View.ThirdPerson)
+                orbit = Mathf.Repeat(orbit + 30f * Mathf.Sign(direction), 360f);
+            else if (Current == View.TopDown)
                 topDownPanX = Mathf.Clamp(topDownPanX + step, -FieldBuilder.Length / 2f, FieldBuilder.Length / 2f);
             else if (Current == View.Broadcast)
             {
@@ -182,7 +191,9 @@ namespace Hindsight.Cameras
         {
             if (direction == 0) return;
             float step = 5f * Mathf.Sign(direction);
-            if (Current == View.TopDown)
+            if (Current == View.ThirdPerson)
+                elevation = Mathf.Clamp(elevation + .45f * Mathf.Sign(direction),-1.65f,3f);
+            else if (Current == View.TopDown)
                 topDownPanZ = Mathf.Clamp(topDownPanZ + step, -FieldBuilder.Width / 2f, FieldBuilder.Width / 2f);
             else if (Current == View.Broadcast)
                 broadcastPanY = Mathf.Clamp(broadcastPanY + step, -20f, 20f);
@@ -192,7 +203,9 @@ namespace Hindsight.Cameras
         {
             if (direction == 0) return;
             float factor = direction > 0 ? 0.86f : 1f / 0.86f;
-            if (Current == View.TopDown)
+            if (Current == View.ThirdPerson)
+                playerZoom = Mathf.Clamp(playerZoom * factor, .49f, 2f);
+            else if (Current == View.TopDown)
                 topDownZoomFactor = Mathf.Clamp(topDownZoomFactor * factor, 0.45f, 2.5f);
             else if (Current == View.Broadcast)
                 broadcastZoomFactor = Mathf.Clamp(broadcastZoomFactor * factor, 0.55f, 2.4f);
@@ -508,11 +521,39 @@ namespace Hindsight.Cameras
             }
             else
             {
-                // Closer behind the ball than behind a player: it is much smaller.
-                float distance = onBall ? thirdPersonDistance * .85f : thirdPersonDistance * 1.35f;
-                float height = onBall ? thirdPersonHeight * .6f : thirdPersonHeight * 1.42f;
-                position = anchor - forward * distance + Vector3.up * height;
-                Vector3 look = anchor + forward * thirdPersonLookAhead + Vector3.up * .65f;
+                // Approach the player's center as the lens moves in. Preserve
+                // the ball chase when the play enters a free-flight segment.
+                Vector3 axis = onBall ? forward : Quaternion.Euler(0,orbit,0) * forward;
+                float distance = thirdPersonDistance * (onBall ? .85f : playerZoom);
+                float height = onBall ? thirdPersonHeight * .6f :
+                    Mathf.Max(.44f, 1f + (thirdPersonHeight - 1f)*playerZoom + elevation);
+                position = anchor - axis * distance + Vector3.up * height;
+                float ahead = onBall ? 1f : Mathf.SmoothStep(0f, .82f, Mathf.InverseLerp(.5f,1f,playerZoom));
+                var look = anchor + axis * (thirdPersonLookAhead * ahead)
+                    + Vector3.up * (onBall ? .65f : Mathf.Lerp(.97f,.56f,ahead));
+                if (!onBall && !hidden)
+                {
+                    // Keep the lens out of nearby pads during an orbit. Lift
+                    // over the obstruction without hiding defenders or moving
+                    // anyone on the field. The result depends only on this frame.
+                    float clearance = 0;
+                    foreach (var other in playback.PlayerViews)
+                    {
+                        if (!other.Tracked || other == playback.PlayerViews[subject]) continue;
+                        Vector3 delta = other.EyePosition - position;
+                        float along = Vector3.Dot(delta,axis);
+                        if (along < -.65f || along > distance * .86f) continue;
+                        float lateral = Mathf.Abs(Vector3.Dot(delta,Vector3.Cross(Vector3.up,axis)));
+                        float weight = Mathf.SmoothStep(1,0,Mathf.InverseLerp(.26f,.93f,lateral)) *
+                            Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.65f,0,along)) *
+                            Mathf.SmoothStep(1,0,Mathf.InverseLerp(.63f,.86f,along/distance));
+                        float lift = (other.EyePosition.y + .37f - anchor.y - .94f) /
+                            Mathf.Max(.3f,1-along/distance) + .94f - height;
+                        clearance = Mathf.Max(clearance,weight * Mathf.Min(lift,1.9f));
+                    }
+                    position.y += clearance;
+                    look = Vector3.Lerp(look,anchor + Vector3.up * .92f,Mathf.Clamp01(clearance));
+                }
                 rotation = Quaternion.LookRotation(look - position);
             }
 

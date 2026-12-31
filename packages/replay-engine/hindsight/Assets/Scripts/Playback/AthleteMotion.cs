@@ -5,12 +5,13 @@ namespace Hindsight.Playback
 {
     // Pure play-time solver. All distances in yards. Rotations and pivots are
     // absolute in the player's local frame, so seeking needs no warm-up.
-    public sealed class AthleteMotion
+    public sealed partial class AthleteMotion
     {
         public struct Sample
         {
             public Vector3 Center, Pressure, Ball;
-            public float Heading, Carry, Reach, Release, SnapHand;
+            public bool Unobserved;
+            public float Heading, Carry, Reach, Release, ThrowThrough, SnapHand;
         }
 
         public struct Joint
@@ -76,6 +77,15 @@ namespace Hindsight.Playback
             Vector3 velocity=Vector3.Zero;
             for (int i=1;i<track.Length;i++)
             {
+                // A reappearance starts a new stride reference. Never turn
+                // a gap or a camera cut into a high-speed change of direction.
+                if (track[i].Unobserved != track[i-1].Unobserved)
+                {
+                    velocity=Vector3.Zero;
+                    samples[i].Ball+=samples[i-1].Center-track[i].Center;
+                    samples[i].Center=samples[i-1].Center;
+                    continue;
+                }
                 var v=(track[i].Center-track[i-1].Center)*fps;
                 v/=Math.Max(1,v.Length()/10.9f);
                 var change=v-velocity;
@@ -180,7 +190,7 @@ namespace Hindsight.Playback
                 if(force<.54f || force<Math.Abs(dynamics[i-1].Cut)
                     || force<=Math.Abs(dynamics[i+1].Cut)) continue;
                 if(previous>=0 && cycles[i]-cycles[previous]<1.65f) continue;
-                if(force>.65f && i>snap) pushes.Add(new PushOff { Frame=i });
+                if(force>.65f && i>snap && !samples[i-1].Unobserved && !samples[i].Unobserved && !samples[i+1].Unobserved) pushes.Add(new PushOff { Frame=i });
                 float foot=dynamics[i].Cut<0?.5f:0;
                 float corrected=(float)Math.Round(cycles[i]+offset-foot)+foot-cycles[i];
                 for(int f=previous+1;f<i;f++)
@@ -249,6 +259,7 @@ namespace Hindsight.Playback
                 Carry=a.Carry+(b.Carry-a.Carry)*u,
                 Reach=a.Reach+(b.Reach-a.Reach)*u,
                 Release=a.Release+(b.Release-a.Release)*u,
+                ThrowThrough=a.ThrowThrough+(b.ThrowThrough-a.ThrowThrough)*u,
                 SnapHand=a.SnapHand+(b.SnapHand-a.SnapHand)*u
             };
         }
@@ -327,12 +338,15 @@ namespace Hindsight.Playback
             Pose[i+2]=new Joint(end,Pose[i+1].Rotation);
         }
 
+        internal bool Falling { get; private set; }
         float handFreedom;
         public float Grip { get; private set; }
-        float windup;
+        float windup, gather;
         // Ball rests over the inside of the carrying forearm. Bring it
         // toward the fingers as the throwing arm cocks back.
-        public Vector3 Pocket => Vector3.Lerp(
+        public Vector3 Pocket => Vector3.Lerp(CarryPocket,
+            (Pose[8].Point+Pose[14].Point)*.5f+new Vector3(0,.034f,.056f),gather);
+        Vector3 CarryPocket => Vector3.Lerp(
             Vector3.Lerp(Pose[13].Point,Pose[14].Point,.64f)+Pose[1].At(new Vector3(-.061f,.097f,.005f))-Pose[1].Point,
             Pose[14].At(new Vector3(-.074f,-.092f,.015f)),windup);
         public Vector3 BallAxis => Unit(Vector3.Lerp(Pose[14].Point-Pose[13].Point,
@@ -341,6 +355,13 @@ namespace Hindsight.Playback
         // then bring free hands toward the opposing shoulder pads.
         internal void Brace(Vector3 shift,Vector3 target,float weight,bool inside)
         {
+            if (Falling)
+            {
+                // During the roll the limbs are no longer planted. Translate
+                // them together so a collision cannot stand the player up.
+                for (int i=0;i<Pose.Length;i++) Pose[i].Point+=shift;
+                return;
+            }
             float freeArm=weight*Grip*(1-windup)*Clamp(.75f-target.X*2);
             weight*=handFreedom;
             if (shift.LengthSquared()<1e-10f && weight<=0 && freeArm<=0) return;
@@ -370,8 +391,9 @@ namespace Hindsight.Playback
             }
         }
 
-        public void Solve(float frame)
+        public void Solve(float frame, float carry = -1)
         {
+            Falling=false;
             frame=Clamp(frame,0,samples.Length-1);
             SprayAge=-1;
             foreach(var push in pushes)
@@ -379,19 +401,21 @@ namespace Hindsight.Playback
                 float age=(frame-push.Frame)/hz;
                 if(age>=0 && age<.5f) { Launch=push; SprayAge=age; break; }
             }
-            PoseAt(frame);
+            PoseAt(frame, carry);
         }
 
-        void PoseAt(float frame)
+        void PoseAt(float frame, float carry = -1)
         {
             int index=(int)frame;
             float phase=cycles[index]+(cycles[Math.Min(index+1,cycles.Length-1)]-cycles[index])*(frame-index);
             var now=At(frame);
+            if (carry>=0) now.Carry=carry;
             var move=Blend(dynamics[index],dynamics[Math.Min(index+1,dynamics.Length-1)],frame-index);
             float cut=Math.Abs(move.Cut), lateral=Math.Abs(move.Side);
             Grip=now.Carry;
-            windup=now.Release;
-            handFreedom=1-Clamp(now.SnapHand+now.Reach+now.Release+now.Carry);
+            windup=Clamp(now.Release+now.ThrowThrough);
+            gather=now.Reach*(1-windup);
+            handFreedom=1-Clamp(now.SnapHand+now.Reach+windup+now.Carry);
             float dt=hz*.14f;
             var before=At(frame-dt); var after=At(frame+dt);
             float left=Math.Max(.001f,Math.Min(frame,dt)/hz);
@@ -441,10 +465,15 @@ namespace Hindsight.Playback
                 // High and tight, with the right elbow pulled back to the ribs.
                 if(s>0) wrist=Vector3.Lerp(wrist,Pose[1].At(new Vector3(.198f,.266f,.271f)),now.Carry);
                 else wrist=Vector3.Lerp(wrist,shoulder+new Vector3(.159f,-.17f,.294f),now.Carry*contact*.54f);
-                wrist=Vector3.Lerp(wrist,ball+new Vector3(.094f*s,-.04f,0),now.Reach);
+                // At arrival a tracked ball may be projected behind a shoulder.
+                // Gather in front of the pads, then tuck under the carrying arm.
+                var catchPoint=new Vector3(Clamp(ball.X,-.29f,.29f),
+                    Clamp(ball.Y,1.08f,1.92f),Clamp(ball.Z,.41f,.71f));
+                wrist=Vector3.Lerp(wrist,catchPoint+new Vector3(.113f*s,-.04f,0),now.Reach);
                 if (s>0)
                 {
                     wrist=Vector3.Lerp(wrist,shoulder+new Vector3(.145f,.327f,-.182f),now.Release);
+                    wrist=Vector3.Lerp(wrist,shoulder+new Vector3(.036f,.243f,.55f),now.ThrowThrough);
                     wrist=Vector3.Lerp(wrist,new Vector3(.085f,.22f,.68f),now.SnapHand);
                 }
                 Chain(i+3,shoulder,wrist,new Vector3(.53f*s,-.68f,-1),

@@ -57,10 +57,14 @@ namespace Hindsight.Playback
             renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
-        internal void Apply(AthleteMotion motion)
+        bool spraying;
+        internal void SetVisible(bool show) => renderer.enabled = show && spraying;
+
+        internal void Apply(AthleteMotion motion, bool onGround, bool visible)
         {
-            renderer.enabled=motion.SprayAge>=0;
-            if(!renderer.enabled) return;
+            spraying = onGround && motion.SprayAge>=0;
+            SetVisible(visible);
+            if(!spraying) return;
             var toe=motion.Launch.Toe;
             var v=motion.Launch.Backward;
             renderer.transform.SetPositionAndRotation(new Vector3(toe.X,toe.Y,toe.Z),

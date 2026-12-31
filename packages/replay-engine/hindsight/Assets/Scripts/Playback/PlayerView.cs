@@ -37,6 +37,9 @@ namespace Hindsight.Playback
         bool offCamera;
         float fallSeconds = -1f;
         float fallDuration = .65f;
+        AthleteSkin skin;
+        internal AthleteMotion Athlete { get; private set; }
+        internal Vector3 BuildScale { get; private set; }
         FootballMotion motion;
         FootballPose pose;
         PlayerUniform uniform;
@@ -49,7 +52,8 @@ namespace Hindsight.Playback
         string Label => (recommended ? "* " : "") + Info.OverheadLabel + (positionEstimated ? " ~" : "");
 
         public PlayerInfo Info { get; private set; }
-        public float EyeHeight => pose == null ? eyeHeight : Mathf.Clamp(pose.EyeHeight, .35f, eyeHeight + .12f);
+        public float EyeHeight => skin != null ? Mathf.Clamp(skin.Eye.y - transform.position.y, .25f, 2.1f) :
+            pose == null ? eyeHeight : Mathf.Clamp(pose.EyeHeight, .35f, eyeHeight + .12f);
         // Follow the actual crouch and fall. Limit side-to-side gait sway
         // while keeping a level horizon and the tracked body heading.
         public Vector3 EyePosition
@@ -57,16 +61,20 @@ namespace Hindsight.Playback
             get
             {
                 Vector3 anchor = transform.position + Vector3.up * EyeHeight;
-                if (pose == null) return anchor;
-                Vector3 offset = Vector3.ProjectOnPlane(pose.Head - anchor, Vector3.up);
+                if (skin == null && pose == null) return anchor;
+                Vector3 offset = Vector3.ProjectOnPlane((skin?.Eye ?? pose.Head) - anchor, Vector3.up);
                 float weight = Mathf.InverseLerp(1.35f, .47f, EyeHeight);
                 return anchor + Vector3.ClampMagnitude(offset * Mathf.Lerp(.52f, .91f, weight),
                     Mathf.Lerp(.19f, .61f, weight));
             }
         }
         public bool Tracked => !offCamera;
-        public Vector3 BallHoldPosition => pose != null ? pose.BallPosition : transform.TransformPoint(ballHoldOffset);
-        public Quaternion BallHoldRotation => pose != null ? pose.BallRotation : transform.rotation;
+        static Vector3 Local(System.Numerics.Vector3 v) => new(v.X,v.Y,v.Z);
+        public Vector3 BallHoldPosition => skin != null ? skin.ToField(Local(Athlete.Pocket)) :
+            pose != null ? pose.BallPosition : transform.TransformPoint(ballHoldOffset);
+        public Quaternion BallHoldRotation => skin != null ?
+            Quaternion.LookRotation(transform.TransformVector(Vector3.Scale(BuildScale, Local(Athlete.BallAxis)))) :
+            pose != null ? pose.BallRotation : transform.rotation;
 
         /// <summary>Seconds the Tackled clip lasts; 0 when the prefab has none.</summary>
         public float FallClipLength => animator != null ? fallClipLength : 0f;
@@ -74,18 +82,56 @@ namespace Hindsight.Playback
         /// <summary>True while the Tackled animation is showing.</summary>
         public bool IsFallen => fallSeconds >= 0f;
 
-        public void Setup(PlayerInfo info, TeamColors.Kit kit, bool lowStance = false, bool throwing = false)
+        public void Setup(PlayerInfo info, TeamColors.Kit kit, bool lowStance = false, bool throwing = false,
+            PlayTimeline timeline = null, int player = -1)
         {
             Info = info;
             positionEstimated = false;
             recommended = false;
             name = $"{info.club} {info.NumberLabel} {info.name}";
             fallSeconds = -1f;
-            lineman = info.position is "C" or "G" or "T" or "OG" or "OT" or "DT" or "DE" or "NT" or "OL" or "DL";
+            lineman = AthleteTrack.IsLine(info.position);
             if (string.IsNullOrWhiteSpace(info.position)) lineman = lowStance;
             passer = info.position == "QB" || throwing;
             phaseOffset = ((info.nflId % 97) * 37 % 97) / 97f;
 
+            if (timeline != null)
+            {
+                if (skin == null)
+                {
+                    animator.gameObject.SetActive(false);
+                    skin = new AthleteSkin(transform);
+                }
+                BuildScale = lineman ? new Vector3(1.165f,1,1.13f) :
+                    info.position is "TE" or "LB" or "ILB" or "OLB" ? new Vector3(1.09f,1,1.06f) : Vector3.one;
+                if (string.IsNullOrWhiteSpace(info.position) && info.padScale > 0)
+                {
+                    float width = Mathf.Clamp(info.padScale * (lowStance ? 1.13f : 1.045f), .95f, 1.24f);
+                    BuildScale = new Vector3(width,1,Mathf.Lerp(1,width,.75f));
+                }
+                Athlete = AthleteTrack.Build(timeline, player, lineman);
+                skin.Dress(kit,info.DisplayNumber,BuildScale);
+                skin.SetVisible(!hiddenByCamera && !offCamera);
+            }
+            else SetupModel(info, kit, lowStance);
+            if (numberLabel != null)
+            {
+                numberLabel.text = info.OverheadLabel;
+                // Keep the floating label legible over turf and white yard lines.
+                // Dark away numbers read well on the shirt but disappear on grass.
+                Color accent = kit.Number.grayscale >= .52f ? kit.Number : kit.Jersey;
+                numberLabel.color = Color.Lerp(accent, Color.white, .33f);
+                if (numberLabel.fontSharedMaterial != null)
+                {
+                    numberLabel.fontSize = 6f;
+                    numberLabel.outlineColor = new Color32(7, 17, 26, 255);
+                    numberLabel.outlineWidth = .25f;
+                }
+            }
+        }
+
+        void SetupModel(PlayerInfo info, TeamColors.Kit kit, bool lowStance)
+        {
             bool hasShirt = jerseyRenderers is { Length: 1 } && jerseyRenderers[0] != null && jerseyRenderers[0].name == "shirt";
             if (hasShirt && animator && animator.isHuman && helmet == null)
             {
@@ -127,20 +173,6 @@ namespace Hindsight.Playback
             }
             else Tint(jerseyRenderers, kit.Jersey);
             Tint(trimRenderers, kit.Number);
-            if (numberLabel != null)
-            {
-                numberLabel.text = info.OverheadLabel;
-                // Keep the floating label legible over turf and white yard lines.
-                // Dark away numbers read well on the shirt but disappear on grass.
-                Color accent = kit.Number.grayscale >= .52f ? kit.Number : kit.Jersey;
-                numberLabel.color = Color.Lerp(accent, Color.white, .33f);
-                if (numberLabel.fontSharedMaterial != null)
-                {
-                    numberLabel.fontSize = 6f;
-                    numberLabel.outlineColor = new Color32(7, 17, 26, 255);
-                    numberLabel.outlineWidth = .25f;
-                }
-            }
         }
 
         /// <param name="position">Unity world position.</param>
@@ -195,6 +227,22 @@ namespace Hindsight.Playback
             fallDuration = Mathf.Max(.1f, duration);
         }
 
+        internal void SampleAthlete(PlayTimeline timeline, int player, float frame, float grip)
+        {
+            Athlete.Solve(frame,grip);
+            var action = timeline.Contact;
+            var impact = action.ImpactAt(player, frame);
+            Vector3 opponent = transform.InverseTransformPoint(impact.Opponent);
+            Athlete.Finish(fallSeconds,fallDuration,action.JumpHeight(player,frame),
+                action.JumpCompression(player,frame), new System.Numerics.Vector3(opponent.x,opponent.y,opponent.z),
+                impact.Weight,impact.Side,impact.Carrier,impact.Blocking);
+        }
+
+        // Render once, after the contact pass has seen the airborne and
+        // grounded poses for the entire roster.
+        internal void DisplayAthlete() =>
+            skin.Apply(Athlete, !positionEstimated && !IsFallen && transform.position.y < .01f);
+
         void OnDestroy() => Dispose();
 
         // Editor verification instantiates the prefab without entering play mode,
@@ -242,6 +290,7 @@ namespace Hindsight.Playback
 
         public void RefreshNumber(TeamColors.Kit kit)
         {
+            skin?.Dress(kit, Info.DisplayNumber, BuildScale);
             if (uniform != null) uniform.Dress(jerseyRenderers[0], renderers, kit, Info.DisplayNumber, helmet);
             if (numberLabel != null) numberLabel.text = Label;
         }
@@ -254,10 +303,14 @@ namespace Hindsight.Playback
 
         void ApplyVisibility()
         {
-            renderers ??= GetComponentsInChildren<Renderer>(true);
             bool show = !hiddenByCamera && !offCamera;
-            foreach (var r in renderers)
-                if (r != null) r.enabled = show;
+            if (skin != null) skin.SetVisible(show);
+            else
+            {
+                renderers ??= GetComponentsInChildren<Renderer>(true);
+                foreach (var r in renderers)
+                    if (r != null) r.enabled = show;
+            }
             if(numberLabel!=null)numberLabel.gameObject.SetActive(show&&labelsVisible);
         }
 

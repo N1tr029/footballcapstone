@@ -20,6 +20,8 @@ namespace Hindsight.EditorTools
             LoopVerify.Run();
             ReplayContactVerify.Run();
             PlayerRigVerify.Run();
+            CheckAthlete.Run();
+            VarsityVerify.Run();
             Require(original.VisiblePlayers(0) == 22, "Legacy NGS data must retain its 22 measured players.");
             Require(recorded.receiverWhatIf?.HasEstimate != true, "An absent receiver review must not override recorded context.");
 

@@ -81,6 +81,7 @@ namespace Hindsight.Playback
             };
             shade = new Material(Resources.Load<Shader>("Hindsight/Footprint"));
             material = new Material(Resources.Load<Shader>("Hindsight/Athlete"));
+            material.SetTexture("_Bowl",Resources.Load<Texture2D>("Hindsight/Afternoon"));
             material.SetTexture("_Digits",Resources.Load<Texture2D>("Hindsight/Digits"));
         }
 
@@ -135,13 +136,16 @@ namespace Hindsight.Playback
             renderer.localBounds = new Bounds(Vector3.up,Vector3.one*3.2f);
         }
 
-        public void Dress(TeamColors.Kit colors, int number, bool line)
+        public void Dress(TeamColors.Kit colors, int number, Vector3 build)
         {
             kit.SetColor("_Jersey",colors.Jersey);
-            kit.SetColor("_Trim",colors.Number);
+            kit.SetColor("_Trim",colors.Trim);
+            kit.SetColor("_Ink",colors.Number);
+            kit.SetColor("_Helmet",colors.Helmet);
+            kit.SetColor("_Pants",colors.Pants);
             kit.SetFloat("_Number",number);
             renderer.SetPropertyBlock(kit);
-            renderer.transform.localScale = line ? new Vector3(1.165f,1,1.13f) : Vector3.one;
+            renderer.transform.localScale = build;
         }
 
         void Bend(int index,int parent,int child,float blend)
@@ -150,7 +154,14 @@ namespace Hindsight.Playback
                 Quaternion.Slerp(bones[parent].localRotation,bones[child].localRotation,blend));
         }
 
-        public void Apply(AthleteMotion motion)
+        public void SetVisible(bool show)
+        {
+            renderer.enabled = show;
+            shadow.enabled = show;
+            spray?.SetVisible(show);
+        }
+
+        public void Apply(AthleteMotion motion, bool onGround)
         {
             for (int i=0;i<motion.Pose.Length;i++)
             {
@@ -173,8 +184,9 @@ namespace Hindsight.Playback
             soles.SetVector("_LeftSole",bones[5].localPosition);
             soles.SetVector("_RightSole",bones[11].localPosition);
             shadow.SetPropertyBlock(soles);
-            if(motion.SprayAge>=0) spray ??= new CleatSpray(renderer.transform.parent);
-            spray?.Apply(motion);
+            shadow.enabled = renderer.enabled && onGround;
+            if(onGround && motion.SprayAge>=0) spray ??= new CleatSpray(renderer.transform.parent);
+            spray?.Apply(motion, onGround, renderer.enabled);
         }
     }
 }

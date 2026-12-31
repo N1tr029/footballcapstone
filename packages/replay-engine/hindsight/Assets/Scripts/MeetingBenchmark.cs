@@ -189,10 +189,32 @@ namespace Hindsight
             await Capture("pov", track.Throw.Start-3, CameraRig.View.FirstPerson, track.Passer);
             await Capture("run", 68, CameraRig.View.ThirdPerson, track.TackledPlayer);
             Vector3 ball = runner.BallHoldPosition;
+            // Rotate and close in using the same actions as the review panel.
+            for (int i=0; i<4; ++i) { rig.PanHorizontal(1); rig.Zoom(1); }
+            rig.PanVertical(-1);
+            await Awaitable.NextFrameAsync();
+            await Awaitable.EndOfFrameAsync();
+            var close = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(Root,"detail.jpg"),close.EncodeToJPG(96));
+            UnityEngine.Object.Destroy(close);
+            player.Scrub(76);
+            await Awaitable.NextFrameAsync();
+            await Awaitable.EndOfFrameAsync();
+            var stride = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(Root,"stride.jpg"),stride.EncodeToJPG(96));
+            UnityEngine.Object.Destroy(stride);
             await Capture("wrap", 81, CameraRig.View.ThirdPerson, track.Contact.Lead);
             await Capture("finish", 84, CameraRig.View.Broadcast, -1);
             await Capture("rewind", 68, CameraRig.View.ThirdPerson, track.TackledPlayer);
             Check((runner.BallHoldPosition - ball).magnitude < .003f, "Reverse seek restored the carry");
+            double start = Time.realtimeSinceStartupAsDouble;
+            const int samples = 150;
+            for (int i=0;i<samples;i++)
+            {
+                player.Scrub(Mathf.Lerp(track.SnapIndex,track.LastFrame,i/(samples-1f)));
+                await Awaitable.NextFrameAsync();
+            }
+            Debug.Log($"[Meeting] Full roster with {samples} rendered steps at {samples/(Time.realtimeSinceStartupAsDouble-start):F1} fps.");
         }
 
         public static async void Run(ReviewWorkspace room, PlaybackController player)

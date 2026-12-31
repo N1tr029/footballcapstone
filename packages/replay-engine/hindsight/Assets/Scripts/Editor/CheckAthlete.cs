@@ -23,8 +23,8 @@ namespace Hindsight.EditorTools
             }
             if (!Resources.Load<Texture2D>("Hindsight/Digits"))
                 throw new InvalidDataException("Missing jersey atlas");
-            var player=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Player.prefab").GetComponent<PlayerView>();
-            var ball=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Ball.prefab").GetComponent<BallView>();
+            var player=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/PlayerAnimated.prefab").GetComponent<PlayerView>();
+            var ball=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/BallModel.prefab").GetComponent<BallView>();
             var preview=EditorSceneManager.NewPreviewScene();
             var baked=new Mesh();
             try
@@ -54,7 +54,7 @@ namespace Hindsight.EditorTools
                                 throw new InvalidDataException("Incomplete athlete rig");
                             skin.BakeMesh(baked);
                             baked.RecalculateBounds();
-                            if(baked.vertexCount<8000 || !(baked.bounds.size.y>1 && baked.bounds.size.y<3))
+                            if(baked.vertexCount<8000 || !(baked.bounds.size.y>(view.IsFallen ? .32f : 1f) && baked.bounds.size.y<3))
                                 throw new InvalidDataException($"Invalid skin for {view.name} on {id} at {frame}");
                         }
                     }

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hindsight · Identity review</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1015;--line:#29343d;--muted:#9badb8;--mint:#a1f2ce;--panel:#141e27}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font:15px/1.45 system-ui,sans-serif;color:#edf4f7}
+header,.line,.controls,.decision{display:flex;align-items:center;gap:12px}
+header{height:70px;border-bottom:1px solid var(--line);padding:0 3.5vw}
+.brand{font-size:18px;letter-spacing:2px;font-weight:850;color:var(--mint)}
+.muted,small{color:var(--muted)}
+button,select{cursor:pointer;background:#1d2a34;color:inherit;font:inherit;font-weight:550;border:1px solid #324350;border-radius:7px;padding:9px 14px}
+button:hover,select:hover{border-color:var(--mint)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #f5ca80;outline-offset:2px}
+button[aria-pressed=true],.accent{background:var(--mint);color:#0b261f;border-color:transparent}
+.push{margin-left:auto}
+main{display:grid;grid-template-columns:minmax(243px,26%) minmax(0,1fr);gap:32px;width:93vw;max-width:1460px;margin:28px auto 50px}
+aside{border-right:1px solid var(--line);padding-right:22px}
+aside,section{min-width:0}
+h1{font-size:clamp(20px,2vw,29px);letter-spacing:-.65px;margin:0 0 15px}
+h2{font-size:19px;margin:0}
+p{margin:8px 0}
+.eyebrow{font-size:11px;font-weight:740;letter-spacing:1.6px;color:var(--mint);text-transform:uppercase}
+#progress{display:block;width:100%;height:6px;margin:12px 0 22px;accent-color:var(--mint)}
+.case{display:block;text-align:left;width:100%;padding:14px 12px;margin:9px 0;background:transparent;border-color:transparent}
+.case[aria-current=true]{background:var(--panel);border-color:#547866;box-shadow:inset 3px 0 var(--mint)}
+.case strong,.case small{display:block}
+.case strong{margin:4px 0;font-size:14px}
+.case small{font-weight:450}
+.clock{font:13px ui-monospace,monospace;font-variant-numeric:tabular-nums;color:#bbccd5}
+#viewport{position:relative;overflow:hidden;background:#040709;aspect-ratio:16/9;border-radius:10px 10px 0 0}
+video{width:100%;height:100%;display:block;object-fit:contain;cursor:pointer}
+#box{position:absolute;border:3px solid var(--mint);box-shadow:0 0 0 1px #0009,0 0 0 300vw #0209114a;pointer-events:none}
+#box span{position:absolute;left:-3px;top:-24px;white-space:nowrap;background:var(--mint);color:#062a23;font:bold 12px system-ui;padding:3px 5px}
+#viewport.playing #box{box-shadow:0 0 0 1px #0009}
+#box.point{border:3px solid #ffce66;border-radius:50%;box-shadow:0 0 0 2px #000b,0 0 0 300vw #02091155}
+#box.point span{display:none}
+#list{max-height:58vh;overflow:auto}
+.case{margin:3px 0;padding:9px 12px}
+.controls{padding:10px 13px;background:var(--panel);border-radius:0 0 10px 10px;gap:9px}
+.controls button,.controls select{padding:7px 10px;font-size:13px}
+input{accent-color:var(--mint);flex:1;min-width:46px}
+.decision{margin-top:17px;flex-wrap:wrap;font-size:14px}
+.decision button{flex:1;white-space:nowrap}
+#play{min-width:79px}
+#evidence{margin-bottom:6px}
+#note{font-size:13px}
+#issue{color:#f4c77b}
+@media(max-width:920px){main{grid-template-columns:minmax(0,1fr);gap:14px;margin-top:15px}aside{border:0;padding:0}#list{display:flex;gap:5px;overflow:auto}.case{min-width:211px;margin:0}aside p,#progress,header .muted{display:none}.controls,.line{flex-wrap:wrap}.controls input{min-width:100px}.decision button{font-size:13px;padding:10px 7px}}
+@media(max-width:530px){.controls{gap:6px;justify-content:space-between}.controls input{order:-1;flex:0 0 98%}.controls button,.controls select{padding:8px}#play{min-width:58px}#frame{font-size:11px}#verdict{display:grid;grid-template-columns:1fr 1fr}#evidence button{white-space:normal}header button{padding:8px;font-size:13px}.brand{font-size:15px}}
+</style>
+</head>
+<body>
+<header><span class="brand">HINDSIGHT</span><span class="muted">/ &nbsp; Film review</span><button id="export" class="push">Export decisions ↓</button></header>
+<main>
+<aside>
+<div class="line"><h2 id="title">Identity review</h2><span class="push clock" id="count"></span></div>
+<progress id="progress" value="0"></progress>
+<nav id="list" aria-label="Flagged intervals"></nav>
+<p class="muted" id="guide">A track overlaps two different player labels in the reviewed frames. Watch the crossing before deciding.</p>
+<p class="muted">Decisions stay in this browser. Export them for follow-up. The source tracks remain unchanged.</p>
+</aside>
+<section>
+<div class="line"><span id="game" class="eyebrow"></span><span id="track" class="clock push"></span></div>
+<h1 id="question">Is this still the same player?</h1>
+<div id="viewport"><video id="film" muted playsinline preload="auto" aria-label="Original broadcast footage"></video><div id="box" hidden><span id="badge"></span></div></div>
+<div class="controls">
+<button class="accent" id="play">Loop</button>
+<select id="rate" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5" selected>½×</option><option value="1">1×</option></select>
+<input type="range" step="1" id="seek" aria-label="Source frame">
+<span id="frame" class="clock"></span>
+<button id="prev" aria-label="Previous source frame">‹</button><button id="next" aria-label="Next source frame">›</button>
+</div>
+<div class="decision" id="evidence"><button id="first"></button><span class="muted">→</span><button id="last"></button></div>
+<small id="mark"></small>
+<div id="issue" role="alert"></div>
+<div class="decision" id="verdict"><button value="same">Same player</button><button value="switch">ID switched</button><button value="unclear">Unclear</button><button id="advance" class="accent">Next interval →</button></div>
+<p id="note" class="muted" role="status"></p>
+</section>
+</main>
+<script>
+"use strict";
+const cases=__REVIEW_CASES__;
+const $=id=>document.getElementById(id), film=$('film'), seek=$('seek'), box=$('box');
+let index=0, current, request=0;
+const notes=new Map(), choices={same:'Same player',switch:'ID switched',unclear:'Unclear',clear:'Clear view',overlap:'Overlapping'};
+const misses=cases.filter(c=>c.point);
+if(misses.length){
+  $('title').textContent=document.title='Tracking review';
+  $('guide').textContent=misses.length+' missed player marks across '+new Set(misses.map(c=>c.sourceSha256+'/'+c.start)).size+' frames. The gold ring marks one labeled torso at a time. It appears only on the marked frame.';
+}
+const storageKey=c=>'hindsight.review.v1.'+c.key;
+for(const c of cases)try{
+  const v=localStorage.getItem(storageKey(c));
+  if(Object.hasOwn(choices,v))notes.set(c.key,v);
+}catch{}
+const fmt=(c,f)=>(f/c.fps).toFixed(2)+'s';
+const person=s=>s.replace(/^(light|dark)-(\d+)$/,'$1 #$2').replaceAll('-',' ');
+function refresh(){
+  $('count').textContent=notes.size+' / '+cases.length;
+  $('progress').max=cases.length;$('progress').value=notes.size;
+  for(const [i,b] of Array.from($('list').children).entries()){
+    b.setAttribute('aria-current',String(index===i));
+    const c=cases[i];
+    b.lastChild.textContent=(c.reason||c.track)+'  ·  '+(choices[notes.get(c.key)]||'Needs review');
+  }
+  for(const b of document.querySelectorAll('#verdict button[value]'))
+    b.setAttribute('aria-pressed',String(notes.get(current.key)===b.value));
+}
+function paint(){
+  if(!current||film.readyState<1||film.seeking){box.hidden=true;return}
+  const f=Math.floor(film.currentTime*current.fps+1e-4);
+  const point=current.point;
+  let rect=current.boxes[f];
+  if(point&&f===current.start){
+    const r=film.videoWidth*.024;
+    rect=[point.x-r,point.y-r,point.x+r,point.y+r];
+  }
+  if(!film.paused&&!rect){
+    // While playing, keep a quiet outline within half a detector interval.
+    // A paused inspection is always confined to the exact source frame.
+    for(let i=1;i<=Math.round(current.fps/20)&&!rect;i++)rect=current.boxes[f-i]||current.boxes[f+i];
+  }
+  seek.value=f;$('frame').textContent='F'+f+' · '+fmt(current,f);
+  box.hidden=!rect;
+  $('mark').textContent=point?(rect?'Gold ring on the human mark. '+current.reason+'.':'Choose Marked frame to return to the gold ring.'):
+    !film.paused?'Playing with the nearest tracked box. Pause to check an exact frame.':
+    rect?'Direct detection on this source frame.':'No direct box at this instant. Use either marked frame to inspect the player.';
+  if(rect){
+    const [x1,y1,x2,y2]=rect, el=film.getBoundingClientRect();
+    const scale=Math.min(el.width/film.videoWidth,el.height/film.videoHeight);
+    const x=(el.width-film.videoWidth*scale)/2+x1*scale, y=(el.height-film.videoHeight*scale)/2+y1*scale;
+    Object.assign(box.style,{left:x+'px',top:y+'px',width:scale*(x2-x1)+'px',height:scale*(y2-y1)+'px'});
+    $('badge').style.top=y<24?'0px':'-24px';
+  }
+}
+function jump(f){
+  film.pause();box.hidden=true;
+  const frame=Math.max(current.left,Math.min(current.right,Number(f)));
+  film.currentTime=(frame+.1)/current.fps;seek.value=frame;
+}
+function openCase(i){
+  film.pause();current=cases[i];index=i;box.hidden=true;$('issue').textContent='';
+  const point=current.point;
+  box.classList.toggle('point',!!point);
+  $('question').textContent=point?'Can you see this player clearly?':'Is this still the same player?';
+  $('game').textContent=current.game;$('track').textContent=current.reason||'Track '+current.track;
+  $('badge').textContent=current.track||'';
+  $('first').textContent=point?'Start of loop':fmt(current,current.start)+' · '+person(current.people[0]);
+  $('last').textContent=point?'Marked frame · '+fmt(current,current.start):fmt(current,current.end)+' · '+person(current.people[1]);
+  const values=point?['clear','overlap','unclear']:['same','switch','unclear'];
+  document.querySelectorAll('#verdict button[value]').forEach((b,n)=>{b.value=values[n];b.textContent=choices[b.value]});
+  $('note').textContent='Left and right step frames. Space starts or pauses the loop.';
+  seek.min=current.left;seek.max=current.right;seek.value=current.start;
+  if(film.getAttribute('src')!==current.src||!film.readyState){
+    film.onloadedmetadata=()=>{film.playbackRate=Number($('rate').value);jump(current.start)};
+    film.src=current.src;
+  }else jump(current.start);
+  refresh();
+  $('list').children[i].scrollIntoView({block:'nearest',inline:'nearest'});
+}
+cases.forEach((c,i)=>{
+  const b=document.createElement('button');b.className='case';b.onclick=()=>openCase(i);
+  const time=document.createElement('span');time.className='clock';time.textContent=c.point?
+    (i+1)+' / '+cases.length+' · '+fmt(c,c.start)+(c.point.person?' · '+person(c.point.person):''):fmt(c,c.start)+' – '+fmt(c,c.end);
+  const title=document.createElement('strong');title.textContent=c.game;
+  b.append(time,title,document.createElement('small'));$('list').append(b);
+});
+function tick(){
+  if(film.paused)return;
+  if(film.currentTime*current.fps>=current.right+1)film.currentTime=current.left/current.fps;
+  paint();request=requestAnimationFrame(tick);
+}
+function toggle(){
+  if(!film.paused){film.pause();return}
+  if(!film.readyState)return;
+  film.play().catch(e=>{if(e.name!=='AbortError')$('issue').textContent='Playback unavailable. Open this page in a browser with MP4 support.'});
+}
+film.onplay=()=>{cancelAnimationFrame(request);$('viewport').classList.add('playing');$('play').textContent='Pause';tick()};
+film.onpause=()=>{cancelAnimationFrame(request);$('viewport').classList.remove('playing');$('play').textContent='Loop';paint()};
+film.onseeked=paint;film.onloadeddata=paint;window.onresize=paint;
+film.onerror=()=>{$('issue').textContent='Could not open the film. Keep this page beside the uploads folder and open it in a browser with MP4 support.'};
+$('play').onclick=film.onclick=toggle;
+$('rate').onchange=()=>film.playbackRate=Number($('rate').value);
+$('first').onclick=()=>jump(current.point?current.left:current.start);$('last').onclick=()=>jump(current.end);
+$('prev').onclick=()=>jump(+seek.value-1);$('next').onclick=()=>jump(+seek.value+1);
+seek.oninput=()=>jump(seek.value);
+$('advance').onclick=()=>openCase((index+1)%cases.length);
+for(const b of document.querySelectorAll('#verdict button[value]'))b.onclick=()=>{
+  notes.set(current.key,b.value);
+  try{localStorage.setItem(storageKey(current),b.value);$('note').textContent='Decision saved in this browser. You can revise it at any time.'}
+  catch{$('note').textContent='Browser storage unavailable. Export these decisions before closing.'}
+  refresh();
+};
+$('export').onclick=()=>{
+  const rows=cases.map(({key,game,sourceSha256,track,start,end,fps,people,point,reason})=>({key,game,sourceSha256,track,start,end,fps,people,point,reason,decision:notes.get(key)||null}));
+  const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,intervals:rows},null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download=misses.length?'hindsight-tracking-review.json':'hindsight-identity-review.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+document.addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.target.tagName==='SELECT')return;
+  if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}
+  if(['ArrowLeft','ArrowRight'].includes(e.code)){e.preventDefault();jump(+seek.value+(e.code==='ArrowLeft'?-1:1))}
+});
+openCase(0);
+</script>
+</body></html>

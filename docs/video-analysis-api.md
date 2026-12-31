@@ -87,10 +87,49 @@ Use multipart `autoAnalyze=false` to upload without analysis and use the optiona
 assisted endpoints below. A job completing does not imply every candidate is
 model-ready: unresolved footage returns blockers and any usable replay artifacts.
 
-The automatic worker selects up to ten candidate field shots and bounds each
-window to 20 seconds. It then:
+The worker queues every candidate field shot scoring at least 0.45, with
+one window of at most 20 seconds per candidate. The scan can miss plays,
+particularly on footage with few cuts. Each completed play includes
+`stageSeconds` and the job result includes `scanSeconds`.
 
-- Reads field geometry with the local model. When a single view is unreadable,
+During analysis, `GET /video/jobs/{jobId}` returns `playQueue` in recording
+order. Each entry includes a one-based number, clip ID, inclusive start and
+exclusive stop in source frames, fps, state and `nextUp` flag. Send
+`POST /video/jobs/{jobId}/plays/{number}/next` to prioritize a queued play.
+The worker finishes its current play first. A ready track is available before
+the whole job finishes. After cancellation or interruption, resume the same
+ticket to preserve completed plays and recompute unfinished work using valid
+stage caches. For a completed job with a failed play, retry that clip via
+`POST /video/clips/{name}/reanalyze`. Inspect `analysisReady` separately
+before requesting model review.
+
+On desktop, automatic jobs with multiple shots use the local field paint
+solver first and leave unverified windows available for deeper reanalysis.
+This keeps a difficult close-up from monopolizing the device. An explicit
+clip reanalysis restores the local model search. Automatic field calibration
+checks both hash rows when enough ticks are visible and excludes unrelated
+graphics from the numeral row. A successful fit still needs film review.
+
+On desktop the automatic flow job returns `stages.render="on-demand"`.
+Unity opens the track directly. The movie URLs in `assets` render and cache
+their first response from the saved camera matrices and source footage.
+Rebuilding the track invalidates a previous cached movie. Set
+`HINDSIGHT_EAGER_MOVIES=1` to produce movies in the job itself.
+
+Automatic uploads and automatic reanalysis use installed YOLO11s weights when
+available. A weak detection below 0.10 may only fill a short gap with matching
+observations on both sides. Snap, camera and ball exclusion masks require at
+least 0.25 confidence. The detector, camera and field reader overlap. Ball
+motion also overlaps identity work. The reported calibration and ball times
+measure the remaining wall time after overlap.
+
+New uploads, unanchored clips and reanalysis default to `flow`. To use the
+slower segmentation path, pass `"identity":"sam2"` when creating a clip or
+call `POST /video/clips/{name}/reanalyze?identity=sam2`. Reanalysis resets
+operator identity anchors. Already saved tracks retain their existing results.
+
+- The fast worker reads field geometry from the paint first, with the local
+  vision model available as fallback. When a single view is unreadable,
   OCR can use yard numerals revealed later in the same camera shot, transfer them
   back through image registration, and fit measured paint intersections. An
   additional Apple Vision fallback fits word boxes on both painted number rows
@@ -98,20 +137,17 @@ window to 20 seconds. It then:
   frames. An independent paint/turf check must accept the result.
 - Finds the set-to-live motion transition for the snap. A clip already in motion
   does not receive a made-up snap.
-- Chooses an early formation allowing for officials in the initial person count,
-  checks uniform roles locally, and removes officials and sideline personnel.
-  A tiled recheck of that one frame can recover smaller or overlapping athletes;
-  it uses the same sideline cuts and excludes body crops whose feet are outside
-  the image. Uncertain new crops cannot establish another identity. SAM 2 is
-  prompted with the retained athletes. Empty masks keep their original IDs.
-  A probable full formation uses an 11-per-team prior; a partial view permits
-  unequal counts and unknown team labels. No team can gain extra players just
-  to fill a nominal 22-person roster.
-- Traces selected same-team crossings backward from later clear observations.
+- Chooses an early formation using field position, repeated shirt stripes and
+  team colors. A local model can check unclear formations. In fast mode, the
+  detector samples at up to 10 Hz. Optical flow and field motion predict search
+  areas in both directions from the formation. Each observation needs its own
+  detection. A missing player can still appear as an estimate in the replay.
+- In optional SAM 2 mode, a tiled crop check can recover missed athletes.
+  Segmentation traces selected same-team crossings backward from later clear observations.
   Both traces must match the earlier known identities before a swap or gap is
   corrected. Failed matches remain unresolved. These checks are bounded to eight
   crossings per clip; they do not recover every occlusion or unseen entrant.
-- When an individual identity is lost or drifts onto another body and is found
+- In SAM 2 mode, when an individual identity is lost or drifts onto another body and is found
   clearly later, runs SAM backward with **only that player's box**. Three later
   frames must support a unique detector/mask match. The reverse trace must
   reconnect to that same athlete's earlier known box before its missing or wrong
@@ -464,3 +500,25 @@ were verified against the source before reusing genuine detector/SAM inference
 caches; calibration, snap/pass inference, OCR, exports and model review ran on the
 upload. This cache-assisted integration check is separate from the uncached SAM
 timing above.
+
+## Film situations
+
+`GET /video/clips` and `GET /video/clips/{name}/tracking` include an optional
+`filmRead`. Its `scoreboard` carries the confirmed down, distance as a string
+or `Goal`, source frame numbers, period, clock and an optional signed offense
+margin. Check `hasMargin` before treating zero as a tie. `line` is the
+offense-relative field coordinate with goal lines at 10 and 110.
+
+When movement is supported, `kind` is `penetration`, `bail` or `shift`.
+The response includes the lane, defender track, estimated depths, signed
+lateral change, observed counts, snap and read source frames, and source FPS.
+`marks` contain measured source frames with normalized left, top, right
+and bottom coordinates. A missing movement kind with a `reason` means the
+client should use situation-only advice. This evidence is independent of
+the pass and spatial analysis eligibility flags.
+
+`GET /video/uploads/{video_id}/situation?frame=96` reads a local scoreboard
+near a zero-based original recording frame without requiring a 3D replay.
+The optional `clip` query parameter restricts sampling to that clip's source
+window. A blank scoreboard means no confirmed read. Corrections stay in the
+desktop meeting or local situation file.

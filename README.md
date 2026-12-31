@@ -1,5 +1,14 @@
 # Football Capstone
 
+The [Hindsight build plan](docs/hindsight-build-plan.md) maps the six product phases to working demonstrations, engineering tasks and acceptance tests.
+
+Open **Hindsight Desktop** and choose **Upload video** to start reviewing the original
+while tracking runs in the background. Open the synchronized replay when ready.
+Mark a rep with **I** and **O**, then press **T** to save it for an offline meeting.
+Use **F** for focus and **V** to switch between film and replay. See [film review](docs/film-review.md),
+[new upload benchmarks](docs/instant-review.md), [earlier tracking measurements](docs/tracking-evidence.md) and
+[coaching use cases and pilot plan](docs/coaching-workflows.md).
+
 Run the integrated local demo by double-clicking **Run Hindsight.command**, or open
 [the review desk](http://127.0.0.1:8000/demo) with the API running.
 See [running the demo](docs/running-the-demo.md) for setup, Unity activation/build,
@@ -43,7 +52,7 @@ pytest` at the root runs the tracking, model and API regression suites.
 endpoint discovery. Public JSON uses **Hindsight schemaVersion 1** via `to_play_json`;
 `/video/examples/nfl_sf_sea/tracking.csv` and `/video/examples/nfl_sf_sea/tracking`
 serve CSV and automatic/assisted replay examples without running models. Uploads
-start asynchronous field calibration, SAM 2 identity tracking with backward checks,
+start asynchronous field calibration, detector and optical flow tracking,
 ball/pass inference and optional jersey OCR by default. Video `/review`
 runs the play model after checking ball/events and identity readiness. See the
 [API setup and frontend guide](docs/video-analysis-api.md).

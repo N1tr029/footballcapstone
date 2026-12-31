@@ -1,5 +1,21 @@
 # Run Hindsight locally
 
+## Film review
+
+The current Unity player opens the video library. Choose **Upload video** to
+review the original while tracking runs. Open the reconstructed clip when ready
+for synchronized film and 3D. See [film review and controls](film-review.md).
+Quit any earlier copy of Hindsight, then open
+`runs/situation-film/Hindsight Desktop.app` for the local Apple Silicon
+build with [scoreboard and defensive reads](film-review.md#review-the-game-situation).
+The [situational review check](film-situations.md) covers fresh uploads,
+the earlier saved film set and manual fallback.
+
+The earlier build at `runs/demo/Hindsight Desktop.app` is described in the
+[instant review report](instant-review.md). The archive
+`runs/demo/Hindsight-Review-Mac-AppleSilicon.zip` is an earlier build. The
+November preview below predates this layout and the concurrent tracker.
+
 ## Packaged desktop preview
 
 Download the [Suggested play preview for Mac and Windows](https://github.com/N1tr029/footballcapstone/releases/tag/v0.2.0-preview.20261130.3).
@@ -25,10 +41,12 @@ left, upfield or right. These are labeled **Your what-if / Illustration** and st
 separate from the model's suggestion. Other players retain their original paths;
 defensive reactions, catches, tackles and outcomes are not predicted. Supported Data
 passes missing saved exports are reviewed automatically. See [play choices](play-choices-2026-11-30.md)
-for the illustration API. See [Suggested play availability](suggestion-availability-2026-11-30.md)
-for current recommendation coverage: 72 of 115 Data plays have reviews; 43 runs,
-scrambles and sacks still lack model support. Video clips may also lack sufficient
-automatic evidence. A written recommendation does not provide an alternate replay.
+for the illustration API. The [November audit](suggestion-availability-2026-11-30.md)
+describes the earlier preview. With the current local service and the fitted model,
+all 115 bundled Data plays have reviews. Of those, 99 include an illustration
+and 16 have text alone. The service uses short-range spatial reviews for 43 runs,
+scrambles and sacks. These estimates depend on tracking quality. Video clips may
+still lack sufficient evidence for review.
 
 Ball tracking checks the complete clip before publishing positions. Later evidence
 can reject an earlier detection or carrier guess, choose another available candidate,
@@ -88,9 +106,12 @@ unavailable. Failed field calibration leaves the original footage available in t
 browser without inventing field coordinates. Valid video replays synchronize their
 source footage with the replay controls.
 
-Use short, elevated field-view clips first. Analysis uses the local Qwen model and GPU;
-leave the Mac awake and plugged in. The worker currently selects at most ten field
-shots from an upload; it does not process every play in a full game.
+Use short, elevated field-view clips first. Leave the Mac awake for background
+analysis. The desktop worker queues every qualifying field shot and processes
+up to 20 seconds per shot. The fast multi-shot pass requires visible field
+markings. Use **Analyze** in **Videos** to try the deeper local search on a
+failed clip. A shot can miss part of a play or contain a broadcast replay.
+See the [latest benchmarks](instant-review.md) and [meeting guide](meeting-review.md).
 
 ## Unity
 

@@ -1,0 +1,928 @@
+{
+  "method": "Saved tracks with a new source scoreboard scan. Counts measure availability.",
+  "recordings": [
+    {
+      "id": "northwestern",
+      "sha256": "abb22d59dcb5bfa5f9225e42288245c6dcab4eed877e12395e605377e5611d9f",
+      "shots": 16
+    },
+    {
+      "id": "sf",
+      "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+      "shots": 1
+    },
+    {
+      "id": "oregon",
+      "sha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+      "shots": 1
+    },
+    {
+      "id": "ucf",
+      "sha256": "59c55a9ee2bfaa375a37a4ad4ab4860ece372124183ad72a5b76728b20dd6f2a",
+      "shots": 1
+    },
+    {
+      "id": "baker",
+      "sha256": "a7fc80cfdcaf657efe682b791ae8ed5fd57af7de83375f04bd94586d8f4bc991",
+      "shots": 1
+    },
+    {
+      "id": "burros",
+      "sha256": "b3bdbfb5af96c82c6a28e737a92d0b6ed820fe55af7f4dc249a5e1940c6203ed",
+      "shots": 0
+    },
+    {
+      "id": "packers",
+      "sha256": "0f32fc145b8ebbb81739da77c2afe700cd755c75d5b36859abfde6c882382ffd",
+      "shots": 0
+    },
+    {
+      "id": "devin",
+      "sha256": "55588e10ee4080f58e2bd0b151b19ec7525abbef477957df22de51a9a63073e5",
+      "shots": 1
+    },
+    {
+      "id": "milton",
+      "sha256": "ba24d65e7a1c41631a7ccf58fc7b7a39b9575b3f173d5c155d918a15aac66406",
+      "shots": 1
+    },
+    {
+      "id": "oregon-full",
+      "sha256": "2cdc3d12b086d4abf59e3b56a559500f628607d32e23917e64ee7e5500f0b1b2",
+      "shots": 10
+    },
+    {
+      "id": "sf-full",
+      "sha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+      "shots": 7
+    }
+  ],
+  "allShots": {
+    "shots": 39,
+    "downDistance": 23,
+    "clock": 22,
+    "margin": 14,
+    "movement": 7,
+    "combined": 7
+  },
+  "fieldReplays": {
+    "shots": 28,
+    "downDistance": 22,
+    "clock": 21,
+    "margin": 14,
+    "movement": 7,
+    "combined": 7
+  },
+  "shots": [
+    {
+      "recording": "northwestern",
+      "shot": 1,
+      "state": "ready",
+      "start": 76,
+      "stop": 471,
+      "scoreboard": {
+        "down": 2,
+        "distance": "6",
+        "frames": [
+          115,
+          125,
+          136
+        ],
+        "period": "1",
+        "hasMargin": false,
+        "clock": "11:01",
+        "clockFrame": 136
+      },
+      "scanned": true,
+      "snapSourceFrame": 136,
+      "fps": 30.0,
+      "line": 73.31,
+      "lineSource": "broadcast",
+      "kind": "penetration",
+      "lane": "right",
+      "defender": "p13",
+      "startDepth": 1.0,
+      "endDepth": -3.3,
+      "lateral": 1.6,
+      "tracked": 5,
+      "front": 2,
+      "rushers": 1,
+      "readSourceFrame": 169,
+      "seconds": 1.1,
+      "sideSource": "behind_the_los",
+      "markedFrames": 15
+    },
+    {
+      "recording": "northwestern",
+      "shot": 2,
+      "state": "ready",
+      "start": 634,
+      "stop": 1038,
+      "scoreboard": {
+        "down": 1,
+        "distance": "Goal",
+        "frames": [
+          703,
+          713,
+          724
+        ],
+        "period": "1",
+        "hasMargin": false,
+        "clock": "10:30",
+        "clockFrame": 724
+      },
+      "scanned": true,
+      "snapSourceFrame": 724,
+      "fps": 30.0,
+      "line": 109.23472513305717,
+      "lineSource": "formation",
+      "reason": "No clear penetration, outside retreat or lateral break in the observed tracks.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 3,
+      "state": "ready",
+      "start": 1125,
+      "stop": 1384,
+      "scoreboard": {},
+      "scanned": true,
+      "reason": "Field alignment is unreliable.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 4,
+      "state": "ready",
+      "start": 1384,
+      "stop": 1756,
+      "scoreboard": {
+        "down": 2,
+        "distance": "Goal",
+        "frames": [
+          1549,
+          1559,
+          1570
+        ],
+        "period": "2",
+        "hasMargin": false,
+        "clock": "13:00",
+        "clockFrame": 1570
+      },
+      "scanned": true,
+      "snapSourceFrame": 1570,
+      "fps": 30.0,
+      "line": 107.22431911014806,
+      "lineSource": "formation",
+      "reason": "No clear penetration, outside retreat or lateral break in the observed tracks.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 5,
+      "state": "ready",
+      "start": 1857,
+      "stop": 2006,
+      "scoreboard": {},
+      "scanned": true,
+      "reason": "Field alignment is unreliable.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 6,
+      "state": "ready",
+      "start": 2006,
+      "stop": 2169,
+      "scoreboard": {
+        "down": 1,
+        "distance": "Goal",
+        "frames": [
+          2006,
+          2016,
+          2027
+        ],
+        "period": "2",
+        "hasMargin": false,
+        "clock": "9:19",
+        "clockFrame": 2027
+      },
+      "scanned": true,
+      "snapSourceFrame": 2027,
+      "fps": 30.0,
+      "reason": "No reliable line of scrimmage.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 7,
+      "state": "ready",
+      "start": 2257,
+      "stop": 2496,
+      "scoreboard": {},
+      "scanned": true,
+      "reason": "No reliable line of scrimmage.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 8,
+      "state": "ready",
+      "start": 2496,
+      "stop": 2755,
+      "scoreboard": {
+        "down": 1,
+        "distance": "10",
+        "frames": [
+          2502,
+          2512
+        ],
+        "hasMargin": false
+      },
+      "scanned": true,
+      "reason": "Field alignment is unreliable.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 9,
+      "state": "film",
+      "start": 2755,
+      "stop": 2951,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "northwestern",
+      "shot": 10,
+      "state": "ready",
+      "start": 2951,
+      "stop": 3315,
+      "scoreboard": {
+        "down": 2,
+        "distance": "8",
+        "frames": [
+          2990,
+          3000,
+          3011
+        ],
+        "period": "4",
+        "margin": -4,
+        "hasMargin": true,
+        "clock": "13:13",
+        "clockFrame": 3011
+      },
+      "scanned": true,
+      "snapSourceFrame": 3011,
+      "fps": 30.0,
+      "reason": "No reliable line of scrimmage.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 11,
+      "state": "film",
+      "start": 4010,
+      "stop": 4456,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "northwestern",
+      "shot": 12,
+      "state": "ready",
+      "start": 4689,
+      "stop": 5031,
+      "scoreboard": {
+        "down": 2,
+        "distance": "9",
+        "frames": [
+          4695,
+          4705,
+          4716
+        ],
+        "period": "4",
+        "margin": -4,
+        "hasMargin": true,
+        "clock": "5:26",
+        "clockFrame": 4716
+      },
+      "scanned": true,
+      "snapSourceFrame": 4716,
+      "fps": 30.0,
+      "reason": "Field alignment is unreliable.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 13,
+      "state": "ready",
+      "start": 5031,
+      "stop": 5401,
+      "scoreboard": {
+        "down": 2,
+        "distance": "Goal",
+        "frames": [
+          5244,
+          5254,
+          5265
+        ],
+        "period": "4",
+        "margin": -4,
+        "hasMargin": true,
+        "clock": "4:09",
+        "clockFrame": 5265
+      },
+      "scanned": true,
+      "snapSourceFrame": 5265,
+      "fps": 30.0,
+      "reason": "No reliable line of scrimmage.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 14,
+      "state": "ready",
+      "start": 5501,
+      "stop": 5777,
+      "scoreboard": {},
+      "scanned": true,
+      "snapSourceFrame": 5585,
+      "fps": 30.0,
+      "reason": "Field alignment is unreliable.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "northwestern",
+      "shot": 15,
+      "state": "film",
+      "start": 5849,
+      "stop": 6025,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "northwestern",
+      "shot": 16,
+      "state": "ready",
+      "start": 6125,
+      "stop": 6382,
+      "scoreboard": {
+        "down": 2,
+        "distance": "10",
+        "frames": [
+          6164,
+          6174,
+          6185
+        ],
+        "period": "4",
+        "margin": -3,
+        "hasMargin": true,
+        "clock": "0:04",
+        "clockFrame": 6185
+      },
+      "scanned": true,
+      "snapSourceFrame": 6185,
+      "fps": 30.0,
+      "line": 59.06,
+      "lineSource": "broadcast",
+      "reason": "The offensive front is unclear.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "sf",
+      "shot": 1,
+      "state": "ready",
+      "start": 0,
+      "stop": 290,
+      "scoreboard": {
+        "down": 1,
+        "distance": "10",
+        "frames": [
+          75,
+          86,
+          96
+        ],
+        "period": "2",
+        "margin": -3,
+        "hasMargin": true,
+        "clock": "13:27",
+        "clockFrame": 96
+      },
+      "scanned": true,
+      "snapSourceFrame": 96,
+      "fps": 29.97002997002997,
+      "line": 44.92,
+      "lineSource": "broadcast",
+      "kind": "penetration",
+      "lane": "middle",
+      "defender": "p17",
+      "startDepth": 0.9,
+      "endDepth": -1.3,
+      "lateral": -0.3,
+      "tracked": 9,
+      "front": 4,
+      "rushers": 3,
+      "readSourceFrame": 129,
+      "seconds": 1.1,
+      "sideSource": "automatic flight endpoint team",
+      "markedFrames": 14
+    },
+    {
+      "recording": "oregon",
+      "shot": 1,
+      "state": "ready",
+      "start": 0,
+      "stop": 372,
+      "scoreboard": {
+        "down": 1,
+        "distance": "10",
+        "frames": [
+          18,
+          39,
+          60
+        ],
+        "period": "1",
+        "margin": 0,
+        "hasMargin": true,
+        "clock": "4:46",
+        "clockFrame": 60
+      },
+      "scanned": true,
+      "snapSourceFrame": 60,
+      "fps": 59.94006309148265,
+      "line": 86.08,
+      "lineSource": "broadcast",
+      "kind": "penetration",
+      "lane": "left",
+      "defender": "p06",
+      "startDepth": 0.6,
+      "endDepth": -2.2,
+      "lateral": 1.3,
+      "tracked": 10,
+      "front": 3,
+      "rushers": 1,
+      "readSourceFrame": 126,
+      "seconds": 1.1,
+      "sideSource": "behind_the_los",
+      "markedFrames": 15
+    },
+    {
+      "recording": "ucf",
+      "shot": 1,
+      "state": "film",
+      "start": 0,
+      "stop": 539,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "baker",
+      "shot": 1,
+      "state": "film",
+      "start": 289,
+      "stop": 888,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "devin",
+      "shot": 1,
+      "state": "film",
+      "start": 0,
+      "stop": 453,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "milton",
+      "shot": 1,
+      "state": "film",
+      "start": 0,
+      "stop": 747,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 1,
+      "state": "ready",
+      "start": 10,
+      "stop": 1209,
+      "scoreboard": {
+        "down": 1,
+        "distance": "10",
+        "frames": [
+          136,
+          157,
+          178
+        ],
+        "period": "1",
+        "margin": 0,
+        "hasMargin": true,
+        "clock": "4:46",
+        "clockFrame": 178
+      },
+      "scanned": true,
+      "snapSourceFrame": 178,
+      "fps": 59.94006309148265,
+      "line": 86.07,
+      "lineSource": "broadcast",
+      "kind": "penetration",
+      "lane": "left",
+      "defender": "p06",
+      "startDepth": 1.0,
+      "endDepth": -2.2,
+      "lateral": 1.2,
+      "tracked": 8,
+      "front": 2,
+      "rushers": 1,
+      "readSourceFrame": 244,
+      "seconds": 1.1,
+      "sideSource": "behind_the_los",
+      "markedFrames": 15
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 2,
+      "state": "ready",
+      "start": 1820,
+      "stop": 2982,
+      "scoreboard": {},
+      "scanned": true,
+      "snapSourceFrame": 2000,
+      "fps": 59.94006309148265,
+      "reason": "No reliable line of scrimmage.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 3,
+      "state": "ready",
+      "start": 4164,
+      "stop": 5159,
+      "scoreboard": {
+        "down": 2,
+        "distance": "9",
+        "frames": [
+          4410,
+          4431,
+          4452
+        ],
+        "period": "2",
+        "margin": 7,
+        "hasMargin": true,
+        "clock": "12:42",
+        "clockFrame": 4452
+      },
+      "scanned": true,
+      "snapSourceFrame": 4452,
+      "fps": 59.94006309148265,
+      "line": 94.1,
+      "lineSource": "broadcast",
+      "reason": "The offensive front is unclear.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 4,
+      "state": "film",
+      "start": 5488,
+      "stop": 6214,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 5,
+      "state": "ready",
+      "start": 7396,
+      "stop": 7867,
+      "scoreboard": {
+        "down": 3,
+        "distance": "Goal",
+        "frames": [
+          7438,
+          7459,
+          7480
+        ],
+        "period": "2",
+        "margin": 13,
+        "hasMargin": true,
+        "clock": "3:08",
+        "clockFrame": 7480
+      },
+      "scanned": true,
+      "snapSourceFrame": 7480,
+      "fps": 59.94006309148265,
+      "line": 103.9700938478529,
+      "lineSource": "formation",
+      "kind": "penetration",
+      "lane": "middle",
+      "defender": "p02",
+      "startDepth": 1.0,
+      "endDepth": -1.1,
+      "lateral": 0.4,
+      "tracked": 9,
+      "front": 2,
+      "rushers": 2,
+      "readSourceFrame": 7546,
+      "seconds": 1.1,
+      "sideSource": "presnap_stillness",
+      "markedFrames": 15
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 6,
+      "state": "ready",
+      "start": 8556,
+      "stop": 9047,
+      "scoreboard": {
+        "down": 2,
+        "distance": "1",
+        "frames": [
+          8556,
+          8565,
+          8586
+        ],
+        "period": "2",
+        "hasMargin": false,
+        "clock": "0:48",
+        "clockFrame": 8586
+      },
+      "scanned": true,
+      "snapSourceFrame": 8586,
+      "fps": 59.94006309148265,
+      "reason": "No reliable line of scrimmage.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 7,
+      "state": "ready",
+      "start": 9818,
+      "stop": 10377,
+      "scoreboard": {
+        "down": 4,
+        "distance": "1",
+        "frames": [
+          9842,
+          9863,
+          9884
+        ],
+        "period": "3",
+        "hasMargin": false,
+        "clock": "12:01",
+        "clockFrame": 9884
+      },
+      "scanned": true,
+      "snapSourceFrame": 9884,
+      "fps": 59.94006309148265,
+      "line": 101.74097541954998,
+      "lineSource": "formation",
+      "reason": "No clear penetration, outside retreat or lateral break in the observed tracks.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 8,
+      "state": "ready",
+      "start": 10724,
+      "stop": 11475,
+      "scoreboard": {
+        "down": 2,
+        "distance": "10",
+        "frames": [
+          10832,
+          10853,
+          10874
+        ],
+        "period": "3",
+        "hasMargin": false,
+        "clock": "0:44",
+        "clockFrame": 10874
+      },
+      "scanned": true,
+      "snapSourceFrame": 10874,
+      "fps": 59.94006309148265,
+      "line": 99.3389629264892,
+      "lineSource": "formation",
+      "reason": "No clear penetration, outside retreat or lateral break in the observed tracks.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 9,
+      "state": "ready",
+      "start": 12092,
+      "stop": 12573,
+      "scoreboard": {
+        "down": 2,
+        "distance": "9",
+        "frames": [
+          12092,
+          12101,
+          12122
+        ],
+        "period": "4",
+        "margin": 7,
+        "hasMargin": true,
+        "clock": "3:47",
+        "clockFrame": 12122
+      },
+      "scanned": true,
+      "snapSourceFrame": 12122,
+      "fps": 59.94006309148265,
+      "line": 31.372289269889166,
+      "lineSource": "formation",
+      "reason": "No clear penetration, outside retreat or lateral break in the observed tracks.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "oregon-full",
+      "shot": 10,
+      "state": "film",
+      "start": 13466,
+      "stop": 13714,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "sf-full",
+      "shot": 1,
+      "state": "film",
+      "start": 0,
+      "stop": 166,
+      "scoreboard": {},
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "sf-full",
+      "shot": 2,
+      "state": "ready",
+      "start": 167,
+      "stop": 638,
+      "scoreboard": {},
+      "scanned": true,
+      "snapSourceFrame": 386,
+      "fps": 29.97021799541645,
+      "line": 47.6065749433689,
+      "lineSource": "formation",
+      "reason": "The offensive front is unclear.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "sf-full",
+      "shot": 3,
+      "state": "film",
+      "start": 638,
+      "stop": 745,
+      "scoreboard": {
+        "down": 1,
+        "distance": "10",
+        "frames": [
+          644,
+          654,
+          665
+        ],
+        "period": "2",
+        "hasMargin": false,
+        "clock": "13:27",
+        "clockFrame": 654
+      },
+      "reason": "No field-coordinate replay."
+    },
+    {
+      "recording": "sf-full",
+      "shot": 4,
+      "state": "ready",
+      "start": 1471,
+      "stop": 1973,
+      "scoreboard": {
+        "down": 1,
+        "distance": "10",
+        "frames": [
+          1651,
+          1662,
+          1672
+        ],
+        "period": "2",
+        "margin": -3,
+        "hasMargin": true,
+        "clock": "13:27",
+        "clockFrame": 1672
+      },
+      "scanned": true,
+      "snapSourceFrame": 1672,
+      "fps": 29.97021799541645,
+      "line": 44.94,
+      "lineSource": "broadcast",
+      "kind": "penetration",
+      "lane": "middle",
+      "defender": "p16",
+      "startDepth": 0.9,
+      "endDepth": -1.5,
+      "lateral": -0.4,
+      "tracked": 6,
+      "front": 3,
+      "rushers": 2,
+      "readSourceFrame": 1705,
+      "seconds": 1.1,
+      "sideSource": "automatic flight endpoint team",
+      "markedFrames": 14
+    },
+    {
+      "recording": "sf-full",
+      "shot": 5,
+      "state": "ready",
+      "start": 2599,
+      "stop": 3154,
+      "scoreboard": {
+        "down": 2,
+        "distance": "3",
+        "frames": [
+          2722,
+          2733,
+          2743
+        ],
+        "period": "2",
+        "margin": -3,
+        "hasMargin": true,
+        "clock": "12:51",
+        "clockFrame": 2743
+      },
+      "scanned": true,
+      "snapSourceFrame": 2743,
+      "fps": 29.97021799541645,
+      "line": 52.400000000000006,
+      "lineSource": "broadcast",
+      "reason": "No clear penetration, outside retreat or lateral break in the observed tracks.",
+      "markedFrames": 0
+    },
+    {
+      "recording": "sf-full",
+      "shot": 6,
+      "state": "ready",
+      "start": 3844,
+      "stop": 4380,
+      "scoreboard": {
+        "down": 1,
+        "distance": "10",
+        "frames": [
+          4123,
+          4134,
+          4144
+        ],
+        "period": "2",
+        "margin": -3,
+        "hasMargin": true,
+        "clock": "12:04",
+        "clockFrame": 4144
+      },
+      "scanned": true,
+      "snapSourceFrame": 4144,
+      "fps": 29.97021799541645,
+      "line": 57.95,
+      "lineSource": "broadcast",
+      "kind": "penetration",
+      "lane": "right",
+      "defender": "p14",
+      "startDepth": 1.1,
+      "endDepth": -1.5,
+      "lateral": -0.3,
+      "tracked": 8,
+      "front": 4,
+      "rushers": 1,
+      "readSourceFrame": 4177,
+      "seconds": 1.1,
+      "sideSource": "behind_the_los",
+      "markedFrames": 15
+    },
+    {
+      "recording": "sf-full",
+      "shot": 7,
+      "state": "ready",
+      "start": 4382,
+      "stop": 4775,
+      "scoreboard": {
+        "down": 2,
+        "distance": "5",
+        "frames": [
+          4388,
+          4398,
+          4409
+        ],
+        "period": "2",
+        "margin": -3,
+        "hasMargin": true,
+        "clock": "11:25",
+        "clockFrame": 4409
+      },
+      "scanned": true,
+      "line": 62.85,
+      "lineSource": "broadcast",
+      "reason": "The snap could not be timed reliably.",
+      "markedFrames": 0
+    }
+  ]
+}

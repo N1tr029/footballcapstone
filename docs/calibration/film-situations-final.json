@@ -1,0 +1,169 @@
+{
+  "build": {
+    "_CodeSignature/CodeResources": "a93a25d47b133ca6613b4b497bd36e1cd557fb5f45f509a3585fe1b5dd917d9b",
+    "Resources/Data/Managed/Assembly-CSharp.dll": "a1fd9b4a611d72102399d9b322a1225aaf3407e0dafcbad9deea6789ccab8253",
+    "Resources/Backend/HindsightBackend": "9a1f3b13ba722249b440492ac6d9705c4dc5a324c4114be174576b5151ff8159",
+    "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+    "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+  },
+  "recordings": [
+    {
+      "id": "sf",
+      "game": "sf-sea",
+      "view": "broadcast-excerpt",
+      "split": "development",
+      "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+      "timeout": 120,
+      "playerSeconds": {
+        "First frame": 0.267,
+        "Replay ready": 16.214,
+        "Split view": 18.006
+      },
+      "outcome": "verified",
+      "shots": [
+        {
+          "ordinal": 1,
+          "start": 0,
+          "stop": 290,
+          "fps": 29.97,
+          "state": "ready",
+          "analysisReady": true,
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "seconds": {
+            "decode": 0.447,
+            "detection": 5.62,
+            "calibration": 2.04,
+            "formationMotion": 0.017,
+            "formation": 0.228,
+            "identity": 1.952,
+            "jerseys": 2.737,
+            "verification": 0.689,
+            "scoreboard": 0.48,
+            "ballMotion": 0.026,
+            "fieldCheck": 0.184,
+            "ball": 0.005,
+            "render": 0.001,
+            "export": 0.054,
+            "preview": 0.0,
+            "review": 0.363
+          },
+          "problems": [],
+          "fieldCheck": {
+            "minimum": 1.6,
+            "anchor": 0,
+            "samples": 10,
+            "weakFrames": [],
+            "unscoredFrames": [
+              261
+            ],
+            "aligned": 9
+          }
+        }
+      ],
+      "playerVerified": true,
+      "jobState": "done",
+      "lastStage": "done",
+      "scanSeconds": 0.692,
+      "jobSeconds": 15.807,
+      "labelSha256": "b05f26d625acd54c123937d1e101e7c00a5e800a63438d3e1fc45a7cecb8fc55",
+      "visibility": {
+        "frames": 8,
+        "visible": 123,
+        "matched": 120,
+        "unmatchedTracks": 1,
+        "teamConflicts": 0,
+        "sameLinks": 34,
+        "changedLinks": 0,
+        "missingLinks": 0,
+        "trackOccupantChanges": 0
+      }
+    }
+  ],
+  "splits": {
+    "development": {
+      "recordings": 1,
+      "gameGroups": 1,
+      "firstFrame": 1,
+      "withCandidates": 1,
+      "verifiedSplit": 1,
+      "candidates": 1,
+      "replays": 1,
+      "filmOnly": 0,
+      "analysisReady": 1,
+      "labeledRecordings": 1,
+      "outcomes": {
+        "verified": 1
+      },
+      "game": {
+        "sf-sea": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 1,
+          "verifiedSplit": 1,
+          "candidates": 1,
+          "replays": 1,
+          "filmOnly": 0,
+          "analysisReady": 1,
+          "labeledRecordings": 1
+        }
+      },
+      "view": {
+        "broadcast-excerpt": {
+          "recordings": 1,
+          "gameGroups": 1,
+          "firstFrame": 1,
+          "withCandidates": 1,
+          "verifiedSplit": 1,
+          "candidates": 1,
+          "replays": 1,
+          "filmOnly": 0,
+          "analysisReady": 1,
+          "labeledRecordings": 1
+        }
+      },
+      "labeledGames": {
+        "sf-sea": {
+          "frames": 8,
+          "visible": 123,
+          "matched": 120,
+          "unmatchedTracks": 1,
+          "teamConflicts": 0,
+          "sameLinks": 34,
+          "changedLinks": 0,
+          "missingLinks": 0,
+          "trackOccupantChanges": 0,
+          "coverage": 0.975609756097561,
+          "continuity": 1.0
+        }
+      },
+      "coverageGameMean": 0.9756,
+      "continuityGameMean": 1.0
+    },
+    "holdout": {
+      "recordings": 0,
+      "gameGroups": 0,
+      "firstFrame": 0,
+      "withCandidates": 0,
+      "verifiedSplit": 0,
+      "candidates": 0,
+      "replays": 0,
+      "filmOnly": 0,
+      "analysisReady": 0,
+      "labeledRecordings": 0,
+      "outcomes": {},
+      "game": {},
+      "view": {},
+      "labeledGames": {},
+      "coverageGameMean": null,
+      "continuityGameMean": null
+    }
+  }
+}

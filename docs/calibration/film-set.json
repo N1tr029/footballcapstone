@@ -1,0 +1,103 @@
+[
+  {
+    "id": "northwestern",
+    "game": "northwestern-michigan",
+    "view": "broadcast-highlights",
+    "split": "development",
+    "film": "data/clips/Northwestern_vs._Michigan_FOX-COLLEGE-FOOTBALL-HIGHLIGHTS.webm",
+    "sha256": "abb22d59dcb5bfa5f9225e42288245c6dcab4eed877e12395e605377e5611d9f",
+    "timeout": 900
+  },
+  {
+    "id": "sf",
+    "game": "sf-sea",
+    "view": "broadcast-excerpt",
+    "split": "development",
+    "film": "runs/demo/film-study/desktop/uploads/3e72868d0c3a.mp4",
+    "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+    "timeout": 120,
+    "labels": "docs/calibration/visibility/sf-fast-labels.json"
+  },
+  {
+    "id": "oregon",
+    "game": "oregon-wsu",
+    "view": "broadcast-excerpt",
+    "split": "development",
+    "film": "runs/demo/film-study/desktop/uploads/fcfd54f37fc2.mp4",
+    "sha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+    "timeout": 120,
+    "labels": "docs/calibration/visibility/or-fast-labels.json"
+  },
+  {
+    "id": "ucf",
+    "game": "ucf",
+    "view": "elevated-kickoff",
+    "split": "development",
+    "film": "data/clips/UCF_Kickoff_%2831018220288%29.webm",
+    "sha256": "59c55a9ee2bfaa375a37a4ad4ab4860ece372124183ad72a5b76728b20dd6f2a",
+    "timeout": 120
+  },
+  {
+    "id": "baker",
+    "game": "baker-benedictine",
+    "view": "sideline-kickoff",
+    "split": "development",
+    "film": "data/clips/Kickoff_Baker_v_Benedictine_2014.webm",
+    "sha256": "a7fc80cfdcaf657efe682b791ae8ed5fd57af7de83375f04bd94586d8f4bc991",
+    "timeout": 120
+  },
+  {
+    "id": "burros",
+    "game": "burros-aguilas",
+    "view": "obstructed",
+    "split": "development",
+    "film": "data/clips/BurrosBlancos_vs_AguilasBlancas_ohs22.ogv",
+    "sha256": "b3bdbfb5af96c82c6a28e737a92d0b6ed820fe55af7f4dc249a5e1940c6203ed",
+    "timeout": 120
+  },
+  {
+    "id": "packers",
+    "game": "ravens-packers",
+    "view": "low-frame-rate",
+    "split": "development",
+    "film": "data/clips/Ray_Lewis_vs_Packers.webm",
+    "sha256": "0f32fc145b8ebbb81739da77c2afe700cd755c75d5b36859abfde6c882382ffd",
+    "timeout": 120
+  },
+  {
+    "id": "devin",
+    "game": "singletary",
+    "view": "low-stadium",
+    "split": "development",
+    "film": "data/clips/Devin_Singletary_touchdown_%2851394753691%29.webm",
+    "sha256": "55588e10ee4080f58e2bd0b151b19ec7525abbef477957df22de51a9a63073e5",
+    "timeout": 120
+  },
+  {
+    "id": "milton",
+    "game": "ucf",
+    "view": "low-stadium",
+    "split": "development",
+    "film": "data/clips/Milton_Touchdown_Pass_to_Davis.webm",
+    "sha256": "ba24d65e7a1c41631a7ccf58fc7b7a39b9575b3f173d5c155d918a15aac66406",
+    "timeout": 120
+  },
+  {
+    "id": "oregon-full",
+    "game": "oregon-wsu",
+    "view": "broadcast-highlights",
+    "split": "development",
+    "film": "data/clips/Oregon_vs._Washington_St_-_FOX_COLLEGE_FOOTBALL_HIGHLIGHTS.webm",
+    "sha256": "2cdc3d12b086d4abf59e3b56a559500f628607d32e23917e64ee7e5500f0b1b2",
+    "timeout": 900
+  },
+  {
+    "id": "sf-full",
+    "game": "sf-sea",
+    "view": "broadcast-highlights",
+    "split": "development",
+    "film": "data/clips/yt/nfl_sf_sea.mp4",
+    "sha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+    "timeout": 900
+  }
+]

@@ -1,0 +1,1178 @@
+{
+  "date": "2026-12-13",
+  "hardware": "Apple M3 Pro, 18 GB, AC",
+  "scope": "Unity player from post-picker upload to synchronized split, no service startup or optional movie export. Local only. Two short development clips and two uploads of the same three-minute highlights.",
+  "baseline": "local-phases.json",
+  "runs": {
+    "nfl": {
+      "sourceSha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+      "backendStartupSeconds": 7.144,
+      "playerSeconds": {
+        "First frame": 0.302,
+        "Replay ready": 14.669,
+        "Split view": 16.429
+      },
+      "jobSeconds": 14.36,
+      "scanSeconds": 0.823,
+      "plays": [
+        {
+          "analysisReady": true,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.488,
+            "detection": 6.069,
+            "calibration": 1.058,
+            "formationMotion": 0.017,
+            "formation": 0.205,
+            "identity": 1.757,
+            "jerseys": 2.491,
+            "verification": 0.597,
+            "ballMotion": 0.027,
+            "fieldCheck": 0.198,
+            "ball": 0.004,
+            "render": 0.001,
+            "export": 0.058,
+            "preview": 0.0,
+            "review": 0.33
+          },
+          "window": [
+            0,
+            290
+          ],
+          "analysisMode": "pass",
+          "outputHashes": {
+            "roster": "3911ac38ca5714426a6455a5ccd8a80b0b06c333f5978863d8a1b3dbfce25d56",
+            "frames": "02dcad7ecb2bd55955241216fe74108f5825392ea5b2066e86aae4ba065e0210",
+            "sourceBoxes": "307572fb2aeac6a8df88e435640a0c34fe03bcf60d42a1531f11bbd0947614d2",
+            "pass": "2b6a126ea66ed51e0dde27069d020b86954cf30d0f529d8fbef28d956cbb8813",
+            "ballSightings": "13d7c0f78aa1851452adbe97ffcc8aa822421d5a0cc54a9c405c516a74b30813",
+            "snap": "7b1a278f5abe8e9da907fc9c29dfd432d60dc76e17b0fabab659d2a508bc65c4"
+          },
+          "roster": 22,
+          "frames": 97,
+          "directBoxes": 1449,
+          "snap": 96,
+          "throw": 188,
+          "arrival": 204,
+          "jerseys": {
+            "p21": {
+              "number": 64,
+              "confidence": 0.857,
+              "frames": 6
+            }
+          },
+          "meanAssignedBoxes": 14.94,
+          "camera": {
+            "0": 18.975741239892184,
+            "29": 17.0188679245283,
+            "58": 17.29559748427673,
+            "87": 12.779874213836479,
+            "116": 10.116407982261642,
+            "145": 8.851239669421489,
+            "174": 9.155172413793103,
+            "203": 4.058823529411765,
+            "232": 15.248648648648649,
+            "261": null
+          },
+          "contactRecovery": [
+            {
+              "playerId": "p01",
+              "frame": 270,
+              "detectorScore": 0.0556,
+              "start": 243
+            }
+          ],
+          "visibleBallFrames": 6,
+          "visibility": {
+            "frames": 8,
+            "roster": 22,
+            "fullRosterSlots": 176,
+            "visible": 123,
+            "unclear": 5,
+            "visibleFraction": 0.6989,
+            "tracks": 121,
+            "matched": 120,
+            "matchedVisibleFraction": 0.9756,
+            "matchedFullRosterFraction": 0.6818,
+            "unmatchedTracks": 1,
+            "teamConflicts": 0,
+            "trackOccupantChanges": 0,
+            "sameLinks": 34,
+            "changedLinks": 0,
+            "missingLinks": 0,
+            "sameFractionOfAllLinks": 1.0,
+            "sameFractionOfPairedLinks": 1.0,
+            "detected": 121,
+            "detectedVisibleFraction": 0.9837,
+            "detectorOnly": 1,
+            "trackOnly": 0
+          },
+          "missedLinks": [],
+          "reviewedPassPositions": {
+            "reviewed": 14,
+            "available": 14,
+            "withinOneYard": 14,
+            "medianYards": 0.247,
+            "worstYards": 0.918
+          },
+          "largestReceiverGapBetweenSightings": {
+            "lastSeen": 243,
+            "nextSeen": 270,
+            "seconds": 0.901
+          }
+        }
+      ],
+      "playerChecks": [
+        "Shot 1 3D finish=84 inferred=True at 8.342s"
+      ],
+      "freshLibrary": true,
+      "labels": "sf-fast-labels.json"
+    },
+    "or1": {
+      "sourceSha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+      "backendStartupSeconds": 3.099,
+      "playerSeconds": {
+        "First frame": 0.164,
+        "Replay ready": 9.348,
+        "Split view": 9.539
+      },
+      "jobSeconds": 8.982,
+      "scanSeconds": 0.67,
+      "plays": [
+        {
+          "analysisReady": true,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.217,
+            "detection": 4.49,
+            "calibration": 0.326,
+            "formationMotion": 0.01,
+            "formation": 0.18,
+            "identity": 0.846,
+            "jerseys": 1.482,
+            "verification": 0.219,
+            "ballMotion": 0.016,
+            "fieldCheck": 0.084,
+            "ball": 0.002,
+            "render": 0.0,
+            "export": 0.044,
+            "preview": 0.0,
+            "review": 0.173
+          },
+          "window": [
+            0,
+            372
+          ],
+          "analysisMode": "spatial",
+          "outputHashes": {
+            "roster": "21481f450d18da962b384d548fbf223ddbe96b77ef8ef9f6175d2fc41096564e",
+            "frames": "70fb297147ff98c2993cdb9b7494f73d43be675f14f274571977a8d42b742c2e",
+            "sourceBoxes": "a5b4b026fc61b5e76db30a79c34b997cf43eb92e068bc1a94ada630a7b6315c0",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "39fa9ec190eee7b6f4dff1100d6343e10918d044c75eac8f9e9a2596173f80c9"
+          },
+          "roster": 21,
+          "frames": 62,
+          "directBoxes": 1079,
+          "snap": 60,
+          "throw": null,
+          "arrival": null,
+          "jerseys": {
+            "p03": {
+              "number": 7,
+              "confidence": 1.0,
+              "frames": 5
+            }
+          },
+          "meanAssignedBoxes": 17.4,
+          "camera": {
+            "0": 8.983458646616542,
+            "37": 6.945142857142857,
+            "74": 8.37799043062201,
+            "111": 18.2448866777225,
+            "148": 9.715909090909092,
+            "185": 14.242616033755274,
+            "222": 33.909774436090224,
+            "259": 9.130434782608695,
+            "296": 8.316176470588236,
+            "333": 7.3125,
+            "370": 16.614583333333332
+          },
+          "contactRecovery": [],
+          "visibleBallFrames": 0,
+          "visibility": {
+            "frames": 8,
+            "roster": 21,
+            "fullRosterSlots": 176,
+            "visible": 145,
+            "unclear": 5,
+            "visibleFraction": 0.8239,
+            "tracks": 141,
+            "matched": 139,
+            "matchedVisibleFraction": 0.9586,
+            "matchedFullRosterFraction": 0.7898,
+            "unmatchedTracks": 2,
+            "teamConflicts": 0,
+            "trackOccupantChanges": 1,
+            "sameLinks": 61,
+            "changedLinks": 1,
+            "missingLinks": 0,
+            "sameFractionOfAllLinks": 0.9839,
+            "sameFractionOfPairedLinks": 0.9839,
+            "detected": 141,
+            "detectedVisibleFraction": 0.9724,
+            "detectorOnly": 2,
+            "trackOnly": 0
+          },
+          "missedLinks": [
+            {
+              "track": "p12",
+              "start": 162,
+              "end": 258,
+              "people": [
+                "light-9",
+                "light-5"
+              ]
+            }
+          ]
+        }
+      ],
+      "playerChecks": [
+        "Shot 1 3D finish=-1 inferred=False at 0.968s"
+      ],
+      "freshLibrary": true,
+      "labels": "or-fast-labels.json"
+    },
+    "long": {
+      "sourceSha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+      "backendStartupSeconds": 3.05,
+      "playerSeconds": {
+        "First frame": 0.283,
+        "Replay ready": 127.565,
+        "Split view": 128.315,
+        "First available play": 33.796
+      },
+      "jobSeconds": 125.039,
+      "scanSeconds": 11.285,
+      "plays": [
+        {
+          "analysisReady": false,
+          "hasTrack": false,
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "stageSeconds": {
+            "decode": 0.244,
+            "detection": 2.546,
+            "calibration": 0.923,
+            "film": 0.069,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "window": [
+            0,
+            166
+          ],
+          "analysisMode": null,
+          "imageTracklets": 15,
+          "samplesWithImageTrack": 56,
+          "detectorSampleCount": 56
+        },
+        {
+          "analysisReady": false,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.978,
+            "detection": 7.475,
+            "calibration": 3.539,
+            "formationMotion": 0.04,
+            "formation": 0.134,
+            "identity": 2.744,
+            "jerseys": 2.548,
+            "verification": 1.784,
+            "ballMotion": 1.97,
+            "fieldCheck": 0.223,
+            "ball": 0.002,
+            "render": 0.0,
+            "export": 0.083,
+            "preview": 0.0,
+            "review": 0.378
+          },
+          "window": [
+            167,
+            638
+          ],
+          "analysisMode": null,
+          "outputHashes": {
+            "roster": "2a734a8c1dd7a3bf52132b15946633553776771f8c51cccdc99b113514ab0d23",
+            "frames": "256ede9ab2028aec0c3fbd13db1180af7c079b9fdd1919d455b9dd813f68d3b8",
+            "sourceBoxes": "e92f6b53e108706b6a152fc8e078f85cd6c3e44328a4780f5ffd3a43f4cda3ce",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "188c1fdca79d927f6e812133173fc41d3a4e57074de521020274caa9bb29af7d"
+          },
+          "roster": 20,
+          "frames": 157,
+          "directBoxes": 2059,
+          "snap": 398,
+          "throw": null,
+          "arrival": null,
+          "jerseys": {
+            "p19": {
+              "number": 83,
+              "confidence": 0.8,
+              "frames": 4
+            }
+          },
+          "meanAssignedBoxes": 13.11,
+          "camera": {
+            "167": 7.643553008595989,
+            "214": 21.120343839541547,
+            "261": 25.84971098265896,
+            "308": null,
+            "355": 16.72370900866943,
+            "402": 14.603437434500103,
+            "449": 11.116319444444445,
+            "496": 13.385826771653543,
+            "543": 13.811306340718104,
+            "590": 13.921985815602836,
+            "637": null
+          },
+          "contactRecovery": [],
+          "visibleBallFrames": 0
+        },
+        {
+          "analysisReady": false,
+          "hasTrack": false,
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "stageSeconds": {
+            "decode": 0.505,
+            "detection": 1.753,
+            "calibration": 3.967,
+            "film": 0.044,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "window": [
+            638,
+            745
+          ],
+          "analysisMode": null,
+          "imageTracklets": 24,
+          "samplesWithImageTrack": 36,
+          "detectorSampleCount": 36
+        },
+        {
+          "analysisReady": true,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.886,
+            "detection": 8.777,
+            "calibration": 1.425,
+            "formationMotion": 0.026,
+            "formation": 0.224,
+            "identity": 3.501,
+            "jerseys": 2.323,
+            "verification": 1.786,
+            "ballMotion": 0.034,
+            "fieldCheck": 0.188,
+            "ball": 0.004,
+            "render": 0.001,
+            "export": 0.149,
+            "preview": 0.0,
+            "review": 0.525
+          },
+          "window": [
+            1471,
+            1973
+          ],
+          "analysisMode": "pass",
+          "outputHashes": {
+            "roster": "633865bc30a3cb50778e1ecba19ef037c583efb7b27f457979a9f187fe7f9caf",
+            "frames": "a09d17d001c2328bec1fd7deda843d9ecb41b3a490489db4f5b7507c3a960a79",
+            "sourceBoxes": "b3b6efda2072c9e780b6e65595847f6b2315efe6b01d98259eeacec0a9857433",
+            "pass": "dadf3bb63176cb00b3036c73a6a87134d160153d261aa21a1577f50150046055",
+            "ballSightings": "87502ace4d1522db2490cd50d9a8ec2f2faca434cf555a153768480a5ff308ff",
+            "snap": "38f13ba4550b60ae975cb2a6efd68b795f4c026ea25b162d316a9d00182cd92d"
+          },
+          "roster": 22,
+          "frames": 168,
+          "directBoxes": 2387,
+          "snap": 1675,
+          "throw": 1765,
+          "arrival": 1780,
+          "jerseys": {},
+          "meanAssignedBoxes": 14.21,
+          "camera": {
+            "1471": 9.506172839506172,
+            "1521": 8.641975308641975,
+            "1571": 15.945833333333335,
+            "1621": 10.409821428571428,
+            "1671": 10.795148247978437,
+            "1721": 9.057377049180328,
+            "1771": 9.669421487603305,
+            "1821": null,
+            "1871": null,
+            "1921": null,
+            "1971": null
+          },
+          "contactRecovery": [
+            {
+              "playerId": "p02",
+              "frame": 1807,
+              "detectorScore": 0.0532,
+              "start": 1801
+            },
+            {
+              "playerId": "p02",
+              "frame": 1813,
+              "detectorScore": 0.0644,
+              "start": 1801
+            }
+          ],
+          "visibleBallFrames": 6,
+          "reviewedPassPositions": {
+            "reviewed": 14,
+            "available": 13,
+            "withinOneYard": 12,
+            "medianYards": 0.344,
+            "worstYards": 1.726
+          },
+          "largestReceiverGapBetweenSightings": {
+            "lastSeen": 1816,
+            "nextSeen": 1870,
+            "seconds": 1.802
+          }
+        },
+        {
+          "analysisReady": true,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 1.199,
+            "detection": 9.749,
+            "calibration": 1.638,
+            "formationMotion": 0.032,
+            "formation": 0.236,
+            "identity": 5.515,
+            "jerseys": 2.364,
+            "verification": 1.994,
+            "ballMotion": 0.033,
+            "fieldCheck": 0.19,
+            "ball": 0.002,
+            "render": 0.0,
+            "export": 0.106,
+            "preview": 0.0,
+            "review": 0.465
+          },
+          "window": [
+            2599,
+            3154
+          ],
+          "analysisMode": "spatial",
+          "outputHashes": {
+            "roster": "848dea5b60463e2036e79bc16c675795e46ff98e24a24e62ab8868a295cee20c",
+            "frames": "45c301aff359bf4632418956c85280a91296d20362035ccc456bd120bf0f99f7",
+            "sourceBoxes": "29c143e23f751dbdeaf87e40696eb5da5f55b941ceca1fc3447b6135e57a1151",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "4d5f60d62b859ce230607dc271d27378a876b60c24c5de0832f2df98c0b46b9b"
+          },
+          "roster": 22,
+          "frames": 185,
+          "directBoxes": 2459,
+          "snap": 2743,
+          "throw": null,
+          "arrival": null,
+          "jerseys": {},
+          "meanAssignedBoxes": 13.22,
+          "camera": {
+            "2599": 15.116083916083916,
+            "2654": 15.104359925788497,
+            "2709": 9.818504286136564,
+            "2764": 19.103825136612024,
+            "2819": 9.670454545454545,
+            "2874": null,
+            "2929": null,
+            "2984": null,
+            "3039": null,
+            "3094": null,
+            "3149": null
+          },
+          "contactRecovery": [],
+          "visibleBallFrames": 0
+        },
+        {
+          "analysisReady": false,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.946,
+            "detection": 9.161,
+            "calibration": 1.666,
+            "formationMotion": 0.028,
+            "formation": 0.226,
+            "identity": 3.579,
+            "jerseys": 2.028,
+            "verification": 1.623,
+            "ballMotion": 0.192,
+            "fieldCheck": 0.182,
+            "ball": 0.003,
+            "render": 0.001,
+            "export": 0.108,
+            "preview": 0.0,
+            "review": 0.386
+          },
+          "window": [
+            3844,
+            4380
+          ],
+          "analysisMode": null,
+          "outputHashes": {
+            "roster": "04ffd0125fa899821c4bffb627b0e0a34972263d3c7fe59ec6e3fd1bb6513e7b",
+            "frames": "36fa64ecba3d1a3e7ff564b16b6b2c0c139a34009d923903a582d188dc4eaa09",
+            "sourceBoxes": "55ebbc7da4017d99ae8a897edd251e034415627ac698723df128df27155016ef",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "fbc1f6898b3fd1d2d806fcb944fe535ff5f4a1d973d8ef218558dd2e9ae526a3"
+          },
+          "roster": 19,
+          "frames": 179,
+          "directBoxes": 2655,
+          "snap": 4144,
+          "throw": null,
+          "arrival": null,
+          "jerseys": {},
+          "meanAssignedBoxes": 14.83,
+          "camera": {
+            "3844": 11.470612244897959,
+            "3897": 10.666666666666666,
+            "3950": 18.65679190751445,
+            "4003": 21.236196319018404,
+            "4056": null,
+            "4109": null,
+            "4162": 21.666666666666668,
+            "4215": 7.344262295081967,
+            "4268": null,
+            "4321": null,
+            "4374": null
+          },
+          "contactRecovery": [],
+          "visibleBallFrames": 0
+        },
+        {
+          "analysisReady": false,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.947,
+            "detection": 6.654,
+            "calibration": 1.118,
+            "formationMotion": 0.014,
+            "formation": 0.149,
+            "identity": 3.97,
+            "jerseys": 2.312,
+            "verification": 1.417,
+            "ballMotion": 0.027,
+            "fieldCheck": 0.2,
+            "ball": 0.003,
+            "render": 0.0,
+            "export": 0.069,
+            "preview": 0.0,
+            "review": 0.55
+          },
+          "window": [
+            4382,
+            4775
+          ],
+          "analysisMode": null,
+          "outputHashes": {
+            "roster": "815f916440140f1adcb0bb993cae11db0bb933c34b700ce2586b8c9d6275dac7",
+            "frames": "6afd74f9ac31288001999c255020a10eea667f68622acc9c47716581ad8166e4",
+            "sourceBoxes": "5bc90c2d4ff791863f252cea97bcf97fe1af133d2ef94ac7f78251997047b005",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          "roster": 21,
+          "frames": 131,
+          "directBoxes": 1618,
+          "snap": null,
+          "throw": null,
+          "arrival": null,
+          "jerseys": {
+            "p02": {
+              "number": 7,
+              "confidence": 0.833,
+              "frames": 5
+            },
+            "p09": {
+              "number": 13,
+              "confidence": 1.0,
+              "frames": 4
+            }
+          },
+          "meanAssignedBoxes": 12.35,
+          "camera": {
+            "4382": 7.632183908045977,
+            "4421": 14.28452380952381,
+            "4460": 18.774193548387096,
+            "4499": null,
+            "4538": null,
+            "4577": null,
+            "4616": null,
+            "4655": null,
+            "4694": null,
+            "4733": null,
+            "4772": null
+          },
+          "contactRecovery": [],
+          "visibleBallFrames": 0
+        }
+      ],
+      "playerChecks": [
+        "Shot 1 film at 0.000s",
+        "Shot 2 3D finish=-1 inferred=False at 13.280s",
+        "Shot 3 film at 22.222s",
+        "Shot 4 3D finish=118 inferred=True at 60.894s",
+        "Shot 5 3D finish=-1 inferred=False at 91.525s",
+        "Shot 6 3D finish=-1 inferred=False at 138.272s",
+        "Shot 7 3D finish=-1 inferred=False at 146.213s"
+      ],
+      "freshLibrary": true
+    },
+    "live": {
+      "sourceSha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+      "playerSeconds": {
+        "First frame": 0.233,
+        "First available play": 35.701,
+        "Replay ready": 126.632,
+        "Split view": 127.446
+      },
+      "jobSeconds": 124.649,
+      "scanSeconds": 12.305,
+      "plays": [
+        {
+          "analysisReady": false,
+          "hasTrack": false,
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "stageSeconds": {
+            "decode": 0.3,
+            "detection": 2.508,
+            "calibration": 0.943,
+            "film": 0.081,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "window": [
+            0,
+            166
+          ],
+          "analysisMode": null,
+          "imageTracklets": 15,
+          "samplesWithImageTrack": 56,
+          "detectorSampleCount": 56
+        },
+        {
+          "analysisReady": false,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.995,
+            "detection": 7.343,
+            "calibration": 3.378,
+            "formationMotion": 0.039,
+            "formation": 0.11,
+            "identity": 2.325,
+            "jerseys": 2.485,
+            "verification": 1.562,
+            "ballMotion": 1.986,
+            "fieldCheck": 0.212,
+            "ball": 0.003,
+            "render": 0.0,
+            "export": 0.093,
+            "preview": 0.0,
+            "review": 0.363
+          },
+          "window": [
+            167,
+            638
+          ],
+          "analysisMode": null,
+          "outputHashes": {
+            "roster": "2a734a8c1dd7a3bf52132b15946633553776771f8c51cccdc99b113514ab0d23",
+            "frames": "256ede9ab2028aec0c3fbd13db1180af7c079b9fdd1919d455b9dd813f68d3b8",
+            "sourceBoxes": "e92f6b53e108706b6a152fc8e078f85cd6c3e44328a4780f5ffd3a43f4cda3ce",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "188c1fdca79d927f6e812133173fc41d3a4e57074de521020274caa9bb29af7d"
+          },
+          "roster": 20,
+          "frames": 157,
+          "directBoxes": 2059,
+          "snap": 398,
+          "throw": null,
+          "arrival": null,
+          "jerseys": {
+            "p19": {
+              "number": 83,
+              "confidence": 0.8,
+              "frames": 4
+            }
+          },
+          "meanAssignedBoxes": 13.11,
+          "camera": {
+            "167": 7.643553008595989,
+            "214": 21.120343839541547,
+            "261": 25.84971098265896,
+            "308": null,
+            "355": 16.72370900866943,
+            "402": 14.603437434500103,
+            "449": 11.116319444444445,
+            "496": 13.385826771653543,
+            "543": 13.811306340718104,
+            "590": 13.921985815602836,
+            "637": null
+          },
+          "contactRecovery": [],
+          "visibleBallFrames": 0
+        },
+        {
+          "analysisReady": false,
+          "hasTrack": false,
+          "problems": [
+            "The fast scan could not verify the field markings. Choose Analyze on this clip for a deeper local search.",
+            "no registration \u2014 nothing can be placed in yards"
+          ],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "failed",
+            "film": "image"
+          },
+          "stageSeconds": {
+            "decode": 0.432,
+            "detection": 1.508,
+            "calibration": 3.794,
+            "film": 0.042,
+            "preview": 0.0,
+            "review": 0.0
+          },
+          "window": [
+            638,
+            745
+          ],
+          "analysisMode": null,
+          "imageTracklets": 24,
+          "samplesWithImageTrack": 36,
+          "detectorSampleCount": 36
+        },
+        {
+          "analysisReady": true,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.953,
+            "detection": 9.128,
+            "calibration": 1.739,
+            "formationMotion": 0.025,
+            "formation": 0.225,
+            "identity": 3.653,
+            "jerseys": 2.749,
+            "verification": 1.817,
+            "ballMotion": 0.038,
+            "fieldCheck": 0.201,
+            "ball": 0.005,
+            "render": 0.001,
+            "export": 0.092,
+            "preview": 0.0,
+            "review": 0.493
+          },
+          "window": [
+            1471,
+            1973
+          ],
+          "analysisMode": "pass",
+          "outputHashes": {
+            "roster": "633865bc30a3cb50778e1ecba19ef037c583efb7b27f457979a9f187fe7f9caf",
+            "frames": "a09d17d001c2328bec1fd7deda843d9ecb41b3a490489db4f5b7507c3a960a79",
+            "sourceBoxes": "b3b6efda2072c9e780b6e65595847f6b2315efe6b01d98259eeacec0a9857433",
+            "pass": "dadf3bb63176cb00b3036c73a6a87134d160153d261aa21a1577f50150046055",
+            "ballSightings": "87502ace4d1522db2490cd50d9a8ec2f2faca434cf555a153768480a5ff308ff",
+            "snap": "38f13ba4550b60ae975cb2a6efd68b795f4c026ea25b162d316a9d00182cd92d"
+          },
+          "roster": 22,
+          "frames": 168,
+          "directBoxes": 2387,
+          "snap": 1675,
+          "throw": 1765,
+          "arrival": 1780,
+          "jerseys": {},
+          "meanAssignedBoxes": 14.21,
+          "camera": {
+            "1471": 9.506172839506172,
+            "1521": 8.641975308641975,
+            "1571": 15.945833333333335,
+            "1621": 10.409821428571428,
+            "1671": 10.795148247978437,
+            "1721": 9.057377049180328,
+            "1771": 9.669421487603305,
+            "1821": null,
+            "1871": null,
+            "1921": null,
+            "1971": null
+          },
+          "contactRecovery": [
+            {
+              "playerId": "p02",
+              "frame": 1807,
+              "detectorScore": 0.0532,
+              "start": 1801
+            },
+            {
+              "playerId": "p02",
+              "frame": 1813,
+              "detectorScore": 0.0644,
+              "start": 1801
+            }
+          ],
+          "visibleBallFrames": 6,
+          "reviewedPassPositions": {
+            "reviewed": 14,
+            "available": 13,
+            "withinOneYard": 12,
+            "medianYards": 0.344,
+            "worstYards": 1.726
+          },
+          "largestReceiverGapBetweenSightings": {
+            "lastSeen": 1816,
+            "nextSeen": 1870,
+            "seconds": 1.802
+          }
+        },
+        {
+          "analysisReady": true,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 1.128,
+            "detection": 8.514,
+            "calibration": 1.743,
+            "formationMotion": 0.029,
+            "formation": 0.223,
+            "identity": 5.766,
+            "jerseys": 2.781,
+            "verification": 2.043,
+            "ballMotion": 0.042,
+            "fieldCheck": 0.197,
+            "ball": 0.003,
+            "render": 0.001,
+            "export": 0.097,
+            "preview": 0.0,
+            "review": 0.465
+          },
+          "window": [
+            2599,
+            3154
+          ],
+          "analysisMode": "spatial",
+          "outputHashes": {
+            "roster": "848dea5b60463e2036e79bc16c675795e46ff98e24a24e62ab8868a295cee20c",
+            "frames": "45c301aff359bf4632418956c85280a91296d20362035ccc456bd120bf0f99f7",
+            "sourceBoxes": "29c143e23f751dbdeaf87e40696eb5da5f55b941ceca1fc3447b6135e57a1151",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "4d5f60d62b859ce230607dc271d27378a876b60c24c5de0832f2df98c0b46b9b"
+          },
+          "roster": 22,
+          "frames": 185,
+          "directBoxes": 2459,
+          "snap": 2743,
+          "throw": null,
+          "arrival": null,
+          "jerseys": {},
+          "meanAssignedBoxes": 13.22,
+          "camera": {
+            "2599": 15.116083916083916,
+            "2654": 15.104359925788497,
+            "2709": 9.818504286136564,
+            "2764": 19.103825136612024,
+            "2819": 9.670454545454545,
+            "2874": null,
+            "2929": null,
+            "2984": null,
+            "3039": null,
+            "3094": null,
+            "3149": null
+          },
+          "contactRecovery": [],
+          "visibleBallFrames": 0
+        },
+        {
+          "analysisReady": false,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.918,
+            "detection": 8.105,
+            "calibration": 1.567,
+            "formationMotion": 0.027,
+            "formation": 0.217,
+            "identity": 3.754,
+            "jerseys": 2.346,
+            "verification": 1.751,
+            "ballMotion": 0.044,
+            "fieldCheck": 0.181,
+            "ball": 0.002,
+            "render": 0.0,
+            "export": 0.105,
+            "preview": 0.0,
+            "review": 0.421
+          },
+          "window": [
+            3844,
+            4380
+          ],
+          "analysisMode": null,
+          "outputHashes": {
+            "roster": "04ffd0125fa899821c4bffb627b0e0a34972263d3c7fe59ec6e3fd1bb6513e7b",
+            "frames": "36fa64ecba3d1a3e7ff564b16b6b2c0c139a34009d923903a582d188dc4eaa09",
+            "sourceBoxes": "55ebbc7da4017d99ae8a897edd251e034415627ac698723df128df27155016ef",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "fbc1f6898b3fd1d2d806fcb944fe535ff5f4a1d973d8ef218558dd2e9ae526a3"
+          },
+          "roster": 19,
+          "frames": 179,
+          "directBoxes": 2655,
+          "snap": 4144,
+          "throw": null,
+          "arrival": null,
+          "jerseys": {},
+          "meanAssignedBoxes": 14.83,
+          "camera": {
+            "3844": 11.470612244897959,
+            "3897": 10.666666666666666,
+            "3950": 18.65679190751445,
+            "4003": 21.236196319018404,
+            "4056": null,
+            "4109": null,
+            "4162": 21.666666666666668,
+            "4215": 7.344262295081967,
+            "4268": null,
+            "4321": null,
+            "4374": null
+          },
+          "contactRecovery": [],
+          "visibleBallFrames": 0
+        },
+        {
+          "analysisReady": false,
+          "hasTrack": true,
+          "problems": [],
+          "stages": {
+            "scheduling": "streamed",
+            "detect": "computed",
+            "register": "computed+propagated",
+            "flight": "parallel",
+            "track": "computed",
+            "render": "on-demand"
+          },
+          "stageSeconds": {
+            "decode": 0.917,
+            "detection": 5.904,
+            "calibration": 1.127,
+            "formationMotion": 0.015,
+            "formation": 0.128,
+            "identity": 4.364,
+            "jerseys": 2.624,
+            "verification": 1.477,
+            "ballMotion": 0.025,
+            "fieldCheck": 0.186,
+            "ball": 0.002,
+            "render": 0.0,
+            "export": 0.137,
+            "preview": 0.0,
+            "review": 0.586
+          },
+          "window": [
+            4382,
+            4775
+          ],
+          "analysisMode": null,
+          "outputHashes": {
+            "roster": "815f916440140f1adcb0bb993cae11db0bb933c34b700ce2586b8c9d6275dac7",
+            "frames": "6afd74f9ac31288001999c255020a10eea667f68622acc9c47716581ad8166e4",
+            "sourceBoxes": "5bc90c2d4ff791863f252cea97bcf97fe1af133d2ef94ac7f78251997047b005",
+            "pass": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+            "ballSightings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "snap": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+          },
+          "roster": 21,
+          "frames": 131,
+          "directBoxes": 1618,
+          "snap": null,
+          "throw": null,
+          "arrival": null,
+          "jerseys": {
+            "p02": {
+              "number": 7,
+              "confidence": 0.833,
+              "frames": 5
+            },
+            "p09": {
+              "number": 13,
+              "confidence": 1.0,
+              "frames": 4
+            }
+          },
+          "meanAssignedBoxes": 12.35,
+          "camera": {
+            "4382": 7.632183908045977,
+            "4421": 14.28452380952381,
+            "4460": 18.774193548387096,
+            "4499": null,
+            "4538": null,
+            "4577": null,
+            "4616": null,
+            "4655": null,
+            "4694": null,
+            "4733": null,
+            "4772": null
+          },
+          "contactRecovery": [],
+          "visibleBallFrames": 0
+        }
+      ],
+      "playerChecks": [
+        "Shot 1 film at 0.000s",
+        "Shot 2 3D finish=-1 inferred=False at 13.280s",
+        "Shot 3 film at 22.222s",
+        "Shot 4 3D finish=118 inferred=True at 60.894s",
+        "Shot 5 3D finish=-1 inferred=False at 91.525s",
+        "Shot 6 3D finish=-1 inferred=False at 138.272s",
+        "Shot 7 3D finish=-1 inferred=False at 146.213s"
+      ],
+      "freshLibrary": false
+    }
+  },
+  "sameLongReplayOutputs": true
+}

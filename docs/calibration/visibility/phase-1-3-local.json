@@ -1,0 +1,862 @@
+{
+  "date": "2026-12-14",
+  "hardware": "Apple M3 Pro, 18 GB, macOS, battery, low power mode",
+  "split": "development",
+  "limitations": "Shared machine with concurrent benchmarks. The wide-angle shot and the replay are two views in one recording. Staff and held-out game results are unavailable.",
+  "uploads": {
+    "upload": {
+      "build": {
+        "_CodeSignature/CodeResources": "631fa64a4222861dd19201edc382bfc223f8ce05f14a3852b7ffb77f557041c2",
+        "Resources/Data/Managed/Assembly-CSharp.dll": "1ddf70dd40257577c35fbed3b25c2c72e7f5f11a5fc088b64a1c196d6ddafe72",
+        "Resources/Backend/HindsightBackend": "6491581e765384498bce50f80781a82516d053100cd041dd324c00c273691f99",
+        "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+        "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+      },
+      "cases": [
+        {
+          "id": "sf",
+          "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+          "outcome": "verified",
+          "playerSeconds": {
+            "First frame": 0.739,
+            "Replay ready": 48.76,
+            "Split view": 53.949
+          },
+          "visibility": {
+            "frames": 8,
+            "visible": 123,
+            "matched": 120,
+            "unmatchedTracks": 1,
+            "teamConflicts": 0,
+            "sameLinks": 34,
+            "changedLinks": 0,
+            "missingLinks": 0,
+            "trackOccupantChanges": 0
+          },
+          "shots": 1,
+          "reconstructions": 1,
+          "eligible": 1,
+          "jobSeconds": 47.894
+        },
+        {
+          "id": "oregon",
+          "sha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+          "outcome": "verified",
+          "playerSeconds": {
+            "First frame": 0.478,
+            "Replay ready": 22.975,
+            "Split view": 23.299
+          },
+          "visibility": {
+            "frames": 8,
+            "visible": 145,
+            "matched": 140,
+            "unmatchedTracks": 2,
+            "teamConflicts": 0,
+            "sameLinks": 61,
+            "changedLinks": 1,
+            "missingLinks": 0,
+            "trackOccupantChanges": 1
+          },
+          "shots": 1,
+          "reconstructions": 1,
+          "eligible": 1,
+          "jobSeconds": 22.402
+        }
+      ]
+    },
+    "final": {
+      "build": {
+        "_CodeSignature/CodeResources": "ab1cde72da9de690b6827d24d7da6e29d270bebd6624e1570961a9903854989e",
+        "Resources/Data/Managed/Assembly-CSharp.dll": "1ddf70dd40257577c35fbed3b25c2c72e7f5f11a5fc088b64a1c196d6ddafe72",
+        "Resources/Backend/HindsightBackend": "c4823be184c2072a15e1e7c64408a4f853145ae832d55e3b578c4659be9990e4",
+        "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+        "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+      },
+      "cases": [
+        {
+          "id": "sf",
+          "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+          "outcome": "verified",
+          "playerSeconds": {
+            "First frame": 0.405,
+            "Replay ready": 31.595,
+            "Split view": 34.186
+          },
+          "visibility": {
+            "frames": 8,
+            "visible": 123,
+            "matched": 120,
+            "unmatchedTracks": 1,
+            "teamConflicts": 0,
+            "sameLinks": 34,
+            "changedLinks": 0,
+            "missingLinks": 0,
+            "trackOccupantChanges": 0
+          },
+          "shots": 1,
+          "reconstructions": 1,
+          "eligible": 1,
+          "jobSeconds": 31.059
+        },
+        {
+          "id": "oregon",
+          "sha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+          "outcome": "verified",
+          "playerSeconds": {
+            "First frame": 0.278,
+            "Replay ready": 18.196,
+            "Split view": 18.495
+          },
+          "visibility": {
+            "frames": 8,
+            "visible": 145,
+            "matched": 140,
+            "unmatchedTracks": 2,
+            "teamConflicts": 0,
+            "sameLinks": 61,
+            "changedLinks": 1,
+            "missingLinks": 0,
+            "trackOccupantChanges": 1
+          },
+          "shots": 1,
+          "reconstructions": 1,
+          "eligible": 1,
+          "jobSeconds": 17.969
+        },
+        {
+          "id": "sf-full",
+          "sha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+          "outcome": "unfinished",
+          "playerSeconds": {
+            "First frame": 0.46
+          },
+          "problem": "SQLite reported a disk I/O error on a read while the machine had less than 400 MB free."
+        }
+      ]
+    },
+    "retry": {
+      "build": {
+        "_CodeSignature/CodeResources": "347b923b21130adfdbb62798bb00c9ec50bf8486e67675a48bf2c2c8436ec6b3",
+        "Resources/Data/Managed/Assembly-CSharp.dll": "1ddf70dd40257577c35fbed3b25c2c72e7f5f11a5fc088b64a1c196d6ddafe72",
+        "Resources/Backend/HindsightBackend": "49cb3ee86d02187e19a7ab0470b30804021fbd6c104e7f34349274699c63d2bf",
+        "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+        "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+      },
+      "cases": [
+        {
+          "id": "short",
+          "sha256": "d3a8829fc286e535758b09a7197a16d1f7506ec660d34c9a75e16672dbc20e1f",
+          "outcome": "verified",
+          "playerSeconds": {
+            "First frame": 0.352,
+            "Replay ready": 11.395,
+            "Split view": 13.339
+          },
+          "shots": 1,
+          "reconstructions": 1,
+          "eligible": 1,
+          "jobSeconds": 11.054
+        }
+      ]
+    },
+    "recheck": {
+      "build": {
+        "_CodeSignature/CodeResources": "347b923b21130adfdbb62798bb00c9ec50bf8486e67675a48bf2c2c8436ec6b3",
+        "Resources/Data/Managed/Assembly-CSharp.dll": "1ddf70dd40257577c35fbed3b25c2c72e7f5f11a5fc088b64a1c196d6ddafe72",
+        "Resources/Backend/HindsightBackend": "49cb3ee86d02187e19a7ab0470b30804021fbd6c104e7f34349274699c63d2bf",
+        "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+        "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+      },
+      "cases": [
+        {
+          "id": "sf-full",
+          "sha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc",
+          "outcome": "verified",
+          "playerSeconds": {
+            "First frame": 0.427,
+            "First available play": 67.394,
+            "Replay ready": 242.545,
+            "Split view": 243.963
+          },
+          "shots": 7,
+          "reconstructions": 5,
+          "eligible": 2,
+          "jobSeconds": 240.959
+        },
+        {
+          "id": "sf",
+          "sha256": "dde72890cd3f64c7419baa6b729931d4f37a3e68d20587c159b57def8f068478",
+          "outcome": "verified",
+          "playerSeconds": {
+            "First frame": 0.278,
+            "Replay ready": 26.709,
+            "Split view": 27.08
+          },
+          "visibility": {
+            "frames": 8,
+            "visible": 123,
+            "matched": 120,
+            "unmatchedTracks": 1,
+            "teamConflicts": 0,
+            "sameLinks": 34,
+            "changedLinks": 0,
+            "missingLinks": 0,
+            "trackOccupantChanges": 0
+          },
+          "shots": 1,
+          "reconstructions": 1,
+          "eligible": 1,
+          "jobSeconds": 26.444
+        },
+        {
+          "id": "oregon",
+          "sha256": "a6cece21a96645e9f937bff94b1750f7363e45040ca0ab03e4f19cd67d9a36ca",
+          "outcome": "verified",
+          "playerSeconds": {
+            "First frame": 0.244,
+            "Replay ready": 18.948,
+            "Split view": 19.273
+          },
+          "visibility": {
+            "frames": 8,
+            "visible": 145,
+            "matched": 140,
+            "unmatchedTracks": 2,
+            "teamConflicts": 0,
+            "sameLinks": 61,
+            "changedLinks": 1,
+            "missingLinks": 0,
+            "trackOccupantChanges": 1
+          },
+          "shots": 1,
+          "reconstructions": 1,
+          "eligible": 1,
+          "jobSeconds": 18.583
+        }
+      ]
+    },
+    "smoke": {
+      "build": {
+        "_CodeSignature/CodeResources": "de1d60f4ffbeef1e03934bbba70d5e4f060f703111bbe36804793d61b3ed5d44",
+        "Resources/Data/Managed/Assembly-CSharp.dll": "1ddf70dd40257577c35fbed3b25c2c72e7f5f11a5fc088b64a1c196d6ddafe72",
+        "Resources/Backend/HindsightBackend": "500cf06c18ef80ea1af51fab664364fbe8df57a8b14503d1cfcd441f0972f66d",
+        "Resources/Backend/_internal/resources/data/models/yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+        "Resources/Backend/_internal/resources/packages/tracking/models/carrier.joblib": "b9fc1b7d2b42978d697a5d58596a66656d61adb1aef44d858557ef7abd4ecb5f"
+      },
+      "cases": [
+        {
+          "id": "short",
+          "sha256": "d3a8829fc286e535758b09a7197a16d1f7506ec660d34c9a75e16672dbc20e1f",
+          "outcome": "verified",
+          "playerSeconds": {
+            "First frame": 0.607,
+            "Replay ready": 21.176,
+            "Split view": 23.332
+          },
+          "shots": 1,
+          "reconstructions": 1,
+          "eligible": 1,
+          "jobSeconds": 20.877
+        }
+      ]
+    }
+  },
+  "meetings": {
+    "create": {
+      "returnSeconds": {
+        "2926": 0.017,
+        "2934": 0.019,
+        "2942": 0.016
+      },
+      "notesAndFramesPreserved": 3
+    },
+    "restore": {
+      "returnSeconds": {
+        "2926": 0.017,
+        "2934": 0.017,
+        "2942": 0.017
+      },
+      "notesAndFramesPreserved": 3
+    },
+    "reopen": {
+      "returnSeconds": {
+        "2926": 0.016,
+        "2934": 0.017,
+        "2942": 0.016
+      },
+      "notesAndFramesPreserved": 3
+    },
+    "fps": "30000/1001",
+    "angleA": [
+      2918,
+      2950
+    ],
+    "angleBSourceFrames": [
+      3492,
+      3596
+    ],
+    "sourceSha256": "4df1cfbc6f6a90f151665ad82e788e55b0053130237dcfd3c0b73272517e5ffc"
+  },
+  "scanner": {
+    "northwestern": {
+      "before": 17,
+      "after": 16,
+      "sourceWindows": "removed {(3466, 3611)} added set()"
+    },
+    "sf": {
+      "before": 1,
+      "after": 1,
+      "sourceWindows": "removed set() added set()"
+    },
+    "oregon": {
+      "before": 1,
+      "after": 1,
+      "sourceWindows": "removed set() added set()"
+    },
+    "ucf": {
+      "before": 1,
+      "after": 1,
+      "sourceWindows": "removed set() added set()"
+    },
+    "baker": {
+      "before": 1,
+      "after": 1,
+      "sourceWindows": "removed set() added set()"
+    },
+    "burros": {
+      "before": 0,
+      "after": 0,
+      "sourceWindows": "removed set() added set()"
+    },
+    "packers": {
+      "before": 0,
+      "after": 0,
+      "sourceWindows": "removed set() added set()"
+    },
+    "devin": {
+      "before": 1,
+      "after": 1,
+      "sourceWindows": "removed set() added set()"
+    },
+    "milton": {
+      "before": 1,
+      "after": 1,
+      "sourceWindows": "removed set() added set()"
+    },
+    "oregon-full": {
+      "before": 11,
+      "after": 10,
+      "sourceWindows": "removed {(11658, 11809)} added set()"
+    },
+    "sf-full": {
+      "before": 7,
+      "after": 7,
+      "sourceWindows": "removed set() added set()"
+    }
+  },
+  "jerseys": {
+    "summary": {
+      "correct": 4,
+      "wrong": 0,
+      "abstained": 11,
+      "missing": 0,
+      "unreadable": 2,
+      "readable": 15,
+      "recognition": 0.26666666666666666
+    },
+    "recordings": {
+      "sf": {
+        "summary": {
+          "correct": 1,
+          "wrong": 0,
+          "abstained": 2,
+          "missing": 0,
+          "unreadable": 1,
+          "readable": 3,
+          "recognition": 0.3333333333333333
+        },
+        "marks": [
+          {
+            "frame": 162,
+            "player": "p14",
+            "expected": 13,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 162,
+            "player": "p20",
+            "expected": 64,
+            "confirmed": 64,
+            "result": "correct"
+          },
+          {
+            "frame": 162,
+            "player": "p17",
+            "expected": 58,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 162,
+            "player": "p21",
+            "expected": null,
+            "confirmed": null,
+            "result": "unreadable"
+          }
+        ]
+      },
+      "oregon": {
+        "summary": {
+          "correct": 3,
+          "wrong": 0,
+          "abstained": 9,
+          "missing": 0,
+          "unreadable": 1,
+          "readable": 12,
+          "recognition": 0.25
+        },
+        "marks": [
+          {
+            "frame": 318,
+            "player": "p20",
+            "expected": 9,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 318,
+            "player": "p03",
+            "expected": 7,
+            "confirmed": 7,
+            "result": "correct"
+          },
+          {
+            "frame": 318,
+            "player": "p02",
+            "expected": 90,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 318,
+            "player": "p04",
+            "expected": 97,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 318,
+            "player": "p14",
+            "expected": 4,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 318,
+            "player": "p08",
+            "expected": 35,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 318,
+            "player": "p17",
+            "expected": 81,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 318,
+            "player": "p10",
+            "expected": 32,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 318,
+            "player": "p16",
+            "expected": 65,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 318,
+            "player": "p18",
+            "expected": 63,
+            "confirmed": null,
+            "result": "abstained"
+          },
+          {
+            "frame": 318,
+            "player": "p15",
+            "expected": 69,
+            "confirmed": 69,
+            "result": "correct"
+          },
+          {
+            "frame": 318,
+            "player": "p12",
+            "expected": null,
+            "confirmed": null,
+            "result": "unreadable"
+          },
+          {
+            "frame": 210,
+            "player": "p19",
+            "expected": 72,
+            "confirmed": 72,
+            "result": "correct"
+          }
+        ]
+      }
+    }
+  },
+  "visibility": {
+    "sf": {
+      "summary": {
+        "frames": 8,
+        "roster": 22,
+        "fullRosterSlots": 176,
+        "visible": 123,
+        "unclear": 5,
+        "visibleFraction": 0.6989,
+        "tracks": 121,
+        "matched": 120,
+        "matchedVisibleFraction": 0.9756,
+        "matchedFullRosterFraction": 0.6818,
+        "unmatchedTracks": 1,
+        "teamConflicts": 0,
+        "trackOccupantChanges": 0,
+        "sameLinks": 34,
+        "changedLinks": 0,
+        "missingLinks": 0,
+        "sameFractionOfAllLinks": 1.0,
+        "sameFractionOfPairedLinks": 1.0,
+        "detected": 121,
+        "detectedVisibleFraction": 0.9837,
+        "detectorOnly": 1,
+        "trackOnly": 0
+      },
+      "missing": [
+        {
+          "frame": 162,
+          "detectorOnly": false,
+          "x": 1160,
+          "y": 508,
+          "team": "teamA"
+        },
+        {
+          "frame": 198,
+          "detectorOnly": false,
+          "x": 56,
+          "y": 212,
+          "team": "teamB"
+        },
+        {
+          "frame": 198,
+          "detectorOnly": true,
+          "x": 1216,
+          "y": 496,
+          "team": "teamB"
+        }
+      ],
+      "disputedLinks": [],
+      "occupants": [],
+      "separatedCrossings": []
+    },
+    "oregon": {
+      "summary": {
+        "frames": 8,
+        "roster": 21,
+        "fullRosterSlots": 176,
+        "visible": 145,
+        "unclear": 5,
+        "visibleFraction": 0.8239,
+        "tracks": 142,
+        "matched": 140,
+        "matchedVisibleFraction": 0.9655,
+        "matchedFullRosterFraction": 0.7955,
+        "unmatchedTracks": 2,
+        "teamConflicts": 0,
+        "trackOccupantChanges": 1,
+        "sameLinks": 61,
+        "changedLinks": 1,
+        "missingLinks": 0,
+        "sameFractionOfAllLinks": 0.9839,
+        "sameFractionOfPairedLinks": 0.9839,
+        "detected": 141,
+        "detectedVisibleFraction": 0.9724,
+        "detectorOnly": 1,
+        "trackOnly": 0
+      },
+      "missing": [
+        {
+          "frame": 114,
+          "detectorOnly": false,
+          "x": 592,
+          "y": 176,
+          "team": "teamB"
+        },
+        {
+          "frame": 114,
+          "detectorOnly": false,
+          "x": 680,
+          "y": 499,
+          "team": "teamB"
+        },
+        {
+          "frame": 162,
+          "detectorOnly": true,
+          "x": 645,
+          "y": 465,
+          "team": "teamB"
+        },
+        {
+          "frame": 258,
+          "detectorOnly": false,
+          "x": 239,
+          "y": 417,
+          "team": "teamA"
+        },
+        {
+          "frame": 354,
+          "detectorOnly": false,
+          "x": 864,
+          "y": 412,
+          "team": "teamA"
+        }
+      ],
+      "disputedLinks": [
+        {
+          "person": "light-9",
+          "start": 162,
+          "end": 306,
+          "ids": [
+            "p12",
+            "p20"
+          ],
+          "result": "changed"
+        }
+      ],
+      "occupants": [
+        {
+          "track": "p12",
+          "start": 162,
+          "end": 258,
+          "people": [
+            "light-9",
+            "light-5"
+          ]
+        }
+      ],
+      "separatedCrossings": [
+        {
+          "frame": 306,
+          "rear": "p12",
+          "front": "p17",
+          "before": 282,
+          "after": 342
+        }
+      ]
+    }
+  },
+  "rolePositions": {
+    "sf": {
+      "summary": {
+        "reviewed": 14,
+        "available": 14,
+        "withinOneYard": 14,
+        "medianYards": 0.276,
+        "worstYards": 0.934
+      },
+      "points": [
+        {
+          "sourceFrame": 120,
+          "role": "passerId",
+          "track": "p14",
+          "yards": 0.144877156410028
+        },
+        {
+          "sourceFrame": 135,
+          "role": "passerId",
+          "track": "p14",
+          "yards": 0.20477060520797044
+        },
+        {
+          "sourceFrame": 155,
+          "role": "passerId",
+          "track": "p14",
+          "yards": 0.18443681401316353
+        },
+        {
+          "sourceFrame": 175,
+          "role": "passerId",
+          "track": "p14",
+          "yards": 0.3033973502725468
+        },
+        {
+          "sourceFrame": 194,
+          "role": "passerId",
+          "track": "p14",
+          "yards": 0.6908938604758751
+        },
+        {
+          "sourceFrame": 120,
+          "role": "receiverId",
+          "track": "p01",
+          "yards": 0.17610545714049017
+        },
+        {
+          "sourceFrame": 135,
+          "role": "receiverId",
+          "track": "p01",
+          "yards": 0.0973559428925765
+        },
+        {
+          "sourceFrame": 155,
+          "role": "receiverId",
+          "track": "p01",
+          "yards": 0.26570322483085174
+        },
+        {
+          "sourceFrame": 175,
+          "role": "receiverId",
+          "track": "p01",
+          "yards": 0.03489604076190233
+        },
+        {
+          "sourceFrame": 194,
+          "role": "receiverId",
+          "track": "p01",
+          "yards": 0.2864853730785401
+        },
+        {
+          "sourceFrame": 205,
+          "role": "receiverId",
+          "track": "p01",
+          "yards": 0.35488704858342957
+        },
+        {
+          "sourceFrame": 213,
+          "role": "receiverId",
+          "track": "p01",
+          "yards": 0.2966606134160298
+        },
+        {
+          "sourceFrame": 225,
+          "role": "receiverId",
+          "track": "p01",
+          "yards": 0.29868836025280304
+        },
+        {
+          "sourceFrame": 235,
+          "role": "receiverId",
+          "track": "p01",
+          "yards": 0.9336567222407188
+        }
+      ],
+      "receiverHiddenFeet": []
+    },
+    "sf-full": {
+      "summary": {
+        "reviewed": 14,
+        "available": 12,
+        "withinOneYard": 12,
+        "medianYards": 0.316,
+        "worstYards": 0.679
+      },
+      "points": [
+        {
+          "sourceFrame": 1695,
+          "role": "passerId",
+          "track": "p04",
+          "yards": 0.6787427142617788
+        },
+        {
+          "sourceFrame": 1710,
+          "role": "passerId",
+          "track": "p04",
+          "yards": 0.14902577958977525
+        },
+        {
+          "sourceFrame": 1730,
+          "role": "passerId",
+          "track": "p04",
+          "yards": 0.4381836277069087
+        },
+        {
+          "sourceFrame": 1750,
+          "role": "passerId",
+          "track": "p04",
+          "yards": 0.3142238623287531
+        },
+        {
+          "sourceFrame": 1769,
+          "role": "passerId",
+          "track": "p04",
+          "yards": 0.554466247284021
+        },
+        {
+          "sourceFrame": 1695,
+          "role": "receiverId",
+          "track": "p02",
+          "yards": null
+        },
+        {
+          "sourceFrame": 1710,
+          "role": "receiverId",
+          "track": "p02",
+          "yards": null
+        },
+        {
+          "sourceFrame": 1730,
+          "role": "receiverId",
+          "track": "p02",
+          "yards": 0.5462675556247344
+        },
+        {
+          "sourceFrame": 1750,
+          "role": "receiverId",
+          "track": "p02",
+          "yards": 0.16700501376390586
+        },
+        {
+          "sourceFrame": 1769,
+          "role": "receiverId",
+          "track": "p02",
+          "yards": 0.08413510063499977
+        },
+        {
+          "sourceFrame": 1780,
+          "role": "receiverId",
+          "track": "p02",
+          "yards": 0.147881716504165
+        },
+        {
+          "sourceFrame": 1788,
+          "role": "receiverId",
+          "track": "p02",
+          "yards": 0.1785581238857899
+        },
+        {
+          "sourceFrame": 1800,
+          "role": "receiverId",
+          "track": "p02",
+          "yards": 0.31840163928109133
+        },
+        {
+          "sourceFrame": 1810,
+          "role": "receiverId",
+          "track": "p02",
+          "yards": 0.3866943353942178
+        }
+      ],
+      "receiverHiddenFeet": [
+        1711,
+        1714
+      ]
+    }
+  }
+}

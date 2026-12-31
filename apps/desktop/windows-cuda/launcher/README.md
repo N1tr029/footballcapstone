@@ -50,12 +50,12 @@ The wrapper sets HINDSIGHT_CUDA=1, directs helper lookups to the sibling _intern
 
 ## Verify the desktop player
 
-Test normal rendering first. If an older player crashes while switching from split view to the full recording, try Unity's `-force-gfx-direct` option. The direct rendering fallback passed two clean uploads on the RTX 5060 with the same player files. The flag controls Unity's rendering thread. Detection still runs on CUDA.
+Use Unity's `-force-gfx-direct` option for this Windows profile, including after the roster and decoder reuse update. The default threaded renderer intermittently crashed in UnityPlayer.dll when rapidly reopening a shot after split view. Direct rendering passed repeated clean uploads on the RTX 5060. This flag controls Unity's rendering thread. Detection still runs on CUDA.
 
 For a local launch with a separate service port and the detailed player models, put the matching `Varsity.bytes` and `Folds.bytes` under `Desktop/Player Detail`. Use a free port and leave the CPU installation intact.
 
 ```powershell
-& "$lab\Desktop\Hindsight.exe" -hindsightPort 8132 -hindsightAthlete "$lab\Desktop\Player Detail"
+& "$lab\Desktop\Hindsight.exe" -force-gfx-direct -hindsightPort 8132 -hindsightAthlete "$lab\Desktop\Player Detail"
 ```
 
 Check the service log for the adapter name, CUDA device and `torch.float16`. For timing, start from an empty test library. Record the time to first film, replay and synchronized split separately from service startup. After the split appears, reopen the same original, scrub to the snap and return to 3D. Check the formation direction, then try Draw and Undo.

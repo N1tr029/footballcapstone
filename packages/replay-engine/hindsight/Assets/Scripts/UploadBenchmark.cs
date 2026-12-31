@@ -166,6 +166,21 @@ namespace Hindsight
                     else workspace.Playlist.Close();
                     Debug.Log($"[Film read] {item.number} down={score?.down} distance={score?.distance} movement={read?.kind}");
                 }
+                if (!film && player.Timeline.HasSnap &&
+                    Environment.GetEnvironmentVariable("HINDSIGHT_CHECK_FORMATION")=="1")
+                {
+                    player.Scrub(player.Timeline.SnapIndex);
+                    preview.SetLayout(SourcePreview.Layout.Replay);
+                    bool restoreFocus=!workspace.Focused;
+                    if (restoreFocus) workspace.ToggleFocus();
+                    yield return null;
+                    yield return new WaitForEndOfFrame();
+                    var picture=ScreenCapture.CaptureScreenshotAsTexture();
+                    File.WriteAllBytes(Path.Combine(directory,$"formation-{item.number}.jpg"),picture.EncodeToJPG(96));
+                    UnityEngine.Object.Destroy(picture);
+                    if (restoreFocus) workspace.ToggleFocus();
+                    preview.SetLayout(SourcePreview.Layout.Split);
+                }
             }
             Debug.Log("[Upload timing] Checked all shots");
         }

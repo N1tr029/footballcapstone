@@ -7,7 +7,8 @@ import pytest
 from scripts import benchmark_film_set as bench
 
 
-def test_windows_player_paths_and_fingerprints(tmp_path):
+def test_windows_player_paths_and_fingerprints(tmp_path, monkeypatch):
+    monkeypatch.delenv("HINDSIGHT_BENCHMARK_ATHLETE", raising=False)
     root = tmp_path / "Hindsight Desktop"
     player = root / "Hindsight.exe"
     data = root / "Hindsight_Data"
@@ -25,6 +26,13 @@ def test_windows_player_paths_and_fingerprints(tmp_path):
     reader = resources.parent / "jersey-ocr.exe"
     reader.write_bytes(b"ocr")
     assert bench.build_hashes(player)["Hindsight_Data/Backend/_internal/jersey-ocr.exe"] == bench.file_hash(reader)
+    monkeypatch.setenv("HINDSIGHT_BENCHMARK_ATHLETE", str(tmp_path))
+    (tmp_path / "Varsity.bytes").write_bytes(b"mesh")
+    with pytest.raises(ValueError, match="Folds"):
+        bench.build_hashes(player)
+    folds = tmp_path / "Folds.bytes"
+    folds.write_bytes(b"folds")
+    assert bench.build_hashes(player)["Athlete/Folds.bytes"] == bench.file_hash(folds)
 
 
 def case(tmp_path, name="a", *, game="game", split="development", data=None):

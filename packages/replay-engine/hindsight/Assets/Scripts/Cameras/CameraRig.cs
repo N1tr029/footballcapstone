@@ -351,13 +351,13 @@ namespace Hindsight.Cameras
             float aspect = Mathf.Clamp(Broadcast.pixelWidth/(float)Mathf.Max(1,Broadcast.pixelHeight),.55f,3f);
             // Leave room below the QB for the backfield, and above the
             // safeties for developing routes. Narrow split panes dolly back.
-            const float fov = 42f;
+            const float fov = 41f;
             float fit = formationWidth / (Mathf.Tan(.5f*fov*Mathf.Deg2Rad)*aspect);
             float formation = Mathf.Clamp(fit,Mathf.Max(18f,backfieldDepth+11.5f),30f);
             float trailing = Mathf.Lerp(formation,Mathf.Clamp(12f/aspect,11.7f,19f),live*.67f + pursuit*.33f);
             trailing = (trailing+.43f*flight)*offenseZoom;
-            float height = Mathf.Max(4.1f,trailing*Mathf.Lerp(.50f,.555f,pursuit)+offenseHeight);
-            float offset = Mathf.Lerp(1.7f,3.3f,live);
+            float height = Mathf.Max(4.1f,trailing*Mathf.Lerp(.55f,.515f,pursuit)+offenseHeight);
+            float offset = Mathf.Lerp(2.5f,3.1f,live);
             Vector3 eye = new(center.x-direction*trailing,height,center.y-direction*offenseSide);
             Vector3 aim = new(center.x+direction*offset,.76f+.18f*flight,eye.z);
             Broadcast.fieldOfView = fov;
@@ -475,14 +475,7 @@ namespace Hindsight.Cameras
             Broadcast.transform.SetPositionAndRotation(position, Quaternion.LookRotation(look));
         }
 
-        static float AttackDirection(PlayTimeline timeline)
-        {
-            var play = timeline?.Play;
-            if (play == null) return 1f;
-            if (play.lineOfScrimmage > 0f && play.firstDownLine > 0f && play.lineOfScrimmage != play.firstDownLine)
-                return Mathf.Sign(play.firstDownLine - play.lineOfScrimmage);
-            return play.provenance?.mirrored == true ? -1f : 1f;
-        }
+        static float AttackDirection(PlayTimeline timeline) => timeline?.Play?.DisplayAttackSign ?? 1f;
 
         static Vector2 FocusAt(PlayTimeline timeline, float frame)
         {

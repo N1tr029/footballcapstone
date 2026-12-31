@@ -17,7 +17,7 @@ def test_stacked_possession_flag_changes_score_sign_and_requires_both_digits():
               word("7", .415, .58, .31), word("10", .58, .58, .31)]
     left = word("1st & 10", .35, .29)
     assert scoreboard.parse([*common, left]) == dict(down=1, distance="10", period="2",
-                                                      seconds=807, margin=-3)
+                                                      seconds=807, margin=-3, offenseScore=7, defenseScore=10)
     assert scoreboard.parse([*common, word("3RD AND G", .61, .28)])["margin"] == 3
     assert "margin" not in scoreboard.parse([*common[:-1],left])
 
@@ -28,9 +28,19 @@ def test_row_score_needs_one_possession_marker():
              word(":04", .636), word("3rd", .74), word("&", .77), word("Goal", .8)]
     assert "margin" not in scoreboard.parse(words, strip)
     strip[97:101, 920:990] = (0,210,240)
-    assert scoreboard.parse(words, strip) == dict(down=3, distance="Goal", seconds=4, period="4", margin=-14)
+    assert scoreboard.parse(words, strip) == dict(down=3, distance="Goal", seconds=4, period="4", margin=-14,
+                                                   offenseScore=10, defenseScore=24)
     strip[97:101, 570:640] = (0,210,240)
     assert "margin" not in scoreboard.parse(words, strip)
+
+
+def test_scoreline_requires_agreement_on_both_scores():
+    a = dict(down=2, distance="4", margin=-3, offenseScore=0, defenseScore=3)
+    b = dict(a, offenseScore=14, defenseScore=17)
+    result = scoreboard.consensus({6:a, 12:a}, 30)
+    assert result["hasScores"] and result["offenseScore"] == 0 and result["defenseScore"] == 3
+    partial = scoreboard.consensus({6:a, 12:b}, 30)
+    assert partial["margin"] == -3 and "offenseScore" not in partial and not partial.get("hasScores")
 
 
 def test_conflicting_graphics_and_unsupported_digits_abstain():
@@ -47,6 +57,22 @@ def test_conflicting_graphics_and_unsupported_digits_abstain():
     assert "clock" not in conflict and "margin" not in conflict
 
 
+def test_distance_cell_letter_confusions_still_need_two_matching_frames():
+    reads = {f:scoreboard.parse([word(t, .4)]) for f,t in
+             [(15, "2ND & IO"), (22, "2ND AND 10"), (30, "2ND a IO")]}
+    assert not reads[30]
+    assert scoreboard.consensus(reads,30) == dict(down=2, distance="10", frames=[15,22], hasMargin=False)
+    assert not scoreboard.parse([word("IO", .4)])
+    assert not scoreboard.consensus({**reads, 30:dict(down=2,distance="11")},30)
+
+
+def test_background_subset_matches_full_frame_selection():
+    frames = dict.fromkeys(range(0,120,3))
+    chosen = scoreboard.sample_indices(frames,29.97,92)
+    assert len(chosen) == 3
+    assert scoreboard.sample_indices(dict.fromkeys(chosen),29.97,92) == chosen
+
+
 def test_ocr_uses_distinct_source_frames_through_snap_only(monkeypatch):
     frames = {i:np.full((60,100,3),i,np.uint8) for i in range(40)}
     scanned = []
@@ -59,6 +85,10 @@ def test_ocr_uses_distinct_source_frames_through_snap_only(monkeypatch):
     score = scoreboard.read(frames,30,24)
     assert score["frames"] == scanned and max(scanned) == 24 and len(scanned)==3
     assert not scoreboard.read(frames,30,0)
+    scanned.clear()
+    chosen = scoreboard.sample_indices(frames, 30)
+    subset = {i: frames[i] for i in chosen}
+    assert scoreboard.read(subset, 30, sampled=True)["frames"] == scanned == chosen
 
 
 def formation(dx=-3, dy=0, depth=1, width=26):

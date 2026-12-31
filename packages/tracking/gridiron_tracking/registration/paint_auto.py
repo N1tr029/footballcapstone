@@ -6,6 +6,7 @@ constrain an earlier view without any clicked field points.
 from __future__ import annotations
 
 from collections import Counter,defaultdict
+from functools import cache, partial
 from types import SimpleNamespace
 import subprocess
 import numpy as np
@@ -100,7 +101,7 @@ def _paired_digits(image, line, y1, y2, pitch):
     return image[rows[:, None], centers[:, None] + offsets]
 
 
-def number_candidates(image,boxes=(),native=None, *, require_reference=False):
+def number_candidates(image,boxes=(),native=None, *, require_reference=False, reference_sideline=None):
     import cv2
     from .lines import find_yard_lines
     from ..jerseys import read_crop
@@ -135,7 +136,9 @@ def number_candidates(image,boxes=(),native=None, *, require_reference=False):
     if require_reference:
         # Numerals can only anchor this branch when there is a boundary
         # and a row at a physically plausible depth. Reject before OCR.
-        boundary = far_sideline(image) if len(rows) >= 2 else None
+        if len(rows) < 2:
+            return [], [], lines
+        boundary = reference_sideline() if reference_sideline is not None else far_sideline(image)
         rows = _number_row(rows, boundary, height) if boundary else []
         if len(rows) < 2:
             return [], [], lines
@@ -228,6 +231,12 @@ def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
 
     order=sorted(frames);reference=None;reference_lines=[];row_points=[]
     votes=defaultdict(list);evidence=[];tried=0
+    # Evaluate Hough lazily, only for plausible rows. Keep one result per
+    # sampled index in this shot, including the eventual fixed reference.
+    @cache
+    def sideline_at(frame):
+        return far_sideline(frames[frame])
+
     attempted_offsets = set()
     samples = order[::max(1,round(fps/5))][:45]
     # Give a static, partially obscured number time to become readable.
@@ -249,7 +258,8 @@ def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
                 continue
         frame = samples[i]
         if quick and reference is None:
-            labels,rows,lines=number_candidates(frames[frame],boxes.get(frame,[]),native,require_reference=True)
+            labels,rows,lines=number_candidates(frames[frame],boxes.get(frame,[]),native,
+                                               require_reference=True, reference_sideline=partial(sideline_at,frame))
         else:
             labels,rows,lines=number_candidates(frames[frame],boxes.get(frame,[]),native)
         tried+=1
@@ -257,7 +267,7 @@ def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
             if len(rows)<2 or len(lines)<3:
                 continue
             if not quick:
-                boundary=far_sideline(frames[frame])
+                boundary=sideline_at(frame)
                 if boundary is None:
                     continue
                 rows=_number_row(rows,boundary,frames[frame].shape[0])
@@ -302,7 +312,7 @@ def _calibrate(frames,boxes,fps,native,level,log,*,quick=False):
         if base in attempted_offsets:
             continue
         attempted_offsets.add(base)
-        sideline=far_sideline(frames[reference]);row=np.polyfit(np.array(row_points)[:,0],np.array(row_points)[:,1],1)
+        sideline=sideline_at(reference);row=np.polyfit(np.array(row_points)[:,0],np.array(row_points)[:,1],1)
         results=[]
         specs=[NFL,NCAA,HIGH_SCHOOL]
         if level in ("nfl","college","high_school"):

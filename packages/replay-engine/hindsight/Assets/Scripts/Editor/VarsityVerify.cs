@@ -101,6 +101,32 @@ namespace Hindsight.EditorTools
             Require(!view.Tracked && !body.enabled, "Hide estimates left a visible athlete.");
             playback.ToggleEstimates();
             Require(view.Tracked && body.enabled, "Player did not return after clearing the filter.");
+            Require(t.FilmSnapper>=0 && t.Players[t.FilmSnapper].nflId==film.frames[t.SnapIndex].ball.carrierNflId,
+                "The unlabelled snap carrier did not take the center stance.");
+            int defender=Array.FindIndex(t.Players,x=>x.side=="defense");
+            var id=t.Players[defender].nflId;
+            var raw=Array.Find(film.frames[t.SnapIndex].players,x=>x.nflId==id);
+            foreach(var frame in film.frames)
+            {
+                var player=Array.Find(frame.players,x=>x.nflId==id);
+                if(player==null)continue;
+                player.x=raw.x;player.y=raw.y;player.o=88;player.oSource="from_velocity";
+            }
+            var set=new PlayTimeline(film);
+            Require(Mathf.Abs(Mathf.DeltaAngle(set.PoseFacing(defender,set.SnapIndex),-90))<24 &&
+                set.PlayerOrientation(defender,set.SnapIndex)==88, "Velocity noise turned a set defender or changed the recording.");
+            raw.oSource="measured";
+            var measured=new PlayTimeline(film);
+            Require(Mathf.Abs(Mathf.DeltaAngle(measured.PoseFacing(defender,set.SnapIndex),88))<.01f,
+                "Formation alignment overwrote a measured heading.");
+            raw.oSource="from_velocity";
+            film.provenance=new PlayProvenance { mirrored=true };
+            film.RestoreSourceOrientation();
+            var restored=new PlayTimeline(film);
+            Require(restored.FilmSnapper==t.FilmSnapper && restored.Play.DisplayAttackSign==-1 &&
+                Mathf.Abs(Mathf.DeltaAngle(restored.PoseFacing(defender,restored.SnapIndex),90))<24 &&
+                Mathf.Abs(Mathf.DeltaAngle(restored.PoseFacing(t.FilmSnapper,restored.SnapIndex),-90))<35,
+                "Source orientation reversed the set formation or lost the center.");
         }
 
         static void Require(bool ok, string message)

@@ -14,7 +14,7 @@ import sqlite3
 from statistics import mean
 
 from .audit_tracking_visibility import audit
-from .benchmark_desktop_upload import desktop_paths, file_hash, run
+from .benchmark_desktop_upload import athlete_files, desktop_paths, file_hash, run
 from .compare_tracking_runs import jobs
 
 
@@ -229,7 +229,9 @@ def build_hashes(app):
     reader = resources.parent / "jersey-ocr.exe"
     if windows and reader.is_file():
         files += (reader,)
-    return {path.relative_to(root).as_posix(): file_hash(path) for path in files}
+    result = {path.relative_to(root).as_posix(): file_hash(path) for path in files}
+    result.update({f"Athlete/{path.name}": file_hash(path) for path in athlete_files()})
+    return result
 
 
 def check_inputs(baseline, rows):

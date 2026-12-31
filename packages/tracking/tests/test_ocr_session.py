@@ -96,6 +96,18 @@ def test_jersey_consensus_uses_one_process_across_independent_frames(helper, mon
     assert helper.with_suffix(".starts").read_text().splitlines() == ["stream"]
 
 
+def test_number_panel_prefers_torso_and_preserves_contrast():
+    cv2 = pytest.importorskip("cv2")
+    for background, ink in [((18,18,18),(215,215,215)), ((235,235,235),(20,15,170)),
+                            ((235,235,235),(135,45,12)), ((240,235,240),(24,24,24))]:
+        crop = np.full((100,110,3),background,np.uint8)
+        assert jerseys._number_panel(crop,200) is None
+        cv2.putText(crop,"28",(34,68),cv2.FONT_HERSHEY_SIMPLEX,1.1,ink,4)
+        quality, digits = jerseys._number_panel(crop,200)
+        image = jerseys._panel_crop(digits)
+        assert quality>12 and image.min()<20 and image[0].min()==255
+
+
 @pytest.mark.parametrize("method", ["paint", "words"])
 def test_field_calibration_shares_and_closes_one_worker_across_frames(helper, monkeypatch, tmp_path, method):
     pytest.importorskip("cv2")

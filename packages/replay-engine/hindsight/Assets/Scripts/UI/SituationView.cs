@@ -253,6 +253,8 @@ namespace Hindsight.UI
                 bool confirmed=score?.Confirmed==true;
                 string status=loading ? "Reading local film…" : confirmed ?
                     $"Scoreboard confirmed on {score.frames.Length} frames" : "No confirmed scoreboard read";
+                if(!loading && score?.ScoresConfirmed==true)
+                    status+=$"   ·   Offense {score.offenseScore}–{score.defenseScore} defense";
                 if(read?.line>0)status+="   ·   Spot estimated from "+(read.lineSource=="formation"?"formation":"field lines");
                 if(manual || dirty)status+="   ·   Your entries take priority";
                 sourceText.text=status;

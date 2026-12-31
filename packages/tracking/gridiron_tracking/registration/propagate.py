@@ -170,6 +170,33 @@ def _stable_perspective(step, width, height):
     return bool(np.isfinite(step).all() and center > 0 and span <= .05 * center)
 
 
+def _checked_frames(frames, keys, measure, *, parallel=True):
+    """Read on the decoder owner, precompute at most two independent checks.
+
+    The video reader and the rolling camera correction are both sequential.
+    Only immutable pixel measurements can run ahead, in bounded space.
+    """
+    import os
+    if not parallel or len(keys) < 5 or os.environ.get("HINDSIGHT_SERIAL_TRACKING") == "1":
+        for k in keys:
+            pixels = frames[k]
+            yield k, pixels, measure(k, pixels)
+        return
+
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+    pending = deque()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for k in keys:
+            pixels = frames[k]
+            pending.append((k, pixels, pool.submit(measure, k, pixels)))
+            if len(pending) == 2:
+                key, image, future = pending.popleft()
+                yield key, image, future.result()
+        for key, image, future in pending:
+            yield key, image, future.result()
+
+
 class PropagatedRegistration:
     """One hand-registered anchor, carried across the whole clip.
 
@@ -470,10 +497,10 @@ class PropagatedRegistration:
         Compare the corrected chain with the independent, unadjusted maps.
         If paint does not corroborate the recovery, leave the chain alone.
         """
-        from .vision import paint_alignment
+        from .vision import _alignment_band, _score_paint
 
         if not self.image_size or len(keys) < 5:
-            return
+            return {}
         center = np.array([self.image_size], dtype=float) / 2
         anchor_x = self.base.to_field(center)[0, 0]
         later = [k for k in keys if k > self.anchor_frame and k in self._H]
@@ -487,27 +514,34 @@ class PropagatedRegistration:
         base_span = footprint(self.base)
         zoom = [abs(np.log(max(.001,footprint(self.at(k)))/max(.001,base_span))) for k in later]
         if max(travel, default=0.) < 15 and max(zoom, default=0.) < .18:
-            return
+            return {}
+        # Generate the band once for both candidate maps. Keep only scalar
+        # scores after each comparison, even for a long clip.
+        checks = {k for k, distance, change in zip(later, travel, zoom)
+                  if not (distance < 8 and change < .12)}
+        def measure(k, pixels):
+            return _alignment_band(pixels) if k in checks else None
+
+        baseline_scores, corrected_scores = {}, {}
         residual = np.eye(3)
         updates = {self.anchor_frame: residual}
         recovered = lost = 0
-        for k, distance, scale_change in zip(later, travel, zoom):
-            pixels = frames[k]
+        for k, pixels, band in _checked_frames(frames, later, measure):
             current = Homography(self._H[k] @ residual)
             delta = _stripe_correction(pixels, current, spec)
             if delta is not None:
                 residual = residual @ delta
                 residual = residual / np.linalg.norm(residual[:, 0])
             updates[k] = residual
-            if distance < 8 and scale_change < .12:
+            if band is None:
                 continue
-            baseline = paint_alignment(pixels, self.at(k), spec)
-            corrected = paint_alignment(pixels, Homography(self._H[k] @ residual), spec)
+            baseline = baseline_scores[k] = _score_paint(band, self.at(k), spec)
+            corrected = corrected_scores[k] = _score_paint(band, Homography(self._H[k] @ residual), spec)
             if np.isfinite(baseline) and np.isfinite(corrected):
                 recovered += int(baseline < 3 and corrected >= max(4., 2*baseline))
                 lost += int(baseline >= 3 and corrected < .6*baseline)
         if recovered < 3 or lost:
-            return
+            return baseline_scores
         previous = self.anchor_frame
         for k, correction in updates.items():
             for f in range(previous + 1, k + 1):
@@ -517,6 +551,8 @@ class PropagatedRegistration:
             previous = k
         if log:
             log(f"    camera motion: recovered field stripes across {recovered} weak pan or zoom checks")
+        # At every sampled endpoint the interpolation weight is exactly 1.
+        return corrected_scores
 
     def resnap(self, frames: dict, spec=None, min_score: float = 1.3, log=None, stride=1) -> dict:
         """Pull every frame's map back onto that frame's paint.
@@ -544,17 +580,16 @@ class PropagatedRegistration:
         keys = order[::stride]
         if order and keys[-1] != order[-1]:
             keys.append(order[-1])
-        if stride > 1:
-            self._follow_pan(frames, keys, spec, log)
+        scores = self._follow_pan(frames, keys, spec, log) if stride > 1 else {}
+        maps = {k: self.at(k) for k in keys if k in self._H}
+        def measure(k, pixels):
+            return scores[k] if k in scores else paint_alignment(pixels, maps[k], spec)
+
         corrections = {}
         boundaries = {}
-        for i in keys:
-            h = self.at(i)
-            if h is None:
-                continue
+        for i, pixels, b in _checked_frames(frames, maps, measure, parallel=stride > 1):
+            h = maps[i]
             corrections[i] = np.eye(3)
-            pixels = frames[i]
-            b = paint_alignment(pixels, h, spec)
             if b < 6.0:
                 h2, a = snap_to_paint(pixels, h, spec, rounds=2)
                 before.append(b)

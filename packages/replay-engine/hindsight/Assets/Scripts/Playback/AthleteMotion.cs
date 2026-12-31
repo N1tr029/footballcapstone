@@ -12,6 +12,7 @@ namespace Hindsight.Playback
             public Vector3 Center, Pressure, Ball;
             public bool Unobserved;
             public float Heading, Carry, Reach, Release, ThrowThrough, SnapHand;
+            public bool ReceivingSnap;
         }
 
         public struct Joint
@@ -41,6 +42,7 @@ namespace Hindsight.Playback
             Pitch=a.Pitch+(b.Pitch-a.Pitch)*t, Lead=a.Lead+(b.Lead-a.Lead)*t
         };
         readonly float hz, snap;
+        readonly float rhythm, setDepth;
         readonly bool line;
         public readonly Joint[] Pose = new Joint[15];
         internal struct PushOff
@@ -99,6 +101,8 @@ namespace Hindsight.Playback
             hz = fps;
             snap = snapFrame;
             line = lineman;
+            rhythm = (seed % 23) * .83f;
+            setDepth = (seed % 11) * .01f;
             // Estimate approach and exit velocities over the same duration at
             // every tracking frequency. The player's heading need not match
             // travel direction, especially for a defender in coverage.
@@ -261,6 +265,7 @@ namespace Hindsight.Playback
                 Reach=a.Reach+(b.Reach-a.Reach)*u,
                 Release=a.Release+(b.Release-a.Release)*u,
                 ThrowThrough=a.ThrowThrough+(b.ThrowThrough-a.ThrowThrough)*u,
+                ReceivingSnap=a.ReceivingSnap,
                 SnapHand=a.SnapHand+(b.SnapHand-a.SnapHand)*u
             };
         }
@@ -429,15 +434,20 @@ namespace Hindsight.Playback
             float ready=Clamp(1-(frame-snap)/(.42f*hz));
             // Lower pads into a staggered football stance without dropping
             // every lineman into a deep squat before the snap.
-            float crouch=Clamp((line? .57f:.20f)*ready+.10f*(1-active)+.46f*contact);
+            // Offset the cadence across the formation. Weight shifts affect
+            // the upper body only, leaving both cleats fixed on the field.
+            float set=ready*(1-active);
+            float breath=set*Sin(rhythm+frame/hz*3.65f);
+            float crouch=Clamp((line? .58f:.20f)*ready+setDepth*set+.10f*(1-active)+.46f*contact);
             // Lower the center of mass on entry, then extend the loaded knee
             // on exit. Braking and backpedaling remain different postures.
             float sink=.115f*cut+.071f*move.Brake+.055f*move.Back+.052f*lateral;
             float dip=Math.Min(.153f,sink)*(1-crouch)+.055f+.172f*crouch+.083f*now.SnapHand+.043f*active*(1-Sq(wave));
             float bank=Clamp(move.Bank+.18f*pressure.X,-.39f,.39f);
-            float lean=Clamp(.105f-.195f*move.Back-.09f*lateral+.075f*move.Drive+.24f*now.SnapHand+.70f*crouch+.24f*run+move.Pitch-.2f*pressure.Z,-.19f,.97f);
+            float lean=Clamp(.105f-.195f*move.Back-.09f*lateral+.075f*move.Drive+.24f*now.SnapHand+.70f*crouch+.24f*run+move.Pitch-.2f*pressure.Z+
+                .022f*breath+(line?.14f:0f)*set,-.19f,1.08f);
             float yaw=Clamp((float)Math.Atan2(v.X,Math.Abs(v.Z)+.6f)*.43f,-.52f,.52f);
-            var hips=new Joint(new Vector3(.018f*wave+.044f*move.Cut,1.01f-dip,-.103f*crouch-.052f*move.Brake)-pressure*.044f,
+            var hips=new Joint(new Vector3(.018f*wave+.044f*move.Cut+.014f*breath,1.01f-dip+.006f*breath,-.103f*crouch-.052f*move.Brake)-pressure*.044f,
                 Turn(yaw+.12f*wave,.08f*crouch,bank*.22f));
             Pose[0]=hips;
             float lead=move.Lead*active*(1-contact)*(1-now.Release);
@@ -446,8 +456,9 @@ namespace Hindsight.Playback
             // Fade the gaze at the rear blind spot to avoid a +/-180 flip.
             float look=Clamp((float)Math.Atan2(ball.X,ball.Z),-1.04f,1.04f)
                 *Clamp(2.4f*(1+Unit(new Vector3(ball.X,0,ball.Z)).Z));
+            float scan=set*(line?.055f:.21f)*Sin(rhythm+frame/hz*2.25f);
             Pose[2]=new Joint(Pose[1].At(new Vector3(0,.602f,.025f)),
-                Turn(look*.59f*(1-now.Carry)+.15f*move.Cut+lead,lean*.23f,bank*.27f));
+                Turn(look*.59f*(1-now.Carry)+.15f*move.Cut+lead+scan,lean*.23f,bank*.27f));
 
             for(int s=-1;s<=1;s+=2)
             {
@@ -463,6 +474,14 @@ namespace Hindsight.Playback
                 float inside=s*move.Cut;
                 var wrist=shoulder+new Vector3(s*(.092f-.052f*pump+.177f*cut+.098f*lateral+.094f*inside),
                     -.531f+.293f*run+.18f*pump+.079f*inside,.15f+.28f*pump-.084f*inside);
+                if (set>0)
+                {
+                    // Hands ready for the exchange, or staggered out in
+                    // front of the knees, rather than hanging at the hips.
+                    var readyHand=now.ReceivingSnap ? new Vector3(s*.122f,1.24f+.016f*breath,.48f)
+                        : shoulder+new Vector3(-s*.054f,-.49f+.075f*s*Sin(rhythm),.26f+.04f*breath);
+                    wrist=Vector3.Lerp(wrist,readyHand,set);
+                }
                 var guard=shoulder+new Vector3(-s*.055f,-.075f,.52f);
                 wrist=Vector3.Lerp(wrist,guard,contact);
                 // High and tight, with the right elbow pulled back to the ribs.

@@ -12,6 +12,7 @@ using Windows.Media.Ocr;
 using Windows.Globalization;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
+using System.Threading;
 
 static class JerseyOCR {
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer{MaxJsonLength=24000000};
@@ -19,71 +20,330 @@ static class JerseyOCR {
     static OcrEngine Engine;
     class Request {public string png {get;set;} public bool scoreboard {get;set;}}
     class Hit {public string s; public double x,y,w,h; public int pass;}
-    static IEnumerable<Hit> Read(Bitmap src, int pass, bool captions) {
-        double scale=Math.Min(1.6, (captions?700:new[]{56.0,48.0,64.0}[pass])/src.Height);
-        scale=Math.Min(scale, (OcrEngine.MaxImageDimension-50.0)/Math.Max(src.Width,src.Height));
-        int w=Math.Max(1,(int)Math.Round(scale*src.Width*(captions?1:new[]{1.0,.83,1.10}[pass]))),h=Math.Max(1,(int)Math.Round(scale*src.Height));
-        const int pad=20;
-        int W=w+2*pad,H=h+2*pad;
-        var gray=new byte[W*H];
-        using(var b=new Bitmap(w,h,PixelFormat.Format32bppArgb)){
-            using(var g=Graphics.FromImage(b))g.DrawImage(src,new Rectangle(0,0,w,h));
-            var d=b.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
-            var pix=new byte[d.Stride*h];
-            Marshal.Copy(d.Scan0,pix,0,pix.Length);
-            b.UnlockBits(d);
-            for(int i=0;i<gray.Length;i++)gray[i]=255;
-            int sum=0;
-            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
-                int i=y*d.Stride+x*4;
-                int v=(pix[i]*29+pix[i+1]*150+pix[i+2]*77)>>8;
-                sum+=v;
-                gray[(y+pad)*W+x+pad]=(byte)v;
-            }
-            int mean=sum/(w*h);
-            for(int y=pad;y<h+pad;y++)for(int x=pad;x<w+pad;x++){
-                int i=y*W+x; int v=gray[i];
-                if (pass==0) gray[i]=(byte)(mean<128?255-v:v);
-                else if(pass==1)gray[i]=(byte)(mean<128?(v>Math.Min(210,mean+48)?0:255):(v<mean-48?0:255));
-                else gray[i]=(byte)Math.Max(0,Math.Min(255,(mean<128 ? (mean+42-v) : (v-mean+42))*4+128));
-            }
-        }
-        using(var b=new SoftwareBitmap(BitmapPixelFormat.Gray8,W,H))
+    // Read one packed grayscale buffer. WinRT supplies boxes without posteriors.
+    static OcrResult Recognize(byte[] pixels, int width, int height) {
+        if(width>OcrEngine.MaxImageDimension || height>OcrEngine.MaxImageDimension)
+            throw new ArgumentOutOfRangeException("image size");
+        using(var bitmap=new SoftwareBitmap(BitmapPixelFormat.Gray8,width,height))
         using(var writer=new DataWriter()){
-            writer.WriteBytes(gray);
-            using(var reader=DataReader.FromBuffer(writer.DetachBuffer())) b.CopyFromBuffer(reader.ReadBuffer((uint)gray.Length));
-            var op=Engine.RecognizeAsync(b);
-            while(op.Status==Windows.Foundation.AsyncStatus.Started)System.Threading.Thread.Sleep(1);
-            var result=op.GetResults();
-            foreach(var line in result.Lines){
-                if(Environment.GetEnvironmentVariable("HINDSIGHT_OCR_DEBUG")=="1")Console.Error.WriteLine(pass+" "+line.Text);
-                var words=line.Words.ToList();
-                for(int k=0;k<words.Count;k++){
-                    var word=words[k];
-                    var rect=word.BoundingRect;
-                    string s=word.Text;
-                    double x=rect.X,y=rect.Y,r=rect.Right,bot=rect.Bottom;
-                    if(captions){
-                        s=line.Text;
-                        foreach(var q in words){var qr=q.BoundingRect;x=Math.Min(qr.X,x);r=Math.Max(qr.Right,r);y=Math.Min(qr.Y,y);bot=Math.Max(bot,qr.Bottom);}
-                        k=words.Count;
-                    }else{
-                        if(k+1<words.Count && s.Length==1 && words[k+1].Text.Length==1){
-                            var next=words[k+1].BoundingRect;
-                            if(next.X-r<Math.Max(rect.Height,next.Height) && Math.Abs(y-next.Y)<rect.Height*.45 && Number.IsMatch(s+words[k+1].Text)){
-                                s+=words[++k].Text;r=next.Right;bot=Math.Max(bot,next.Bottom);
-                            }
-                        }
-                        var m=Number.Match(s);
-                        if(!m.Success || !m.Value.Any(char.IsDigit))continue;
-                        s=m.Value.Replace('O','0').Replace('I','1').Replace('l','1').Replace('Z','2');
-                    }
-                    x=Math.Max(0,(x-pad)/w);y=Math.Max(0,(y-pad)/h);
-                    r=Math.Min(1,(r-pad)/w);bot=Math.Min(1,(bot-pad)/h);
-                    if(r>x&&bot>y)yield return new Hit{s=s,x=x,y=y,w=r-x,h=bot-y,pass=pass};
-                }
+            writer.WriteBytes(pixels);
+            bitmap.CopyFromBuffer(writer.DetachBuffer());
+            var op=Engine.RecognizeAsync(bitmap);
+            using(var signal=new ManualResetEventSlim()){
+                op.Completed=(action,status)=>signal.Set();
+                signal.Wait();
+            }
+            try{return op.GetResults();}finally{op.Close();}
+        }
+    }
+    class Pixels {
+        public int width,height,stride;
+        public byte[] bytes;
+        public Pixels(Bitmap b) {
+            width=b.Width;height=b.Height;
+            var bits=b.LockBits(new Rectangle(0,0,width,height),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+            try{
+                stride=bits.Stride;
+                if(stride<=0)throw new ArgumentException("row order");
+                bytes=new byte[stride*height];
+                Marshal.Copy(bits.Scan0,bytes,0,bytes.Length);
+            }finally{b.UnlockBits(bits);}
+        }
+        public byte[] Luma(){
+            byte[] result=new byte[width*height];
+            for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                int k=y*stride+x*4;
+                result[y*width+x]=(byte)((bytes[k]*29+bytes[k+1]*150+bytes[k+2]*77+128)>>8);
+            }
+            return result;
+        }
+    }
+    static byte[] Blank(int w,int h){
+        byte[] a=new byte[w*h];
+        for(int i=0;i<a.Length;i++)a[i]=255;
+        return a;
+    }
+    // Bilinear filtering retains thin separators and narrow digit strokes.
+    static void Scale(byte[] src,int sw,int sh,byte[] dst,int dw,int at,int w,int h,byte[] lut){
+        int[] left=new int[w],right=new int[w],alpha=new int[w];
+        for(int x=0;x<w;x++){
+            double u=Math.Min(sw-1,Math.Max(0,(x+.5)*sw/w-.5));
+            left[x]=(int)u;right[x]=Math.Min(sw-1,left[x]+1);
+            alpha[x]=(int)Math.Round(256*(u-left[x]));
+        }
+        for(int y=0;y<h;y++){
+            double v=Math.Min(sh-1,Math.Max(0,(y+.5)*sh/h-.5));
+            int top=(int)v*sw,bottom=Math.Min(top+sw,(sh-1)*sw),beta=(int)Math.Round(256*(v-(int)v));
+            for(int x=0;x<w;x++){
+                int l=left[x], r=right[x], b=alpha[x],a=256-b;
+                int raw=(((src[top+l]*a+src[top+r]*b)*(256-beta)+(src[bottom+l]*a+src[bottom+r]*b)*beta)+32768)>>16;
+                dst[at+y*dw+x]=lut[raw];
             }
         }
+    }
+    static byte[] Levels(int pivot,int contrast,bool reverse){
+        byte[] table=new byte[256];
+        for(int v=0;v<256;v++)table[v]=(byte)Math.Max(0,Math.Min(255,128+(reverse?-1:1)*(v-pivot)*contrast));
+        return table;
+    }
+    static double Overlap(Hit a,Hit b){
+        double w=Math.Max(0,Math.Min(a.x+a.w,b.x+b.w)-Math.Max(a.x,b.x));
+        double h=Math.Max(0,Math.Min(a.y+a.h,b.y+b.h)-Math.Max(a.y,b.y));
+        return w*h/Math.Max(1e-8,Math.Min(a.h*a.w,b.h*b.w));
+    }
+    // Reconcile word boxes by location, never by token alone. A clock,
+    // score and distance may legitimately repeat a number in one frame.
+    static bool Covers(Hit a,Hit b){
+        double dy=Math.Abs(a.y+a.h/2-b.y-b.h/2);
+        return Overlap(a,b)>.55 || (dy<Math.Max(a.h,b.h)*.84 &&
+            Math.Abs(a.x+a.w/2-b.x-b.w/2)<Math.Min(a.w,b.w)*.45 &&
+            Math.Abs(a.h-b.h)<.4*Math.Max(a.h,b.h));
+    }
+    static string Captions(Pixels src) {
+        var luma=src.Luma();
+        bool lightText=luma.Average(b=>(double)b)<138;
+        var words=new List<Hit>();
+        for(int pass=0;pass<2;pass++){
+            // One compact pass for large score figures and one contrast
+            // pass at ordinary aspect ratio for the smaller type.
+            double scale=Math.Min((pass==0?162.0:188.0)/src.height,1800.0/src.width);
+            int w=(int)Math.Max(1,Math.Round(src.width*scale*(pass==0?.82:1)));
+            int h=(int)Math.Max(1,Math.Round(src.height*scale)),stride=w+40;
+            byte[] buf=Blank(stride,h+40);
+            var lut=pass==0?Levels(127,1,lightText):Levels(lightText?163:92,3,lightText);
+            Scale(luma,src.width,src.height,buf,stride,20*stride+20,w,h,lut);
+            foreach(var line in Recognize(buf,stride,h+40).Lines)
+                foreach(var word in line.Words){
+                    var rect=word.BoundingRect;
+                    double x=Math.Max(0,(rect.X-20)/w),y=Math.Max(0,(rect.Y-20)/h);
+                    double r=Math.Min(1,(rect.Right-20)/w),d=Math.Min(1,(rect.Bottom-20)/h);
+                    if(r>x&&d>y)words.Add(new Hit{s=word.Text,x=x,y=y,w=r-x,h=d-y,pass=pass});
+                }
+        }
+        var results=new List<object>();
+        var outputs=new List<Hit>();
+        foreach(var word in words.OrderByDescending(o=>o.pass)){
+            if(outputs.Any(q=>q.pass!=word.pass && Covers(q,word)))continue;
+            var neighbors=words.Where(q=>q.pass!=word.pass && Covers(q,word)).ToList();
+            bool agrees=neighbors.Any(q=>q.s==word.s);
+            if(!agrees && neighbors.Any(q=>q.s.All(Char.IsDigit)) && Regex.IsMatch(word.s,@"^[IOlZS]+$"))continue;
+            outputs.Add(word);
+            results.Add(new{text=word.s,confidence=agrees?.90:.67,word.x,word.y,width=word.w,height=word.h});
+        }
+        return Json.Serialize(results);
+    }
+    sealed class Region {
+        public Rectangle rect;
+        public int family;
+        public byte[] plane, levels;
+    }
+    const int CellW=108,CellH=62;
+    // Find character-sized connected components and combine neighbouring
+    // digits before OCR. A partial two-digit number can resemble a single.
+    static IEnumerable<Region> Locate(byte[] plane,int w,int h,int family,int cut,int span){
+        var seen=new bool[plane.Length];
+        var queue=new int[plane.Length];
+        var rects=new List<Rectangle>();
+        for(int i=0;i<plane.Length;i++){
+            if(seen[i]||plane[i]<=cut)continue;
+            int l=i%w,r=l,t=i/w,b=t,head=0,n=1;
+            queue[0]=i;seen[i]=true;
+            while(head<n){
+                int k=queue[head++],x=k%w,y=k/w;
+                l=Math.Min(l,x);r=Math.Max(r,x);b=Math.Max(b,y);
+                int xmin=Math.Max(0,x-1),xmax=Math.Min(w-1,x+1);
+                for(int j=Math.Max(0,y-1);j<=Math.Min(h-1,y+1);j++)
+                    for(int a=xmin;a<=xmax;a++){
+                        int z=j*w+a;
+                        if(!seen[z]&&plane[z]>cut){seen[z]=true;queue[n++]=z;}
+                    }
+            }
+            var box=Rectangle.FromLTRB(l,t,r+1,b+1);
+            double aspect=box.Width/(double)box.Height,fill=n/(double)(box.Width*box.Height);
+            if(box.Height>=.21*h&&box.Height<.73*h&&t+box.Height*.5<.74*h&&
+               aspect>.14&&aspect<2.3&&fill>.22&&fill<.97)rects.Add(box);
+        }
+        var levels=Levels(cut,Math.Max(1,(int)Math.Round(255.0/span)),true);
+        rects.Sort((a,b)=>a.Left.CompareTo(b.Left));
+        for(int i=0;i<rects.Count;i++){
+            var box=rects[i];
+            for(int j=i+1;j<rects.Count;j++){
+                var q=rects[j];
+                if(q.Left-box.Right>.40*box.Height)break;
+                if(q.Left<box.Left+box.Width*.5 || q.Height<box.Height*.65 || q.Height>box.Height*1.55 ||
+                   Math.Abs(box.Top+box.Height*.5-q.Top-q.Height*.5)>.30*box.Height||
+                   q.Right-box.Left>box.Height*2.35)continue;
+                box=Rectangle.Union(box,q);rects.RemoveAt(j);break;
+            }
+            if(Math.Abs((box.X+.5*box.Width)/w-.5)>.30 || box.Height<.245*h ||
+               box.Width<.18*w||box.Width<.33*box.Height || box.Left<=0 || box.Right>=w)continue;
+            yield return new Region{rect=box,family=family,plane=plane,levels=levels};
+        }
+    }
+    static byte[] Extract(Region region,int stride){
+        var src=region.plane;
+        var a=region.rect;
+        var crop=new byte[a.Width*a.Height];
+        for(int j=0;j<a.Height;j++)System.Buffer.BlockCopy(src,(a.Y+j)*stride+a.X,crop,j*a.Width,a.Width);
+        return crop;
+    }
+    // Place several differently sized, sheared or lightened variants in
+    // separate cells. One WinRT request handles the entire crop.
+    static void Pack(byte[] sheet,int stride,int row,int col,byte[] crop,Region area,
+                     int targetHeight,double ratio,double shear,bool thin){
+        int width=Math.Max(1,(int)Math.Round(Math.Min(CellW-18,targetHeight*ratio*area.rect.Width/area.rect.Height)));
+        int height=targetHeight;
+        int sx=col*CellW+(CellW-width)/2,sy=row*CellH+(CellH-height)/2;
+        var tile=new byte[width*height];
+        Scale(crop,area.rect.Width,area.rect.Height,tile,width,0,width,height,area.levels);
+        for(int j=0;j<height;j++){
+            int offset=(sy+j)*stride+sx+(int)Math.Round(shear*(j-.5*height));
+            for(int i=0;i<width;i++){
+                int k=j*width+i;
+                byte val=tile[k];
+                if(thin){
+                    if(i==0||j==0||i+1==width||j+1==height)val=255;
+                    else for(int y=k-width;y<=k+width;y+=width)
+                        val=Math.Max(val,Math.Max(Math.Max(tile[y-1],tile[y]),tile[y+1]));
+                }
+                sheet[offset+i]=val;
+            }
+        }
+    }
+    // Veto a proposed number when the source shows more closed counters
+    // than its glyphs can contain. Require the contradiction at two
+    // contrasts. Blur can hide a loop, so never require a minimum count.
+    // A slashed zero can have two separate enclosed spaces.
+    static bool ExcessCounters(byte[] ink,int w,int h,string text){
+        int limit=text.Sum(c=>(c=='8'||c=='0')?2:"469".Contains(c)?1:0);
+        var seen=new bool[ink.Length];
+        var queue=new int[ink.Length];
+        foreach(int threshold in new[]{128,160}){
+            Array.Clear(seen,0,seen.Length);
+            int holes=0;
+            for(int i=0;i<ink.Length;i++){
+                if(seen[i]||ink[i]<threshold)continue;
+                int head=0,n=1;
+                bool border=false;
+                queue[0]=i;seen[i]=true;
+                while(head<n){
+                    int k=queue[head++],x=k%w,y=k/w;
+                    if(x==0||x==w-1||y==0||y==h-1)border=true;
+                    for(int j=Math.Max(0,y-1);j<=Math.Min(h-1,y+1);j++)
+                        for(int a=Math.Max(0,x-1);a<=Math.Min(w-1,x+1);a++){
+                            int v=j*w+a;
+                            if(!seen[v]&&ink[v]>=threshold){seen[v]=true;queue[n++]=v;}
+                        }
+                }
+                if(!border&&n>=Math.Max(12,ink.Length*.005))holes++;
+            }
+            if(holes<=limit)return false;
+        }
+        return true;
+    }
+    // Isolated panels already have a quiet margin. Reject clipped digits.
+    static string Panel(Pixels src,byte[] light){
+        int w=src.width,h=src.height;
+        int left=w,top=h,right=-1,bottom=-1,black=0;
+        for(int i=0;i<light.Length;i++){
+            int k=(i/w)*src.stride+(i%w)*4;
+            if(src.bytes[k]!=src.bytes[k+1]||src.bytes[k]!=src.bytes[k+2])return null;
+            if(light[i]>=145)continue;
+            int x=i%w,y=i/w;
+            if(x<w*.09||x>w*.91||y<h*.09||y>h*.91)return null;
+            left=Math.Min(left,x);right=Math.Max(right,x);
+            top=Math.Min(top,y);bottom=Math.Max(bottom,y);black++;
+        }
+        if(black==0)return "[]";
+        var box=Rectangle.FromLTRB(left,top,right+1,bottom+1);
+        int a=box.Width,b=box.Height;
+        if(b<h*.22||a<.2*b||a>2.4*b||black<a*b*.13||black>a*b*.85)return "[]";
+        var region=new Region{plane=light,rect=box};
+        var crop=Extract(region,w);
+        var luts=new[]{Levels(128,1,false),Levels(155,2,false),Levels(200,2,false)};
+        double[] aspects={.75,.95,1.12,1.32};
+        int stride=CellW*aspects.Length;
+        var sheet=Blank(stride,CellH*luts.Length);
+        for(int i=0;i<luts.Length;i++){
+            region.levels=luts[i];
+            for(int j=0;j<aspects.Length;j++)Pack(sheet,stride,i,j,crop,region,34,aspects[j],0,false);
+        }
+        var votes=new Dictionary<string,HashSet<int>>();
+        foreach(var line in Recognize(sheet,stride,CellH*luts.Length).Lines)
+        foreach(var word in line.Words){
+            var rect=word.BoundingRect;
+            int row=(int)((rect.Y+rect.Height*.5)/CellH),col=(int)((rect.X+rect.Width*.5)/CellW);
+            if(row>=luts.Length||col>=aspects.Length||rect.X<col*CellW||rect.Right>(col+1)*CellW||
+               rect.Height<22||rect.Height>CellH*.78||!Regex.IsMatch(word.Text,@"^[0-9]{1,2}$"))continue;
+            int span=(int)Math.Round(Math.Min(CellW-18,34*aspects[col]*a/b));
+            if(rect.Width<span*.65||rect.Width>span*1.25)continue;
+            if(!votes.ContainsKey(word.Text))votes[word.Text]=new HashSet<int>();
+            votes[word.Text].Add(row*aspects.Length+col);
+        }
+        if(Environment.GetEnvironmentVariable("HINDSIGHT_OCR_DEBUG")=="1")
+            Console.Error.WriteLine("panel "+String.Join(" ",votes.Select(k=>k.Key+"@"+String.Join(",",k.Value))));
+        if(votes.Count==0)return "[]";
+        var winner=votes.OrderByDescending(v=>v.Value.Count).First();
+        int count=winner.Value.Count, support=winner.Value.Select(k=>k/aspects.Length).Distinct().Count();
+        if(count<2||count<votes.Sum(q=>q.Value.Count)*.75 || (support<2 && count<3))return "[]";
+        if(ExcessCounters(crop,a,b,winner.Key))return "[]";
+        return Json.Serialize(new[]{new{number=int.Parse(winner.Key),confidence=support>1?.82:.68,
+                  x=(double)left/w,y=(double)top/h,width=(double)a/w,height=(double)b/h}});
+    }
+    static string Jerseys(Pixels src){
+        int w=src.width,h=src.height;
+        if(w<16||h<16||w>4*h||w>1600||h>1200)return "[]";
+        var light=src.Luma();
+        var panel=Panel(src,light);
+        if(panel!=null)return panel;
+        var color=new byte[w*h];
+        var dark=new byte[w*h];
+        for(int i=0;i<color.Length;i++){
+            int k=(i/w)*src.stride+(i%w)*4;
+            int b=src.bytes[k],g=src.bytes[k+1],r=src.bytes[k+2];
+            color[i]=(byte)Math.Max(0,r-(b+g)/2);
+            dark[i]=(byte)(255-light[i]);
+        }
+        var regions=Locate(color,w,h,0,40,85).Concat(Locate(light,w,h,1,103,70))
+            .Concat(Locate(color,w,h,2,70,120)).Concat(Locate(light,w,h,3,136,90))
+            .Concat(Locate(dark,w,h,4,190,80)).Take(8).ToList();
+        if(regions.Count==0)return "[]";
+        const int variants=6;
+        int stride=CellW*variants;
+        var sheet=Blank(stride,CellH*regions.Count);
+        for(int i=0;i<regions.Count;i++){
+            var a=regions[i];
+            var crop=Extract(a,w);
+            Pack(sheet,stride,i,0,crop,a,31,.87,0,true);
+            Pack(sheet,stride,i,1,crop,a,30,1.10,0,true);
+            Pack(sheet,stride,i,2,crop,a,28,1.40,0,true);
+            Pack(sheet,stride,i,3,crop,a,35,1.50,.15,true);
+            Pack(sheet,stride,i,4,crop,a,34,1.35,0,false);
+            Pack(sheet,stride,i,5,crop,a,38,.86,-.20,true);
+        }
+        var hits=new List<Hit>();
+        foreach(var line in Recognize(sheet,stride,CellH*regions.Count).Lines)
+        foreach(var word in line.Words){
+            var s=word.Text;
+            var b=word.BoundingRect;
+            int row=(int)((b.Y+b.Height*.5)/CellH),col=(int)((b.X+b.Width*.5)/CellW);
+            if(row>=regions.Count||col>=variants||b.X<col*CellW||b.Right>(col+1)*CellW||
+               b.Height<15||b.Height>CellH*.80||!Regex.IsMatch(s,@"^[0-9]{1,2}$"))continue;
+            var box=regions[row].rect;
+            if(s.Length==1 && (box.Width>box.Height*.89 || box.Top<=.035*h))continue;
+            hits.Add(new Hit{s=s,pass=row*variants+col,x=box.Left/(double)w,y=box.Top/(double)h,w=box.Width/(double)w,h=box.Height/(double)h});
+        }
+        if(Environment.GetEnvironmentVariable("HINDSIGHT_OCR_DEBUG")=="1")
+            Console.Error.WriteLine(String.Join(" ",hits.Select(v=>v.s+"@"+v.pass)));
+        var groups=hits.GroupBy(v=>v.s).OrderByDescending(g=>g.Count()).ToList();
+        if(groups.Count==0)return "[]";
+        var best=groups[0].First();
+        int count=groups[0].Where(q=>Overlap(q,best)>.65).Select(v=>v.pass).Distinct().Count();
+        if(count<2 || count<hits.Count*.75 || (best.s.Length==1 && count<5))return "[]";
+        // Transform consistency is a crop quality signal. The tracker
+        // establishes identity using agreement across independent frames.
+        return Json.Serialize(new[]{new{number=int.Parse(best.s),confidence=count>=4?.82:.70,
+                    best.x,best.y,width=best.w,height=best.h}});
     }
     static string Run(string line){
         try{
@@ -99,20 +359,8 @@ static class JerseyOCR {
             }
             using(var stream=new MemoryStream(pngBytes))
             using(var src=new Bitmap(stream)){
-                var results=new List<object>();
-                var found=new List<Hit>();
-                for(int p=0;p<3;p++){
-                    found.AddRange(Read(src,p,req.scoreboard));
-                    if(found.GroupBy(a=>a.s).Any(g=>g.Select(v=>v.pass).Distinct().Count()>1))break;
-                }
-                // Windows provides no calibrated confidence. Encode support across contrast passes.
-                foreach(var g in found.GroupBy(a=>a.s)){
-                    var a=g.First();
-                    double confidence=g.Select(q=>q.pass).Distinct().Count()>1?.90:.67;
-                    if(req.scoreboard)results.Add(new{text=a.s,confidence,a.x,a.y,width=a.w,height=a.h});
-                    else results.Add(new{number=int.Parse(a.s),confidence,a.x,a.y,width=a.w,height=a.h});
-                }
-                return Json.Serialize(results);
+                var image=new Pixels(src);
+                return req.scoreboard ? Captions(image) : Jerseys(image);
             }
         }catch(Exception e){Console.Error.WriteLine(e.Message);return "[]";}
     }

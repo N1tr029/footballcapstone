@@ -367,6 +367,17 @@ namespace Hindsight.Playback
             }
 
             Vector3 position = TrackedBall(frame);
+            // A carrier-derived location is a body center. Draw only this
+            // proxy at the snap hand until release, leaving optical samples
+            // and the original ball path intact.
+            int center=Timeline.FilmSnapper;
+            if (center>=0 && frame<Timeline.SnapIndex+1 && ShowPlayer(center,frame) &&
+                Timeline.Play.frames[Mathf.Clamp(Mathf.FloorToInt(frame),0,Timeline.FrameCount-1)].ball is BallState sampleBall &&
+                sampleBall.dataOrigin=="carrier" && sampleBall.carrierNflId==Timeline.Players[center].nflId)
+            {
+                var hand=views[center].transform.TransformPoint(new Vector3(.085f,ballGroundHeight,.68f));
+                position=Vector3.Lerp(hand,position,Mathf.Clamp01(frame-Timeline.SnapIndex));
+            }
             // Derive the tangent from adjacent tracking samples instead of whichever
             // render happened last. Playback direction cannot reverse a spiral.
             float sample = dead ? Timeline.DeadBallIndex - .5f : frame;

@@ -173,7 +173,8 @@ def read_crop(crop, executable=None, native=None):
     import cv2
     import numpy as np
 
-    executable=executable or shutil.which("tesseract")
+    if not native:
+        executable=executable or shutil.which("tesseract")
     if (not executable and not native) or crop.size==0:
         return []
     crop=cv2.resize(crop,None,fx=max(1.,160/crop.shape[0]),fy=max(1.,160/crop.shape[0]))
@@ -240,6 +241,66 @@ def _overlay_rows(samples):
     return mask
 
 
+def _number_panel(torso, height):
+    """Locate adjacent glyphs or a connected number on a visible torso.
+
+    The detection box also includes the helmet, legs and raised arms. Rank
+    glyphs by size and centrality before spending an OCR pass on the crop.
+    """
+    import cv2
+    import numpy as np
+    rows, width = torso.shape[:2]
+    b,g,r = cv2.split(torso)
+    gray = cv2.cvtColor(torso,cv2.COLOR_BGR2GRAY)
+    # Bright numerals on dark cloth and coloured numerals on white cloth.
+    colour = cv2.subtract(r,g)
+    best = None
+    light = (gray>132)&(cv2.absdiff(r,g)<52)
+    channels = [((colour>44)&(cv2.subtract(r,b)>23)&(r>100), colour, False),
+                (light, gray, False)]
+    # Dark blue, green and black ink can have almost no red contrast. Only
+    # search for negative contrast when the crop includes enough light fabric.
+    if np.count_nonzero(light) > .18 * gray.size:
+        channels.append((gray<100, cv2.bitwise_not(gray), True))
+    for ink,channel,fallback in channels:
+        if fallback and best is not None:
+            break
+        _,_,stats,_ = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
+        marks = [(x,y,w,h,n) for x,y,w,h,n in stats[1:].tolist()
+                 if .09*height<=h<=.29*height and .2*h<=w<1.85*h and n>.19*h*w
+                 and .11*height<y+.5*h<.45*height and 0<x<x+w<width and 0<y<y+h<rows]
+        for left in marks:
+            x,y,w,h,n = left
+            for right in marks:
+                u,v,a,bh,m = right
+                if left!=right and not (x<u and -.20*h<u-x-w<.44*h and abs(v-y)<.33*h and abs(h-bh)<.38*h):
+                    continue
+                span = u+a-x
+                center = abs(x+.5*span-.5*width)/width
+                if not (.72*h<span<1.92*h and center<.25):
+                    continue
+                quality = (1-center)*min(1,n/(.48*h*w))*min(1,m/(.48*bh*a))*min(h,bh)
+                if best is None or quality>best[0]:
+                    best = quality, channel[max(min(y,v)-4,0):max(y+h,v+bh)+4,max(x-5,0):u+a+5]
+    return best
+
+
+def _panel_crop(channel):
+    """Normalize contrast and give isolated digits a quiet margin."""
+    import cv2
+    import numpy as np
+    scaled = cv2.resize(channel,(132,120),interpolation=cv2.INTER_CUBIC)
+    lo,hi = np.percentile(scaled,(20,94))
+    ink = np.clip((scaled-lo)*255/max(50,hi-lo),0,255).astype(np.uint8)
+    # Clear the outer margin so detached nameplate fragments do not touch
+    # the number. Leave the interior contours and gaps between digits intact.
+    tile = 255-cv2.resize(ink,(152,120))
+    tile[:11]=tile[-10:]=255
+    tile[:,:11]=tile[:,-10:]=255
+    tile = cv2.copyMakeBorder(tile,40,40,45,45,cv2.BORDER_CONSTANT,value=255)
+    return cv2.cvtColor(tile,cv2.COLOR_GRAY2BGR)
+
+
 def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
     import cv2
     import numpy as np
@@ -271,17 +332,44 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
             sharp=float(cv2.Laplacian(gray,cv2.CV_64F).var())
             # A view would pin the entire HD source frame until OCR finishes.
             tight=image[int(y1+.15*h):int(y1+.47*h),int(x1+.14*w):int(x2-.14*w)]
-            candidates[pid].append((sharp*np.sqrt(w*h),frame,crop.copy(),tight.copy(),ya/height,yb/height))
+            panel=None
+            if native:
+                body_height=int(y2)-int(y1)
+                top=int(y1)+int(.04*body_height)
+                bottom=int(y1)+int(.56*body_height)
+                panel=_number_panel(image[top:bottom,int(x1):int(x2)],body_height)
+                if panel:
+                    ya=top
+            candidates[pid].append((sharp*np.sqrt(w*h),frame,crop.copy(),tight.copy(),ya/height,yb/height,panel))
     bands = _overlay_rows(samples)
     blocked = 0
     for pid, entries in candidates.items():
-        keep = [(score, f, crop, tight) for score,f,crop,tight,a,b in entries
+        keep = [(score, f, crop, tight,panel) for score,f,crop,tight,a,b,panel in entries
                 if not bands[int(a*90):int(b*90)+1].any()]
         blocked += len(entries)-len(keep)
         candidates[pid] = keep
     candidates = {pid: entries for pid, entries in candidates.items() if entries}
     observations={};accepted={}
     def read_player(choices, engine):
+        # Prioritize promising chest panels across distinct source frames.
+        # Nearby frames can reveal a digit briefly as the player turns.
+        panels=sorted(((panel[0],f,panel[1]) for _,f,_,_,panel in choices if panel),reverse=True)
+        choices=[row[:4] for row in choices]
+        selected=[]
+        result=[]
+        for quality,frame,channel in panels:
+            if quality<12 or len(selected)>=max_crops-2:
+                break
+            if any(abs(frame-f)<fps*.095 for f in selected):
+                continue
+            selected.append(frame)
+            try:
+                readings=read_crop(_panel_crop(channel),executable,engine)
+            except (OSError,subprocess.TimeoutExpired,ValueError):
+                continue
+            result.extend({**r,"frame":frame} for r in readings)
+            if consensus(result):
+                break
         # A sharp but unreadable pre-snap pose must not consume every sample.
         # Reserve crops across the entire observed lifetime, including later backs.
         first=min(f for _,f,_,_ in choices);last=max(f for _,f,_,_ in choices)
@@ -292,8 +380,6 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
                 bins[bucket]=choice
         diverse=sorted(bins.values(),key=lambda r:r[0],reverse=True)
         remaining=sorted(choices,key=lambda r:r[0],reverse=True)
-        selected=[]
-        result=[]
         for _,frame,crop,tight in diverse+remaining:
             if any(abs(frame-f)<fps*.24 for f in selected):
                 continue
@@ -303,7 +389,7 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
             except (OSError,subprocess.TimeoutExpired,ValueError):
                 readings=[]
             result.extend({**r,"frame":frame} for r in readings)
-            if len(selected)>=max_crops:
+            if len(selected)>=max_crops or (engine and not result and len(selected)>=3):
                 break
         # When at least two frames agree but a competing read prevents
         # confirmation, seek independent nearby views of the same number.
@@ -316,13 +402,15 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
             # Give tied hypotheses equal access to the remaining crop budget.
             seen = {f for votes in support.values() if len(votes) >= 2 for f in votes}
             if seen:
+                panels_by_frame=dict((f,ch) for _,f,ch in panels)
                 extra=0
                 for _,frame,crop,tight in sorted(remaining, key=lambda v:min(abs(v[1]-f) for f in seen)):
                     if min(abs(frame-f) for f in seen) > fps*.65 or any(abs(frame-f)<fps*.095 for f in selected):
                         continue
                     selected.append(frame)
                     try:
-                        readings=read_crop(crop,executable,engine)
+                        image = _panel_crop(panels_by_frame[frame]) if frame in panels_by_frame else crop
+                        readings=read_crop(image,executable,engine)
                     except (OSError,subprocess.TimeoutExpired,ValueError):
                         readings=[]
                     result.extend({**r,"frame":frame} for r in readings)
@@ -374,7 +462,8 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log):
                 accepted.pop(pid,None)
     for pid,result in accepted.items():
         track.roster[pid].num=result["number"]
-    track.meta["jerseys"]={"available":True,"method":("Apple Vision" if native else "Tesseract")+"; agreement across at least three independent frames",
+    method = ("Windows OCR" if sys.platform=="win32" else "Apple Vision") if native else "Tesseract"
+    track.meta["jerseys"]={"available":True,"method":method+"; agreement across at least three independent frames",
         "accepted":accepted,"observations":observations,"overlayCropsSkipped":blocked,"note":"OCR estimates; conflicting or unreadable jerseys remain unknown."}
     log(f"    jerseys: {len(accepted)}/{len(track.roster)} agreed across multiple frames")
     return accepted

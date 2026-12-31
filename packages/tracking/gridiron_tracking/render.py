@@ -927,14 +927,17 @@ def _ball(spec: ClipSpec, track: PlayTrack, frames, reg, fps, offset: int, log,
         # learned candidate. Keep missing portions unknown, including after catch.
         if observations:
             bt = ballmod.BallTrack(image_observations=observations,
-                                   method="isolated brown object, camera-compensated sustained flight")
+                                   method="isolated colour or moving silhouette, camera-compensated flight")
+            # Occlusion inside a flight is not possession. Between distinct
+            # flights (e.g. shotgun snap and pass), keep carrier evidence.
+            airborne = [(group[0].frame, group[-1].frame) for group in flights if group]
             for f in track.frames:
                 src = int(round(f.t * fps)) + offset
                 point = observations.get(src)
                 if point:
                     x, y = point["field"]
                     bt.samples.append(ballmod.BallSample(f.t, x, y, "detected", point["confidence"]))
-                elif f.t in carrier_xy and not min(observations)<=src<=max(observations):
+                elif f.t in carrier_xy and not any(a <= src <= b for a,b in airborne):
                     x,y=carrier_xy[f.t]
                     bt.samples.append(ballmod.BallSample(f.t,x,y,"carrier"))
                 else:
@@ -1082,7 +1085,7 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
     res.timings["decode"] = round(time.perf_counter() - start, 3)
     try:
         from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="hindsight-flight") as pool:
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="hindsight-analysis") as pool:
             return _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool)
     finally:
         if hasattr(frames, "close"):
@@ -1227,6 +1230,17 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
         else:
             log(f"    automatic snap: unknown — {snap_estimate.reason}")
 
+    # The scoreboard needs only the original snap window. Materialize the
+    # selected references on the decoder thread so the worker never seeks
+    # or evicts frames from the shared video cache during tracking.
+    score_job = None
+    if fast and pool and os.environ.get("HINDSIGHT_SERIAL_TRACKING") != "1":
+        from .scoreboard import read, sample_indices
+        snapshots = {i: frames[i] for i in sample_indices(frames, fps, spec.snap_frame)}
+        if len(snapshots) > 1:
+            score_job = pool.submit(read, snapshots, fps, spec.snap_frame, sampled=True)
+            res.stages["scoreboard"] = "parallel"
+
     by_index = {i: boxes.get(f, []) for i, f in enumerate(ordered)}
 
     class _Seq:
@@ -1358,7 +1372,9 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
     timed_stage("verification")
     if automatic_identity:
         from .scoreboard import read
-        out.track.meta["scoreboard"] = read(frames, fps, spec.snap_frame, log)
+        # Report only the wait which remains after identity and verification.
+        out.track.meta["scoreboard"] = (score_job.result() if score_job is not None
+                                        else read(frames, fps, spec.snap_frame, log))
         timed_stage("scoreboard")
     if spec.track.ball or spec.track.ball_motion or spec.track.carrier:
         try:

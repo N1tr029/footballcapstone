@@ -5,6 +5,7 @@ Example:
         "runs/demo/Hindsight Desktop.app" film.mp4 runs/fresh-nfl
 Creates a new local library. The user library and original film are not modified.
 On Windows pass Hindsight.exe or its containing folder in place of the .app.
+Set HINDSIGHT_BENCHMARK_ATHLETE to use the launcher's local detail pair.
 """
 import argparse
 import hashlib
@@ -43,8 +44,20 @@ def desktop_paths(app):
     return root / "MacOS/Hindsight", root / "Resources/Data", root / "Resources/Backend/HindsightBackend"
 
 
+def athlete_files():
+    folder = os.environ.get("HINDSIGHT_BENCHMARK_ATHLETE")
+    if not folder:
+        return ()
+    files = tuple(Path(folder).resolve() / name for name in ("Varsity.bytes", "Folds.bytes"))
+    if not all(path.is_file() for path in files):
+        raise ValueError("The athlete override needs both Varsity.bytes and Folds.bytes")
+    return files
+
+
 def run(app, film, directory, timeout, verify_shots=False):
     player, _, backend = desktop_paths(app)
+    models = athlete_files()
+    model_args = ["-hindsightAthlete", str(models[0].parent)] if models else []
     if not all(p.is_file() for p in (backend, player, film)):
         raise ValueError("A packaged Mac or Windows desktop app and a source video are required")
     directory.mkdir(parents=True, exist_ok=False)
@@ -80,7 +93,7 @@ def run(app, film, directory, timeout, verify_shots=False):
             env["HINDSIGHT_CHECK_SHOTS"] = str(directory.resolve())
         with (directory / "player.log").open("w") as output:
             process = subprocess.Popen([player, "-screen-width", "1280", "-screen-height", "800",
-                                        "-logFile", viewer, "-hindsightBenchmark", str(port), film],
+                                        "-logFile", viewer, *model_args, "-hindsightBenchmark", str(port), film],
                                        env=env, stdout=output, stderr=subprocess.STDOUT)
             try:
                 deadline = time.monotonic() + timeout

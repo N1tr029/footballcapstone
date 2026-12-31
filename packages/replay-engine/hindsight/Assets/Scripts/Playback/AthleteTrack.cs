@@ -37,7 +37,7 @@ namespace Hindsight.Playback
             bool line=lowStance || IsLine(info.position);
             // A depth-chart position is not a snap assignment. Two rostered
             // centers can play on the same line, but only one reaches down.
-            bool snapper=info.position=="C" && info.side!="defense" &&
+            bool snapper=play.FilmSnapper<0 && info.position=="C" && info.side!="defense" &&
                 play.BallVisible(play.SnapIndex) && play.PlayerObserved(p,play.SnapIndex);
             if(snapper)
             {
@@ -51,6 +51,7 @@ namespace Hindsight.Playback
                     if(other<d || (other==d && j<p)) snapper=false;
                 }
             }
+            snapper |= play.FilmSnapper==p;
             for(int f=0;f<track.Length;f++)
             {
                 V pos=Ground(play.PlayerPosition(p,f));
@@ -95,6 +96,7 @@ namespace Hindsight.Playback
                 track[f]=new AthleteMotion.Sample {
                     Center=pos,Heading=play.PoseFacing(p,f)*Mathf.Deg2Rad, Unobserved=!measured,
                     Pressure=pressure,Ball=ball,Carry=carry,Reach=reach,Release=release,ThrowThrough=through,
+                    ReceivingSnap=info.position=="QB" || p==play.Passer,
                     SnapHand=snapper ? Mathf.Clamp01(1-(f-play.SnapIndex)*tick*5) : 0
                 };
             }

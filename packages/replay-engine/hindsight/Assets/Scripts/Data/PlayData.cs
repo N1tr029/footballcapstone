@@ -79,6 +79,11 @@ namespace Hindsight.Data
 
         [NonSerialized] bool sourceOrientationRestored;
 
+        // Analytic coordinates point right until RestoreSourceOrientation
+        // rotates the actual replay. Provenance alone cannot distinguish them.
+        public float DisplayAttackSign => lineOfScrimmage>0 && firstDownLine>0 && firstDownLine!=lineOfScrimmage
+            ? (firstDownLine>lineOfScrimmage ? 1f : -1f) : (sourceOrientationRestored ? -1f : 1f);
+
         /// <summary>True for a play estimated from video rather than recorded by NGS. Players and
         /// the ball can be missing from frames (off camera); the timeline hides them there.</summary>
         public bool IsFilm => !string.IsNullOrEmpty(clipName) || (trackingQuality != null && trackingQuality.rosterSize > 0);
@@ -119,8 +124,11 @@ namespace Hindsight.Data
 
     [Serializable] public sealed class Scoreboard
     {
-        public int down, margin, clockFrame;
-        public bool hasMargin;
+        public int down, margin, clockFrame, offenseScore, defenseScore;
+        public bool hasMargin, hasScores;
+        public bool ScoresConfirmed => Confirmed && hasMargin && hasScores &&
+            offenseScore>=0 && offenseScore<=99 && defenseScore>=0 && defenseScore<=99 &&
+            offenseScore-defenseScore==margin;
         public int[] frames;
         public string distance, clock, period;
         public bool Confirmed => down>=1 && down<=4 && !string.IsNullOrEmpty(distance) && frames?.Length>=2;

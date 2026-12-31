@@ -52,7 +52,7 @@ def main():
     from api.main import app
     # Import the local inference runtime while Unity opens the library. The
     # import lock also covers the case where a user selects film immediately.
-    # Do not initialize a device, run a prediction or read any user footage.
+    # The optional CUDA desktop profile also primes the predictor on blank pixels.
     import threading
     def load_detector():
         try:

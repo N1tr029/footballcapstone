@@ -3,8 +3,8 @@
 Brown pixels alone are not evidence: skin, helmets and broadcast graphics share
 that colour. Candidates must be isolated over turf, outside person boxes, and
 form a sustained moving trajectory after camera compensation. Missing hands and
-occlusions are deliberately left unknown. This detector targets visible flight,
-not possession, and has only been visually checked on the SF/SEA broadcast clip.
+occlusions are deliberately left unknown. A dark ball blurred into green turf can
+lose its hue. Check that separately against the preceding camera-aligned image.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def unique_sightings(flights, audit):
     return observations
 
 
-def link(candidates_by_frame, fps, min_sightings=6, audit=None):
+def link(candidates_by_frame, fps, min_sightings=6, audit=None, *, min_span=3.):
     """Keep sustained flights, rejecting stationary stains and single-frame noise."""
     tracks = []
     active = []
@@ -155,7 +155,7 @@ def link(candidates_by_frame, fps, min_sightings=6, audit=None):
         xy = np.array([p.field for p in history])
         span = np.linalg.norm(xy[-1] - xy[0])
         duration = (history[-1].frame - history[0].frame) / fps
-        if span < 3 or not 10 <= span / duration <= 40:
+        if span < min_span or not 10 <= span / duration <= 40:
             continue
         # A sustained direction is necessary; a stain jittering with registration
         # error cannot qualify by accumulating a long zig-zag distance.
@@ -170,13 +170,89 @@ def link(candidates_by_frame, fps, min_sightings=6, audit=None):
     return flights
 
 
+def _moving(image, boxes, h, frame, previous):
+    """Find compact dark objects newly covering turf, without relying on hue."""
+    import cv2
+
+    height, width = image.shape[:2]
+    top = int(height * .1)
+    ratio = width / 960
+    rows = int(height*.67/ratio)
+    if width < 320 or rows < 12 or rows > 1920:
+        return None, []
+    small = cv2.resize(image[top:int(height*.77)], (960, rows))
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+    view = np.array([[ratio, 0, 0], [0, ratio, top], [0, 0, 1.]])
+    state = (frame, gray, h, view)
+    if previous is None or frame != previous[0]+1:
+        return state, []
+    try:
+        warp = np.linalg.inv(view) @ h.H @ previous[2].H_inv @ previous[3]
+    except np.linalg.LinAlgError:
+        return state, []
+    background = cv2.warpPerspective(previous[1], warp, gray.shape[::-1])
+    mask = cv2.inRange(cv2.subtract(background, gray), 18, 255) & cv2.inRange(gray, 8, 110)
+    for x1, y1, x2, y2 in boxes:
+        cv2.rectangle(mask, (int(x1/ratio), int((y1-top)/ratio)),
+                      (int(x2/ratio), int((y2-top)/ratio)), 0, -1)
+    _, _, stats, centers = cv2.connectedComponentsWithStats(mask)
+    _, _, w, v, area = stats[1:].T
+    usable = ((area >= .42*w*v) & (area >= 9) & (area <= 150)
+              & (1.7*w >= v) & (w <= 2.35*v) & (v >= 4) & (w >= 4))
+    found = []
+    for i in np.flatnonzero(usable)+1:
+        x, y, dx, dy, _ = stats[i]
+        cx, cy = np.rint(centers[i]).astype(int)
+        pad = max(4, round(.6*max(dx,dy)))
+        if (x < pad or y < pad or x+dx+pad >= gray.shape[1] or y+dy+pad >= gray.shape[0]
+                or mask[cy-1:cy+2,cx-1:cx+2].mean() < 90 or gray[y:y+dy,x:x+dx].min() > 97):
+            continue
+        b, g, r = cv2.split(small[y-pad:y+dy+pad,x-pad:x+dx+pad].astype(np.int16))
+        turf = float(((g>b+10) & (g>r-12) & (g>60)).mean())
+        if turf < .7:
+            continue
+        pixel = (centers[i]+.5)*ratio + [-.5, top-.5]
+        field = h.to_field([pixel])[0]
+        if 0 <= field[0] <= 120 and 0 <= field[1] <= 53.4:
+            bbox = (x*ratio, y*ratio+top, (x+dx)*ratio, (y+dy)*ratio+top)
+            found.append(Sighting(frame, tuple(map(float,pixel)), tuple(map(float,field)),
+                                  tuple(map(round,bbox)), turf))
+    return state, found
+
+
 def detect(frames, boxes_by_frame, registration, fps, audit=None):
-    pool = {}
+    pool, motion = {}, {}
+    previous = None
     for frame, image in frames.items():
         homography = registration.at(frame)
         if homography is not None:
-            pool[frame] = candidates(image, boxes_by_frame.get(frame, []), homography, frame)
-    return link(pool, fps, audit=audit)
+            boxes = boxes_by_frame.get(frame, [])
+            pool[frame] = candidates(image, boxes, homography, frame)
+            previous, motion[frame] = _moving(image, boxes, homography, frame, previous)
+    flights = link(pool, fps, audit=audit)
+    # A short snap crosses less field than a pass. Demand more independent
+    # sightings, nearly uninterrupted motion and a smooth path. The second
+    # detector never duplicates a flight already confirmed by colour.
+    occupied = {p.frame: p for group in flights for p in group}
+    added = 0
+    for group in link(motion, fps, min_sightings=7, min_span=2.):
+        times = np.array([p.frame for p in group]) - group[0].frame
+        if len(group) < .85*(times[-1]+1) or np.median([p.confidence for p in group]) < .8:
+            continue
+        xy = np.array([p.field for p in group])
+        fit = np.polynomial.polynomial.polyfit(times, xy, 2)
+        residual = xy - np.polynomial.polynomial.polyval(times, fit).T
+        if np.max(np.linalg.norm(residual, axis=1)) > .28:
+            continue
+        if any(p.frame in occupied and np.linalg.norm(np.subtract(
+                p.field, occupied[p.frame].field)) < .6 for p in group):
+            continue
+        flights.append(group)
+        added += 1
+    if audit is not None:
+        audit.update(confirmedFlights=len(flights), motionOnlyFlights=added,
+                     motionCandidates=sum(map(len,motion.values())))
+    return sorted(flights, key=lambda group: group[0].frame)
 
 
 def write_preview(path, frames, observations, registration, fps, slow_factor=.2):

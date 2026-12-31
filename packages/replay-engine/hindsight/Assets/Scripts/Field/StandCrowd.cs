@@ -18,7 +18,8 @@ namespace Hindsight.Field
             new(45, 107, 118, 255), new(37, 117, 156, 255), new(174, 177, 173, 255), new(217, 221, 207, 255),
             new(171, 50, 55, 255), new(212, 150, 50, 255), new(76, 83, 83, 255), new(102, 115, 127, 255),
             new(110, 70, 48, 255), new(165, 106, 77, 255), new(202, 150, 111, 255), new(228, 178, 144, 255),
-            new(35, 32, 35, 255), new(20, 45, 61, 255), new(114, 219, 199, 255)
+            new(35, 32, 35, 255), new(13, 31, 50, 255), new(119, 236, 202, 255),
+            new(29, 73, 96, 255), new(222, 241, 246, 255)
         };
 
         readonly List<Vector3> vertices = new(180000);
@@ -56,6 +57,9 @@ namespace Hindsight.Field
                         Vector3 b = Point(section, span + 1, radius - .27f, baseY);
                         Band(a, b, 1.18f, 17);
                         Band(a, b, .1f, 18);
+                        if (deck == 1)
+                            Ribbon(Point(section, span, radius-1.6f,baseY-.55f),
+                                   Point(section, span+1, radius-1.6f,baseY-.55f));
                         for (int row = 0; row < rows; row++)
                         {
                             float y = baseY + row * rise + row * (row - 1) * increment * .5f;
@@ -126,6 +130,36 @@ namespace Hindsight.Field
                 vertices.Add(head + Vector3.up * .14f - front * .04f);
                 vertices.Add(head + along * .11f);
                 Triangle(cap, v, 10, 11, 12);
+            }
+        }
+
+        // A continuous fascia with diagonal light panels running along the
+        // actual curve of the upper deck. Batched with the stand geometry.
+        void Ribbon(Vector3 a,Vector3 b)
+        {
+            Vector3 axis=(b-a).normalized;
+            Vector3 offset=Vector3.Cross(axis,Vector3.up)*.06f;
+            int spans=Mathf.Max(1,Mathf.RoundToInt(Vector3.Distance(a,b)/16f));
+            Band(a,b,3.8f,17);
+            Band(a+offset,b+offset,.11f,20);
+            Band(a+offset-Vector3.up*3.66f,b+offset-Vector3.up*3.66f,.12f,18);
+            for(int n=0;n<spans;n++)
+            {
+                var middle=Vector3.Lerp(a,b,(n+.5f)/spans)+offset-Vector3.up*1.9f;
+                for(int i=0;i<3;i++)
+                {
+                    Vector3 left=middle+axis*(i-1)*1.16f;
+                    for(int side=-1;side<=1;side+=2)
+                    {
+                        int first=vertices.Count;
+                        Vector3 end=left+Vector3.up*(side*1.27f)-axis*.85f;
+                        vertices.Add(left);vertices.Add(left+.68f*axis);
+                        vertices.Add(end+.68f*axis);vertices.Add(end);
+                        int color=i==0?19:i==1?18:20;
+                        Triangle(color,first,0,side>0?2:1,side>0?1:2);
+                        Triangle(color,first,0,side>0?3:2,side>0?2:3);
+                    }
+                }
             }
         }
 

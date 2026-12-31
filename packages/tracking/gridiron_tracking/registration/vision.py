@@ -1018,10 +1018,13 @@ def paint_alignment(img, h, spec: fieldmod.FieldSpec, band_px: int = 6) -> float
     it than a clean one. Above about 1.6 the lines are on the paint; near 1.0 the fit is
     finding no more paint than chance.
     """
-    from .lines import paint_mask, turf_mask
+    return _score_paint(_alignment_band(img, band_px), h, spec, band_px)
 
-    paint = paint_mask(img, turf_mask(img))
-    return _score_paint(_paint_band(paint, band_px), h, spec, band_px)
+
+def _alignment_band(img, band_px=6):
+    """One projection-independent paint mask for all fits to this image."""
+    from .lines import paint_mask, turf_mask
+    return _paint_band(paint_mask(img, turf_mask(img)), band_px)
 
 
 def _paint_band(paint, band_px=6):

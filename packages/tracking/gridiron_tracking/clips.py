@@ -348,9 +348,13 @@ class ClipSpec:
         if stage in ("detect", "register", "track", "verify"):
             parts.append(asdict(self.detect) if stage != "register" or self.track.identity_mode == "flow" else None)
             if (os.environ.get("HINDSIGHT_DESKTOP") == "1"
-                    and self.detect.device in (None, "mps") and Path(self.detect.weights).name == "yolo11s.pt"
+                    and Path(self.detect.weights).name == "yolo11s.pt"
                     and (stage != "register" or self.track.identity_mode == "flow")):
-                parts.append("desktop-mps-fp16-v1")
+                from .detect.yolo import cuda_half
+                if cuda_half(self.detect.weights, self.detect.device):
+                    parts.append("desktop-cuda-fp16-v1")
+                elif self.detect.device in (None, "mps"):
+                    parts.append("desktop-mps-fp16-v1")
         if stage in ("register", "track", "verify"):
             parts.append(asdict(self.register))
             if self.register.mode == "auto":

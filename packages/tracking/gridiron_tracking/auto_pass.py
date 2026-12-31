@@ -190,6 +190,40 @@ def infer(track, observations, registration, fps, offset):
     return max(hypotheses,key=lambda h:h["confidence"]),None
 
 
+def _snap_arrival(track, center, passer, snap, fps, throw):
+    """Time the center-to-passer transfer only when a flight ends at the passer."""
+    origin = track.frame_at(0)
+    if not center or "ball_snap" not in origin.events:
+        return None
+    x0, x1 = origin.players[center].x, origin.players[passer].x
+    groups = {}
+    for key, point in track.meta.get("ball", {}).get("image_observations", {}).items():
+        if "flightId" in point:
+            groups.setdefault(point["flightId"], []).append((int(key), point))
+    for group in groups.values():
+        group.sort()
+        first, last = group[0][0], group[-1][0]
+        if len(group) < 6 or not snap <= first < last <= snap+.8*fps or first > snap+.35*fps:
+            continue
+        # The ground projection of a high ball is biased across the field.
+        # Check direction in yards but actual arrival against the image box.
+        dx = group[-1][1]["field"][0]-group[0][1]["field"][0]
+        if dx*np.sign(x1-x0) < 1.5:
+            continue
+        boxes = track.meta.get("identity", {}).get("sourceBoxes", {})
+        box = interpolate_boxes(boxes,last,fps).get(passer)
+        if box is None:
+            continue
+        left, top, right, bottom = box
+        x,y = group[-1][1]["pixel"]
+        reach = .25*(bottom-top)
+        if left-reach <= x <= right+reach and top <= y <= top+.75*(bottom-top):
+            arrival = track.frame_at((last+1-snap)/fps)
+            if 0 < arrival.t < throw.t and passer in arrival.players:
+                return arrival
+    return None
+
+
 def apply(track, hypothesis):
     """Publish automatically inferred events and an explicitly estimated path."""
     from .contract import Ball
@@ -216,11 +250,16 @@ def apply(track, hypothesis):
                 candidates.append((dy,pid))
         if candidates:
             center=min(candidates)[1]
+    transfer = _snap_arrival(track, center, passer, snap, fps, throw)
     counts={};carriers={}
     for i,f in enumerate(track.frames):
         f.events=[e for e in f.events if e not in ("pass_forward","pass_arrived","pass_outcome_caught")]
         f.ball=None
-        if throw.t<f.t<arrival.t:
+        if transfer is not None and 0 < f.t < transfer.t:
+            a = f.t / transfer.t
+            c, q = snap_frame.players[center], transfer.players[passer]
+            f.ball = Ball(c.x*(1-a)+q.x*a,c.y*(1-a)+q.y*a,source="interpolated")
+        elif throw.t<f.t<arrival.t:
             a=(f.t-throw.t)/(arrival.t-throw.t)
             f.ball=Ball(start.x*(1-a)+end.x*a,start.y*(1-a)+end.y*a,source="interpolated")
         else:
@@ -233,6 +272,8 @@ def apply(track, hypothesis):
     track.meta["automatic_pass"]={**hypothesis,"throwTime":throw.t,"arrivalTime":arrival.t,
         "centerId":center,"validated":True,
         "note":"Automatically inferred endpoints. Carried and airborne ground positions are estimates; completion is unknown."}
+    if transfer is not None:
+        track.meta["automatic_pass"]["estimatedSnapArrivalTime"] = transfer.t
     track.meta["possessionTeam"]=offense
     track.meta["ball"]={**original,"by_source":counts,"carriers":carriers,
         "raw_projected_observations":raw,"raw_measured_fraction":original.get("measured_fraction",0),

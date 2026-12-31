@@ -19,6 +19,9 @@ namespace Hindsight.Playback
         public readonly int FrameCount;
         public readonly float FrameRate;
         public readonly int SnapIndex;
+        // A visual cue only. A film carrier placed on the line at a known
+        // snap can take the center stance without changing the roster.
+        public readonly int FilmSnapper = -1;
         // Video exports use frame 1 as a clock origin when the snap is
         // unidentified. Only an event is evidence of a snap on film.
         public bool HasSnap => Play.frames[SnapIndex].frameId == Play.snapFrameId &&
@@ -131,11 +134,21 @@ namespace Hindsight.Playback
                     orientations[k] = s.o;
                     seen[k] = true;
                     observed[k] = s.PositionObserved;
-                    velocityHeading[k] = play.IsFilm && s.oSource is "from_velocity" or "from_dir";
+                    velocityHeading[k] = play.IsFilm && s.oSource is "from_velocity" or "from_dir" or "assumed";
                 }
             }
 
             FillGaps();
+            if (play.IsFilm && FrameCount>0 && HasSnap && ballSeen[SnapIndex] &&
+                slot.TryGetValue(explicitCarrier[SnapIndex], out int center) &&
+                explicitCarrier[SnapIndex]!=0 && Players[center].side=="offense" &&
+                Players[center].position!="QB" && PlayerObserved(center,SnapIndex))
+            {
+                var xy=positions[center*FrameCount+SnapIndex];
+                float behind=(play.lineOfScrimmage-xy.x)*play.DisplayAttackSign;
+                if (behind>=-.55f && behind<=1.45f && Vector2.Distance(xy,ballPositions[SnapIndex])<1.1f)
+                    FilmSnapper=center;
+            }
             travel = new float[playerCount * FrameCount];
             cycles = new float[travel.Length];
             strideVelocity = new Vector2[travel.Length];
@@ -406,10 +419,35 @@ namespace Hindsight.Playback
                     Vector2 velocity = slope * (FrameRate / sum);
                     strideVelocity[k] = Play.IsFilm ? Vector2.ClampMagnitude(velocity,11.5f) : velocity;
                 }
-                if (!velocityHeading[k] || f == 0 || !seen[k-1] || observed[k-1] != observed[k]) continue;
+                if (!velocityHeading[k]) continue;
+                var v = strideVelocity[k];
+                // Use the current display direction. During the set,
+                // box jitter and lateral adjustments are not body turns.
+                // Angle the secondary toward the middle, but leave motion
+                // men free to cross the formation at speed.
+                bool continuous = f>0 && seen[k-1] && observed[k-1]==observed[k];
+                if (f<=SnapIndex && HasSnap && Players[p].side is "offense" or "defense")
+                {
+                    bool defense=Players[p].side=="defense";
+                    float inside=0f;
+                    if (defense && ballSeen[SnapIndex])
+                        inside=Mathf.Clamp((ballPositions[SnapIndex].y-positions[k].y)*1.6f,-22f,22f);
+                    float set=Play.DisplayAttackSign*(defense ? -90f+inside : 90f);
+                    // A snapper cannot be a motion man. The slope window
+                    // otherwise borrows the first block from after the snap.
+                    if (p==FilmSnapper && SnapIndex-f<=.55f*FrameRate)
+                    {
+                        facing[k]=set;
+                        continue;
+                    }
+                    float motion=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.45f,3.65f,v.magnitude));
+                    float angle=Mathf.LerpAngle(set,Mathf.Atan2(v.x,v.y)*Mathf.Rad2Deg,motion);
+                    facing[k]=continuous ? Mathf.MoveTowardsAngle(facing[k-1],angle,335f/FrameRate) : angle;
+                    continue;
+                }
+                if (!continuous) continue;
                 // Velocity-derived heading is undefined at a standstill. Hold
                 // the last bearing until there is enough motion for a turn.
-                var v = strideVelocity[k];
                 float confidence = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.6f,2.2f,v.magnitude));
                 float bearing = Mathf.Atan2(v.x,v.y) * Mathf.Rad2Deg;
                 float desired = Mathf.LerpAngle(orientations[k],bearing,confidence * .72f);

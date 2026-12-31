@@ -165,3 +165,47 @@ def test_desktop_precision_is_consistent_across_single_and_batch_inference(monke
     monkeypatch.delenv("HINDSIGHT_DESKTOP")
     assert YoloDetector("yolo11s.pt", device="mps")._precision() == {}
     assert all(spec.key(stage) != old for stage, old in zip(("detect", "register", "track"), keys))
+
+
+def test_cuda_desktop_prewarm_and_precision_cache(monkeypatch, tmp_path):
+    from gridiron_tracking.detect.yolo import YoloDetector, service_model
+    from gridiron_tracking.clips import ClipSpec
+    from types import SimpleNamespace
+    import sys
+
+    weights = tmp_path / "yolo11s.pt"
+    weights.touch()
+    calls = []
+    def predict(images, **kwargs):
+        calls.append(kwargs)
+        return [SimpleNamespace(boxes=None)] * (len(images) if isinstance(images, list) else 1)
+
+    net = SimpleNamespace(parameters=lambda: iter([SimpleNamespace(dtype="float16")]))
+    predictor = SimpleNamespace(device="cuda:0", model=SimpleNamespace(model=net))
+    yolo = lambda _: SimpleNamespace(predict=predict, predictor=predictor)
+    cuda = SimpleNamespace(is_available=lambda: True, get_device_name=lambda: "GPU", synchronize=lambda: None)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda))
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=yolo))
+    monkeypatch.setitem(sys.modules, "ultralytics.cfg", SimpleNamespace(DEFAULT_CFG_DICT={"half": False}))
+    monkeypatch.setenv("HINDSIGHT_DESKTOP", "1")
+    monkeypatch.delenv("HINDSIGHT_CUDA", raising=False)
+    spec = ClipSpec(name="cuda", video="example.mp4")
+    spec.detect.weights = str(weights)
+    spec.track.identity_mode = "flow"
+    stages = ("detect", "register", "track", "verify")
+    original = [spec.key(s) for s in stages]
+    cold = service_model(weights)
+    assert not calls
+    monkeypatch.setenv("HINDSIGHT_CUDA", "1")
+    warm = service_model(weights)
+    detector = YoloDetector(weights)
+    assert detector.model is warm and warm is not cold
+    detector.detect(1, object())
+    detector.detect_batch([(2, object()), (3, object())])
+    assert len(calls) == 3 and all(c["half"] and c["device"] == "cuda" for c in calls)
+    assert all(spec.key(s) != k for s, k in zip(stages, original))
+    assert YoloDetector(weights, device="cpu").model is not warm
+    assert YoloDetector("custom.pt", device="cuda")._precision() == {}
+    cuda.is_available = lambda: False
+    assert [spec.key(s) for s in stages] == original
+    assert len(calls) == 3

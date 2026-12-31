@@ -30,6 +30,10 @@ namespace Hindsight.UI
         RectTransform controlBarRect;
         RectTransform navRect, notesRect;
         ScreenWhiteboard whiteboard;
+        RectTransform gameStrip;
+        Image possessionColor;
+        TextMeshProUGUI teams, situation, gameTime;
+        PlayData stripPlay;
         readonly Vector3[] corners = new Vector3[4];
         public bool ShortcutsOpen => shortcuts != null && shortcuts.IsOpen;
         /// <summary>The status block in the context bar: the time/ball line plus the hover line under it.</summary>
@@ -42,6 +46,64 @@ namespace Hindsight.UI
         ReviewWorkspace workspace;
         string loadError;
         string hoverText;
+
+        // A compact broadcast strip for unobstructed full-screen replay.
+        // Only display context supplied by the dataset or confirmed on film.
+        void BuildGameStrip(Transform parent)
+        {
+            gameStrip=ReviewUi.Rect(parent,"Game situation",0,0,436,52);
+            gameStrip.anchorMin=gameStrip.anchorMax=gameStrip.pivot=Vector2.zero;
+            Image Block(float x,float y,float width,float height,Color color)
+            {
+                var image=ReviewUi.Rect(gameStrip,"Panel",x,y,width,height).gameObject.AddComponent<Image>();
+                image.raycastTarget=false;
+                image.color=color;
+                return image;
+            }
+            TextMeshProUGUI Label(float x,float width,float size,Color ink)
+            {
+                var t=ReviewUi.Text(gameStrip,"",x,2,width,50,size,ink);
+                t.fontStyle=FontStyles.Bold;
+                t.alignment=TextAlignmentOptions.Center;
+                t.textWrappingMode=TextWrappingModes.NoWrap;
+                t.enableAutoSizing=true;t.fontSizeMin=13;t.fontSizeMax=size;
+                return t;
+            }
+            Block(0,0,436,52,new Color32(9,18,29,242));
+            Block(0,0,436,3,ReviewUi.Mint);
+            possessionColor=Block(0,3,157,49,ReviewUi.Ink);
+            Block(297,3,139,49,new Color32(240,245,242,255));
+            teams=Label(6,145,23,Color.white);
+            gameTime=Label(160,134,21,Color.white);
+            situation=Label(301,131,23,ReviewUi.Ink);
+            gameStrip.gameObject.SetActive(false);
+        }
+
+        void FitGameStrip(bool show,float bottom)
+        {
+            var play=playback.Timeline?.Play;
+            var board=play?.filmRead?.scoreboard;
+            bool video=play?.IsFilm==true;
+            show=show && play!=null && !play.simulated && !play.suggested &&
+                (video ? board?.Confirmed==true : play.down>=1 && play.down<=4 && play.yardsToGo>0 &&
+                    !string.IsNullOrEmpty(play.possessionTeam) && !string.IsNullOrEmpty(play.defensiveTeam));
+            gameStrip.gameObject.SetActive(show);
+            if(!show)return;
+            gameStrip.anchoredPosition=new Vector2(24,bottom+20);
+            if(stripPlay==play)return;
+            stripPlay=play;
+            Color color=video ? (Color)new Color32(30,77,86,255) : TeamColors.For(play.possessionTeam,true).Jersey;
+            possessionColor.color=Color.Lerp(color,ReviewUi.Ink,.32f);
+            teams.text=video ? (board.ScoresConfirmed ? $"<size=68%>OFF</size> {board.offenseScore}–{board.defenseScore} <size=68%>DEF</size>" : "AT SNAP")
+                : ReviewUi.Safe(play.possessionTeam)+"  <size=68%>vs</size>  "+ReviewUi.Safe(play.defensiveTeam);
+            string period=video && int.TryParse(board.period,out _) ? "Q"+board.period : board?.period;
+            string stamp=video ? (period+"   "+board.clock).Trim() :
+                ((play.quarter>0 ? "Q"+play.quarter+"   " : "")+play.gameClock).Trim();
+            gameTime.text=stamp.Length>0 ? ReviewUi.Safe(stamp) : "REPLAY";
+            int down=video ? board.down : play.down;
+            string ordinal=down==1 ? "1ST" : down==2 ? "2ND" : down==3 ? "3RD" : "4TH";
+            situation.text=ordinal+" & "+(video ? ReviewUi.Safe(board.distance) : play.yardsToGo.ToString("0.#"));
+        }
 
         public void Init(PlaybackController playbackController, PlayLoader playLoader, CameraRig cameraRig)
         {
@@ -106,6 +168,9 @@ namespace Hindsight.UI
             float right = workspace.HideTools ? fullWidth : fullWidth - 384 * scale;
             var stage = Rect.MinMaxRect(0, bottom, right, top);
             var mode = workspace.Preview.Mode;
+            FitGameStrip(focus && !workspace.IsNavigationOpen && !whiteboard.Drawing &&
+                mode==SourcePreview.Layout.Replay && !cameras.IsFollowView &&
+                playback.Film==null && !ShortcutsOpen, bottom/scale);
             float split = mode == SourcePreview.Layout.Split ? Mathf.Round(right * .50f) : 0;
             var field = Rect.MinMaxRect(split > 0 ? split + gap : 0, bottom, right, top);
             var source = Rect.MinMaxRect(0, bottom, split > 0 ? split : right, top);
@@ -246,6 +311,7 @@ namespace Hindsight.UI
             var workspaceGo=new GameObject("Review workspace",typeof(RectTransform));workspaceGo.transform.SetParent(canvas.transform,false);
             var workspaceRect=(RectTransform)workspaceGo.transform;workspaceRect.anchorMin=Vector2.zero;workspaceRect.anchorMax=Vector2.one;workspaceRect.offsetMin=workspaceRect.offsetMax=Vector2.zero;
             workspace=workspaceGo.AddComponent<ReviewWorkspace>();workspace.Init(loader,playback,cameras,uploader);
+            BuildGameStrip(canvas.transform);
             whiteboard=canvasGo.AddComponent<ScreenWhiteboard>();
             whiteboard.Init(canvas.transform,playback,cameras,()=>!workspace.IsNavigationOpen && !ShortcutsOpen);
             var trace = ReviewUi.Rect(canvas.transform, "Player analysis",0,0,0,0);

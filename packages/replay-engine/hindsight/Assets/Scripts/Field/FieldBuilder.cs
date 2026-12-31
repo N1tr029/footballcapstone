@@ -39,7 +39,6 @@ namespace Hindsight.Field
         [SerializeField] Color lineColor = new Color32(0xF2, 0xF2, 0xF2, 0xFF);
         [SerializeField] Color scrimmageColor = new Color32(0x3D, 0x8B, 0xFF, 0xFF);
         [SerializeField] Color firstDownColor = new Color32(0xFF, 0xD4, 0x1F, 0xFF);
-        [SerializeField] float numberFontSize = 22f;
         [SerializeField] Material turfMaterial;
 
         Material baseMaterial;
@@ -214,34 +213,22 @@ namespace Hindsight.Field
             return b;
         }
 
-        // Yard numbers 10..50..10. Bottoms face the nearest sideline, as on a real field,
-        // so the far-side numbers read upside down from the top-down camera.
+        // Two-yard block stencils share the turf material, pile, sun and
+        // contact shadows. Keep a clean gap over each painted stripe.
         void BuildNumbers()
         {
-            var root = new GameObject("YardNumbers").transform;
-            root.SetParent(transform, false);
-            for (int x = 20; x <= 100; x += 10)
+            var mesh = new QuadMeshBuilder();
+            for (int x=20;x<=100;x+=10)
             {
-                int yard = x <= 60 ? x - 10 : 110 - x;
-                AddNumber(root, yard, x, NumberCenterFromSideline, 0f);
-                AddNumber(root, yard, x, Width - NumberCenterFromSideline, 180f);
+                int tens = (x<=60 ? x-10 : 110-x)/10;
+                foreach (float face in new[] { 1f, -1f })
+                {
+                    float z = face>0 ? NumberCenterFromSideline : Width-NumberCenterFromSideline;
+                    mesh.Numeral(tens, x-.94f*face, z, face);
+                    mesh.Numeral(0, x+.94f*face, z, face);
+                }
             }
-        }
-
-        void AddNumber(Transform parent, int yard, float x, float z, float yaw)
-        {
-            var go = new GameObject($"Yard{yard}");
-            go.transform.SetParent(parent, false);
-            go.transform.SetLocalPositionAndRotation(new Vector3(x, NumberY, z), Quaternion.Euler(90f, yaw, 0f));
-            var text = go.AddComponent<TextMeshPro>();
-            text.text = yard.ToString();
-            text.fontSize = numberFontSize;
-            text.fontStyle = FontStyles.Bold;
-            text.alignment = TextAlignmentOptions.Center;
-            text.characterSpacing = 30f;
-            text.color = lineColor;
-            text.textWrappingMode = TextWrappingModes.NoWrap;
-            text.rectTransform.sizeDelta = new Vector2(8f, 3f);
+            AddMesh("YardNumbers",mesh,lineColor);
         }
 
         static QuadMeshBuilder VerticalStripe(float width)
@@ -362,6 +349,40 @@ namespace Hindsight.Field
         {
             readonly List<Vector3> vertices = new();
             readonly List<int> triangles = new();
+
+            public void Numeral(int digit, float x, float z, float face)
+            {
+                // A beveled slab-serif alphabet for the painted field. End
+                // caps meet at the corners without transparent decal seams.
+                void Stroke(float x0,float y0,float x1,float y1,float chamfer=0)
+                {
+                    int first=vertices.Count;
+                    void Add(float u,float v)=>vertices.Add(new Vector3(x+face*u,NumberY,z+face*v));
+                    Add(x0,y0+chamfer); Add(x0,y1-chamfer);
+                    Add(x0+chamfer,y1); Add(x1-chamfer,y1);
+                    Add(x1,y1-chamfer); Add(x1,y0+chamfer);
+                    Add(x1-chamfer,y0); Add(x0+chamfer,y0);
+                    for(int i=1;i<7;i++)
+                    {
+                        triangles.Add(first); triangles.Add(first+i); triangles.Add(first+i+1);
+                    }
+                }
+                if (digit==1)
+                {
+                    Stroke(-.17f,-.78f,.19f,1);
+                    Stroke(-.46f,.68f,0,1,.035f);
+                    Stroke(-.48f,-1,.48f,-.71f,.035f);
+                    return;
+                }
+                if (digit!=4) Stroke(-.63f,.68f,.63f,1,.10f);
+                if (digit!=4) Stroke(-.63f,-1,.63f,-.68f,.10f);
+                if (digit!=0) Stroke(digit==3?-.38f:-.63f,-.16f,.63f,.16f,.05f);
+                if (digit!=2 && digit!=4) Stroke(.305f,-.92f,.63f,.03f,.06f);
+                if (digit!=5 && digit!=4) Stroke(.305f,-.03f,.63f,.92f,.06f);
+                if (digit is 4 or 5 or 0) Stroke(-.63f,-.02f,-.305f,.92f,.06f);
+                if (digit is 2 or 0) Stroke(-.63f,-.92f,-.305f,.02f,.06f);
+                if (digit==4) Stroke(.305f,-1,.63f,1,.05f);
+            }
 
             public void Arrow(float x, float z, float direction)
             {

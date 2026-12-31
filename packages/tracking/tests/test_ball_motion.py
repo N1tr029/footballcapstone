@@ -105,3 +105,53 @@ def test_hollow_cluster_lacks_a_filled_ball_center():
     cv2.circle(image, (500, 300), 8, (32, 57, 88), 3)
     h = Homography(np.diag([20., 20., 1.]))
     assert not candidates(image, [], h, 5)
+
+
+def test_silhouette_needs_independent_motion_and_uncovered_pixels():
+    from types import SimpleNamespace
+    import cv2
+    from gridiron_tracking.ball_motion import detect
+
+    maps = {i: Homography(np.array([[20., 0, 2*i], [0, 20., 0], [0, 0, 1.]]))
+            for i in range(10)}
+    registration = SimpleNamespace(at=maps.get)
+
+    def scan(velocity, covered=False):
+        images, boxes = {}, {}
+        for i in maps:
+            images[i] = np.full((540, 960, 3), (40, 135, 68), np.uint8)
+            x = 300 + i*(velocity+2)
+            cv2.ellipse(images[i], (x, 225), (4, 3), 0, 0, 360, (20, 47, 26), -1)
+            if covered:
+                boxes[i] = [[x-10, 210, x+10, 240]]
+        return detect(images, boxes, registration, 30)
+
+    assert not scan(0)
+    assert not scan(10, covered=True)
+    flight, = scan(10)
+    assert [p.frame for p in flight] == list(range(1, 10))
+
+
+def test_snap_transfer_is_estimated_only_when_flight_reaches_passer():
+    from gridiron_tracking.auto_pass import apply
+    from gridiron_tracking.contract import PlayTrack, RosterEntry, TrackingFrame, PlayerFrame
+
+    players = {"c": PlayerFrame(50, 25), "q": PlayerFrame(45, 25), "r": PlayerFrame(65, 25)}
+    frames = [TrackingFrame(t=i/10, players=players, events=[] if i else ["ball_snap"])
+              for i in range(16)]
+    observations = {str(i): {"flightId": 0, "field": [51-.5*i, 25], "pixel": [140-4*i, 100]}
+                    for i in range(3, 10)}
+    boxes = {"9": {"q": [90, 80, 115, 135]}}
+    track = PlayTrack(roster={p: RosterEntry(p, "A") for p in players}, frames=frames,
+                      meta={"fps_in": 30, "clip": {"snap_source_frame": 0},
+                            "identity": {"sourceBoxes": boxes},
+                            "ball": {"image_observations": observations}})
+    hypothesis = {"throwFrame": 24, "catchFrame": 36, "passerId": "q", "receiverId": "r"}
+    assert apply(track, hypothesis)[0]
+    assert track.meta["automatic_pass"]["estimatedSnapArrivalTime"] == .3
+    assert [f.ball.source for f in frames[:4]] == ["carrier", "interpolated", "interpolated", "carrier"]
+    assert 50 > frames[1].ball.x > frames[2].ball.x > 45
+    assert track.meta["ball"]["measured_fraction"] == 0
+    observations["9"]["pixel"] = [400, 100]
+    assert apply(track, hypothesis)[0]
+    assert "estimatedSnapArrivalTime" not in track.meta["automatic_pass"]

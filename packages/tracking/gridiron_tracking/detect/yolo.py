@@ -39,18 +39,42 @@ PERSON_CLASS = 0
 _load_lock = threading.Lock()
 
 
+def cuda_half(weights, device):
+    if (os.environ.get("HINDSIGHT_CUDA") != "1" or os.environ.get("HINDSIGHT_DESKTOP") != "1"
+            or device not in (None, "cuda", "cuda:0") or Path(weights).name != "yolo11s.pt"):
+        return False
+    import torch
+    return torch.cuda.is_available()
+
+
+def _fp16_options():
+    from ultralytics.cfg import DEFAULT_CFG_DICT
+    return {"quantize": 16} if "quantize" in DEFAULT_CFG_DICT else {"half": True}
+
+
 @lru_cache(maxsize=1)
-def _service_model(path, modified):
+def _service_model(path, modified, warm_cuda):
     from ultralytics import YOLO
-    return YOLO(path)
+    model = YOLO(path)
+    if warm_cuda:
+        import torch
+        # Initialize the cached predictor once under the load lock. No film
+        # or user data is opened while Unity displays the library.
+        blank = np.zeros((720, 1280, 3), dtype=np.uint8)
+        model.predict([blank] * 4, imgsz=1280, conf=.05, classes=[PERSON_CLASS],
+                      device="cuda", verbose=False, **_fp16_options())
+        torch.cuda.synchronize()
+        print(f"Detector ready: {torch.cuda.get_device_name()} {model.predictor.device} "
+              f"{next(model.predictor.model.model.parameters()).dtype} {Path(path).name}", flush=True)
+    return model
 
 
-def service_model(path):
-    # The packaged service has one inference worker. The preload thread
-    # only reads local weights, and shares the same lock as that worker.
+def service_model(path, device=None):
+    # The preload thread shares the inference worker's lock. Never reuse
+    # an initialized CUDA predictor for a CPU or full precision request.
     path = Path(path).resolve()
     with _load_lock:
-        return _service_model(str(path),path.stat().st_mtime_ns)
+        return _service_model(str(path), path.stat().st_mtime_ns, cuda_half(path, device))
 
 
 class YoloDetector:
@@ -82,7 +106,7 @@ class YoloDetector:
                 "detection needs ultralytics: pip install 'gridiron-tracking[detect]'"
             ) from e
         if os.environ.get("HINDSIGHT_DESKTOP") == "1" and Path(weights).is_file():
-            self.model = service_model(weights)
+            self.model = service_model(weights, device)
         else:
             self.model = YOLO(weights)
         self.conf = conf
@@ -91,11 +115,9 @@ class YoloDetector:
             import torch
             device="cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
         self.device = device
-        # The local desktop detector is bottlenecked by its MPS convolutions.
-        # Keep the same network, input size and sample cadence. The cached
-        # model must use the same precision on singles, batches and tiles.
-        self.mps_half = (device == "mps" and Path(weights).name == "yolo11s.pt"
-                         and os.environ.get("HINDSIGHT_DESKTOP") == "1")
+        self.half = cuda_half(weights, device) or (
+            device == "mps" and Path(weights).name == "yolo11s.pt"
+            and os.environ.get("HINDSIGHT_DESKTOP") == "1")
         self.registration = registration
         self.field_margin = field_margin
         self.max_players = max_players
@@ -140,10 +162,7 @@ class YoloDetector:
         return [self._boxes(result, index) for (index, _), result in zip(samples, results)]
 
     def _precision(self):
-        if not getattr(self, "mps_half", False):
-            return {}
-        from ultralytics.cfg import DEFAULT_CFG_DICT
-        return {"quantize": 16} if "quantize" in DEFAULT_CFG_DICT else {"half": True}
+        return _fp16_options() if getattr(self, "half", False) else {}
 
     # ------------------------------------------------------------------ tiling
 

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import jerseys
 
-_DOWN = re.compile(r"\b(1ST|2ND|3RD|4TH|[1-4])\s*(?:&|AND)\s*(GOAL|G|[1-9]\d?)\b")
+_DOWN = re.compile(r"\b(1ST|2ND|3RD|4TH|[1-4])\s*(?:&|AND)\s*(GOAL|G|[1-9I][0-9O]?)\b")
 _QUARTER = re.compile(r"(?:Q([1-4])|([1-4])(?:ST|ND|RD|TH)(?: QTR)?|OT)")
 _TIME = re.compile(r"(\d{0,2}):([0-5]\d)")
 
@@ -41,7 +41,7 @@ def _captions(strip, session, tesseract):
             if r.get("text", "").strip()]
 
 
-def _row_margin(strip, words, clock, quarter, down):
+def _row_scores(strip, words, clock, quarter, down):
     """Horizontal score strip with two equal team panels and a possession bar.
 
     Accept a margin only when both large score digits and exactly one yellow
@@ -89,7 +89,7 @@ def _row_margin(strip, words, clock, quarter, down):
         scores.append(0)
     if sum(possession) != 1:
         return None
-    return (scores[0]-scores[1]) * (1 if possession[0] else -1)
+    return scores if possession[0] else scores[::-1]
 
 
 def parse(captions, strip=None):
@@ -104,7 +104,9 @@ def parse(captions, strip=None):
                           if x <= xx < x+.125 and abs(yy-y) < .055)
         down = _DOWN.match(joined)
         if down:
-            dist = down.group(2)
+            # OCR sometimes returns capital I and O for upright digits. Limit
+            # repairs to the distance cell after an explicit down separator.
+            dist = down.group(2).replace("I", "1").replace("O", "0")
             readings.append(((int(down[1][0]), "Goal" if dist.startswith("G") else dist), word))
     if len({value for value, _ in readings}) != 1:
         return {}
@@ -127,7 +129,7 @@ def parse(captions, strip=None):
         return result
     period, seconds, clock, q = pairs[0]
     result.update(period=period, seconds=seconds)
-    margin = None
+    scores = None
     if abs(q[1]-clock[1]) < .035 and .07 < q[2]-clock[2] < .25 and clock[2]-anchor[2] > .12:
         # A stacked clock between two scores, with the down banner attached
         # above the score of the team in possession.
@@ -137,11 +139,11 @@ def parse(captions, strip=None):
                     and re.fullmatch(r"\d{1,2}", text)):
                 (left if x < clock[1] else right).append(int(text))
         if len(left) == len(right) == 1 and .04 < abs(anchor[1]-clock[1]) < .21:
-            margin = (left[0]-right[0]) * (1 if anchor[1] < clock[1] else -1)
+            scores = (left[0], right[0]) if anchor[1] < clock[1] else (right[0], left[0])
     elif strip is not None:
-        margin = _row_margin(strip, words, clock, q, anchor)
-    if margin is not None:
-        result["margin"] = margin
+        scores = _row_scores(strip, words, clock, q, anchor)
+    if scores is not None:
+        result.update(offenseScore=scores[0], defenseScore=scores[1], margin=scores[0]-scores[1])
     return result
 
 
@@ -157,6 +159,12 @@ def consensus(readings, fps):
         if len(values) >= 2 and len(set(values)) == 1:
             result[key] = values[0]
     result["hasMargin"] = "margin" in result
+    # Different scorelines can have the same margin. Vote on complete pairs
+    # and retain the independently confirmed margin for older recordings.
+    pairs = [(r["offenseScore"], r["defenseScore"]) for _, r in rows
+             if "offenseScore" in r and "defenseScore" in r]
+    if len(pairs) >= 2 and len(set(pairs)) == 1 and pairs[0][0]-pairs[0][1] == result.get("margin"):
+        result.update(hasScores=True, offenseScore=pairs[0][0], defenseScore=pairs[0][1])
     clocks = [(i, r["seconds"]) for i, r in rows if "seconds" in r]
     if ("period" in result and len(clocks) >= 2 and all(
             0 <= a-b <= math.ceil((j-i)/fps) for (i, a), (j, b) in zip(clocks, clocks[1:]))):
@@ -165,16 +173,23 @@ def consensus(readings, fps):
     return result
 
 
-def read(frames, fps, snap=None, log=lambda _: None):
-    """Bounded local read. No video, text or frame leaves the device."""
-    import cv2
-
+def sample_indices(frames, fps, snap=None):
+    """Select the same few pre-snap samples for background and inline reads."""
     if not frames or not fps or fps <= 0:
-        return {}
+        return []
     keys = sorted(frames)
     end = snap if snap is not None else keys[0]+.9*fps
     targets = [end-fps*s for s in (.7, .35, 0)]
-    indices = sorted({min(keys, key=lambda f:abs(f-target)) for target in targets})
+    return sorted({min(keys, key=lambda f:abs(f-target)) for target in targets})
+
+
+def read(frames, fps, snap=None, log=lambda _: None, *, sampled=False):
+    """Bounded local read. No video, text or frame leaves the device."""
+    import cv2
+
+    # The background worker receives the selected frames only. Estimating
+    # another snap relative to this shorter window would drop its first read.
+    indices = sorted(frames) if sampled else sample_indices(frames, fps, snap)
     if len(indices) < 2:
         return {}
     try:

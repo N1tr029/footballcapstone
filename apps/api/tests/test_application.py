@@ -63,21 +63,37 @@ def test_malformed_roster_does_not_crash_library():
     assert video._roster_problems({'roster':{'p00':None}})
 
 
-def test_reanalysis_discards_manual_hints_and_uses_fixed_sam_roster(client,monkeypatch):
+@pytest.mark.parametrize(('query', 'expected'), [
+    ('', 'flow'), ('?identity=flow', 'flow'), ('?identity=sam2', 'sam2'),
+])
+def test_reanalysis_discards_manual_hints_and_uses_selected_tracker(client,monkeypatch,query,expected):
     spec=ClipSpec(name='old',video='unused.mp4',start=0,stop=30,snap_frame=5)
-    spec.track.identity_mode='legacy';spec.track.identity_anchors=[]
+    spec.track.identity_mode='legacy';spec.track.full_roster_frame=3
+    spec.track.identity_anchors=[{'playerId':'p01','frame':7,'x':34,'y':12}]
     spec.reviewed_pass={'throwFrame':10,'catchFrame':20}
     spec.register.mode='pinned';spec.register.homography=[[1,0,0],[0,1,0],[0,0,1]]
     spec.save(video.SPEC_DIR)
     seen=[]
     monkeypatch.setattr(video,'_job',lambda kind,**payload: seen.append((kind,payload)) or 'ticket')
-    response=client.post('/video/clips/old/reanalyze')
+    response=client.post('/video/clips/old/reanalyze'+query)
     assert response.status_code==200,response.text
+    assert response.json()=={'clip':'old','jobId':'ticket'} and seen==[('run',{'clip':'old'})]
     actual=ClipSpec.load('old',video.SPEC_DIR)
     assert actual.snap_frame is None and actual.register.mode=='auto'
     assert actual.register.homography is None and not actual.reviewed_pass
-    assert actual.track.identity_mode=='sam2' and actual.track.max_team_players==11
+    assert actual.track.identity_mode==expected and actual.track.max_team_players==11
     assert not actual.track.identity_anchors and actual.track.full_roster_frame is None
+    assert actual.track.pre_teams and actual.track.carrier and actual.track.ball_motion
+
+
+def test_invalid_reanalysis_tracker_leaves_saved_spec_and_queue_unchanged(client,monkeypatch):
+    spec=ClipSpec(name='old',video='unused.mp4',start=0,stop=30,snap_frame=5)
+    path=spec.save(video.SPEC_DIR)
+    before=path.read_bytes()
+    monkeypatch.setattr(video,'_job',lambda *a,**kw: pytest.fail('Invalid tracking mode queued'))
+    response=client.post('/video/clips/old/reanalyze?identity=legacy')
+    assert response.status_code==422
+    assert path.read_bytes()==before
 
 
 def test_desktop_status_on_windows_requires_local_runtime_not_hosted_keys(tmp_path,monkeypatch):
@@ -114,6 +130,7 @@ def test_reanalysis_queues_the_new_spec_instead_of_reusing_an_old_run(client,mon
     import time
     started,release=Event(),Event();seen=[]
     spec=ClipSpec(name='old',video='unused.mp4',start=0,stop=30)
+    spec.register.scan_frames=0
     spec.track.identity_mode='legacy';spec.save(video.SPEC_DIR)
     def render(name,snapshot=None):
         seen.append(snapshot['track']['identity_mode'])
@@ -123,12 +140,16 @@ def test_reanalysis_queues_the_new_spec_instead_of_reusing_an_old_run(client,mon
     try:
         first=client.post('/video/clips/old/run').json()['jobId'];assert started.wait(5)
         second=client.post('/video/clips/old/reanalyze').json()['jobId']
+        assert video._load_clip("old").register.scan_frames > 0
         duplicate=client.post('/video/clips/old/reanalyze').json()['jobId']
+        third=client.post('/video/clips/old/reanalyze?identity=sam2').json()['jobId']
         assert second!=first and second==duplicate
+        assert third not in (first,second)
     finally:release.set()
     deadline=time.monotonic()+5
-    while time.monotonic()<deadline and client.get('/video/jobs/'+second).json()['state']!='done':time.sleep(.01)
-    assert seen==['legacy','sam2']
+    while time.monotonic()<deadline and client.get('/video/jobs/'+third).json()['state']!='done':time.sleep(.01)
+    assert seen==['legacy','flow','sam2']
+    assert all(client.get('/video/jobs/'+jid).json()['state']=='done' for jid in (first,second,third))
 
 
 def test_bundled_defaults_resolve_without_overriding_absolute_custom_weights(client,tmp_path,monkeypatch):

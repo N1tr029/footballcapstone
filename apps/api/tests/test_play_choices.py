@@ -64,7 +64,8 @@ def test_invalid_receivers_rejected(play,pid):
 
 
 def test_unready_video_and_bad_teams_blocked(play):
-    play["sourceVideo"]={"url":"/video/clips/current/source-preview.mp4","snapSeconds":1}
+    play["sourceVideo"]={"url":"/video/clips/current/source-preview.mp4","snapSeconds":1,
+                         "startSeconds": 12.5, "videoId":"123456abcdef"}
     assert not scenarios.options(play)["available"]
     play["analysisReady"]=True
     assert scenarios.create(play,"pass",2)["sourceVideo"]==play["sourceVideo"]

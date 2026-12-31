@@ -72,13 +72,20 @@ def generate(doc, saved_report=None):
 def dynamic_review(store, play_id):
     from gridiron_counterfactual.review import DEFAULT_MODEL
     path = store.play_path(play_id)
-    if path is None:
+    if path is None or play_id in store.suggested:
         return None
     stamp = path.stat()
     model_stamp = DEFAULT_MODEL.stat() if DEFAULT_MODEL.is_file() else None
     from gridiron_counterfactual.motion import DEFAULT_MODEL as MOTION_MODEL
     motion_stamp = MOTION_MODEL.stat() if MOTION_MODEL.is_file() else None
     saved_report = store.report(play_id)
+    # A saved receiver verdict may need its missing illustration rebuilt. A
+    # play-by-play-only recommendation has no receiver or trajectory to rebuild,
+    # even if a lateral was also tagged pass_forward in the tracking export.
+    if saved_report is not None and saved_report.get("decision") not in {
+        "target_was_reasonable", "consider_alternative", "suggest_run_play"
+    }:
+        return None
     key = (str(path.resolve()), stamp.st_mtime_ns, stamp.st_size,
            str(DEFAULT_MODEL), model_stamp.st_mtime_ns if model_stamp else None,
            str(MOTION_MODEL), motion_stamp.st_mtime_ns if motion_stamp else None,
@@ -90,14 +97,16 @@ def dynamic_review(store, play_id):
         doc = json.loads(path.read_text())
         events = {e for f in doc.get("frames", []) for e in [f.get("event"), *(f.get("events") or [])]}
         result = None
-        if not doc.get("simulated") and play_id not in store.suggested and saved_report is None:
+        if not doc.get("simulated"):
             try:
                 if events & {"pass_forward", "pass_shovel"}:
                     try:
-                        result = generate(doc)
+                        result = generate(doc, saved_report) if saved_report is not None else generate(doc)
                     except (ValueError, FileNotFoundError) as e:
-                        log.info("Pass review for %s unavailable; trying spatial review: %s", play_id, e)
-                if result is None:
+                        log.info("Pass review for %s unavailable: %s", play_id, e)
+                # An unavailable animation must never replace a saved verdict
+                # with a different spatial decision for the same play.
+                if result is None and saved_report is None:
                     from gridiron_counterfactual.spatial_review import review as spatial_review
                     result = spatial_review(doc)
             except (ValueError, FileNotFoundError, OSError, KeyError, TypeError) as e:

@@ -11,6 +11,7 @@ import hashlib
 import math
 import re
 import shutil
+import sqlite3
 import subprocess
 import threading
 import tempfile
@@ -30,6 +31,7 @@ from pydantic import BaseModel, Field, model_validator
 from .store import REPO_ROOT
 from .schema import BDBTrackingRow, PlayDetail
 from .jobs import JobQueue
+from .play_queue import PlayQueue
 
 router = APIRouter(prefix="/video", tags=["video"])
 
@@ -115,6 +117,7 @@ class Candidate(BaseModel):
 
 
 class ClipRequest(BaseModel):
+    identity: Literal["flow", "sam2"] = "flow"
     videoId: str = Field(pattern=r"^[a-f0-9]{12}$")
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
     startFrame: int = Field(ge=0)
@@ -254,9 +257,7 @@ def _example_data(name):
 @router.get("/examples/{name}/tracking", response_model=PlayDetail,
             summary="Example in the same Hindsight play JSON as /plays/{id}")
 def example_tracking(name: str):
-    raw = _example_track(name)
-    from gridiron_tracking.video_play import play_json
-    return JSONResponse(play_json(raw))
+    return JSONResponse(_public_play(name, example=True))
 
 
 @router.get("/examples/{name}/tracking/rows", response_model=list[BDBTrackingRow],
@@ -346,11 +347,24 @@ def upload(file: UploadFile = File(...), autoAnalyze: bool = Form(True)) -> dict
     return result
 
 
+def _upload_filename(video_id):
+    if re.fullmatch(r"[a-f0-9]{12}", video_id):
+        try:
+            label = json.loads((UPLOADS.parent / "upload-metadata" / f"{video_id}.json").read_text())
+            if isinstance(label.get("filename"), str):
+                return label["filename"]
+        except (OSError, ValueError, AttributeError):
+            pass
+    return ""
+
+
 @router.get("/uploads", summary="Footage already uploaded")
 def uploads() -> dict:
     UPLOADS.mkdir(parents=True, exist_ok=True)
-    return {"videos": [{"videoId": p.stem, "bytes": p.stat().st_size}
-                       for p in sorted(UPLOADS.iterdir()) if p.is_file()]}
+    return {"videos": [{"videoId": p.stem, "bytes": p.stat().st_size,
+                        "filename": _upload_filename(p.stem) or p.name,
+                        "sourceUrl": f"/video/uploads/{p.stem}/source"}
+                       for p in sorted(UPLOADS.iterdir()) if p.is_file() and re.fullmatch(r"[a-f0-9]{12}", p.stem)]}
 
 
 def _video_path(video_id: str) -> Path:
@@ -367,47 +381,146 @@ def source(video_id: str):
     return FileResponse(_video_path(video_id))
 
 
+@lru_cache(maxsize=96)
+def _scoreboard_at(path, version, frame, start, stop):
+    from gridiron_tracking.scoreboard import at_frame
+    return at_frame(path, frame, start, stop)
+
+
+@router.get("/uploads/{video_id}/situation", summary="Read the local scoreboard at an original recording frame")
+def upload_situation(video_id: str, frame: int, clip: str | None = None):
+    _tracking()
+    source = _video_path(video_id)
+    start, stop = 0, None
+    if clip:
+        spec = _load_clip(clip)
+        start, stop = spec.start, spec.stop
+        if (_source_path(spec).resolve() != source.resolve() or frame < start or
+                (stop is not None and frame >= stop)):
+            raise HTTPException(422, "The frame is outside this clip.")
+    try:
+        score = _scoreboard_at(str(source), source.stat().st_mtime_ns, frame, start, stop)
+    except (ValueError, OSError, RuntimeError, IndexError):
+        score = {}
+    return {"scanned": True, "scoreboard": score}
+
+
 @router.post("/{video_id}/analyze",summary="Automatically select plays, calibrate, track identities, ball and events")
 def analyze(video_id: str):
     _video_path(video_id)
     return {"videoId":video_id,"jobId":_job("analyze", video_id=video_id)}
 
 
+def _automatic_detector(spec):
+    """Only choose installed weights. Keep explicit custom detectors intact."""
+    if Path(spec.detect.weights).name not in ("yolo11x.pt", "yolo11s.pt"):
+        return
+    if spec.track.identity_mode != "flow":
+        spec.detect.weights = "yolo11x.pt"
+        spec.detect.conf = .25
+        return
+    small = "yolo11s.pt"
+    if any((root / small).is_file() for root in (DATA_ROOT / "models", REPO_ROOT / "data/models", REPO_ROOT)):
+        spec.detect.weights = small
+        # Retain weak proposals for the two-sided short-gap check only.
+        spec.detect.conf = .05
+    else:
+        spec.detect.weights = "yolo11x.pt"
+        spec.detect.conf = .10
+
+
 def _analyze_video(video_id):
+    started = time.perf_counter()
     _tracking()
     from gridiron_tracking import shots
     from gridiron_tracking.clips import ClipSpec
     path=_video_path(video_id)
-    _progress("scan","Finding field shots")
-    candidates=[s for s in shots.segment(str(path)) if s.playlike()>=.45]
-    if not candidates:
-        raise ValueError("no playable field shot found automatically")
-    candidates=sorted(candidates,key=lambda s:s.playlike(),reverse=True)[:10]
-    candidates.sort(key=lambda s:s.start_frame)
+    ticket = getattr(getattr(_current_job, "progress", None), "ticket", None)
+    queue = PlayQueue(video_jobs(), ticket) if ticket else None
+    items = queue.items() if queue else []
+    if items:
+        queue.resume()
+    else:
+        _progress("scan","Finding field shots")
+        candidates = [s for s in shots.segment(str(path)) if s.playlike() >= .45]
+        if not candidates:
+            raise ValueError("no playable field shot found automatically")
+        windows = []
+        # Older releases numbered the ten highest scoring shots in time
+        # order. Match by exact source window before allocating any new ID.
+        reserved = {}
+        for saved in SPEC_DIR.glob(f"upload_{video_id}_*.json"):
+            previous = _load_clip(saved.stem)
+            reserved[(previous.start, previous.stop)] = saved.stem
+        used = set(reserved.values())
+        serial = 0
+        candidates.sort(key=lambda s:s.start_frame)
+        for shot in candidates:
+            start,stop = shots.play_window(path,shot)
+            name = reserved.get((start,stop))
+            if name is None:
+                while True:
+                    serial += 1
+                    name = f"upload_{video_id}_{serial:02d}"
+                    if name not in used:
+                        break
+            windows.append((name,start,stop,shot.fps))
+        if queue:
+            # Start with a clear wide view. A close-up may fill the bottom
+            # strip with grass but has few usable markings across the picture.
+            # Keep chronological clip IDs, and allow a coach to override.
+            first = max(range(len(candidates)), key=lambda i: (
+                getattr(candidates[i], "grid", 0.) - getattr(candidates[i], "blob", 0.)))
+            queue.initialize(windows, first + 1)
+        items = windows
+    scan_seconds = round(time.perf_counter()-started, 3)
     plays=[]
-    for i,shot in enumerate(candidates):
-        name=f"upload_{video_id}_{i+1:02d}"
-        start,stop=shots.play_window(path,shot)
+    plain = iter(enumerate(items, 1))
+    while True:
+        _progress("tracking", "Checking the next play")
+        if queue:
+            row = queue.claim()
+            if not row:
+                break
+            number, name, start, stop = row
+        else:
+            entry = next(plain, None)
+            if entry is None:
+                break
+            number,(name,start,stop,_) = entry
+        i = number - 1
         spec=ClipSpec(name=name,video=str(path),
             start=start,stop=stop,
             title=f"Uploaded play {i+1}")
         spec.register.mode="auto"
+        # A lone shot can be just as obstructed as a cut in a long broadcast.
+        # Bound automatic desktop uploads to paint and OCR for every length.
+        # The explicit reanalysis action still enables deeper model reads.
+        if os.environ.get("HINDSIGHT_DESKTOP") == "1":
+            spec.register.scan_frames = 0
         spec.out_fps=30
-        spec.track.identity_mode="sam2"
+        spec.track.identity_mode="flow"
+        _automatic_detector(spec)
         spec.track.pre_teams=True;spec.track.team_cost=.8
         spec.track.ball=False;spec.track.ball_motion=True;spec.track.carrier=True
         spec.track.carrier_weights="packages/tracking/models/carrier.joblib"
         # No snap, inspected formation, identity correction or pass label is read
         # from an earlier assisted clip. Every inference starts from this footage.
         spec.save(SPEC_DIR)
-        _progress("tracking",f"Analyzing play {i+1} of {len(candidates)}")
+        _progress("tracking",f"Analyzing play {number} of {len(items)}")
         try:
-            plays.append(_render_clip(name))
+            play = _render_clip(name)
         except Exception as e:
-            plays.append({"clip":name,"hasTrack":False,"analysisReady":False, "sourceUrl": f"/video/clips/{name}/source",
-                "problems":[f"{type(e).__name__}: {e}"]})
+            play = {"clip":name,"hasTrack":False,"analysisReady":False, "sourceUrl": f"/video/clips/{name}/source",
+                "problems":[f"{type(e).__name__}: {e}"]}
+        if queue:
+            queue.finish(number, play)
+        else:
+            plays.append(play)
+    if queue:
+        plays = queue.results()
     _progress("done","Automatic analysis completed")
-    return {"videoId":video_id,"plays":plays,
+    return {"videoId":video_id,"plays":plays, "scanSeconds":scan_seconds,
         "analysisReady":any(p.get("analysisReady") for p in plays)}
 
 
@@ -438,10 +551,33 @@ def jobs(limit: int = 50) -> dict:
 
 @router.get("/jobs/{job_id}", summary="Analysis progress and saved result")
 def job(job_id: str) -> dict:
-    result = video_jobs().get(job_id)
-    if result is None:
-        raise HTTPException(404, f"no job {job_id}")
-    return result
+    # A progress poll can land on a transient SQLite I/O failure even as
+    # the worker continues. Retry only these reads, never the job or upload.
+    queue = video_jobs()
+    for attempt in range(3):
+        try:
+            result = queue.get(job_id)
+            if result is None:
+                raise HTTPException(404, f"no job {job_id}")
+            if result["kind"] == "analyze":
+                result["playQueue"] = PlayQueue(queue, job_id).items()
+            return result
+        except sqlite3.OperationalError as error:
+            code = getattr(error, "sqlite_errorcode", 0) & 0xff
+            if code not in (sqlite3.SQLITE_IOERR, sqlite3.SQLITE_FULL):
+                raise
+            if attempt == 2 or code == sqlite3.SQLITE_FULL:
+                raise HTTPException(507 if code == sqlite3.SQLITE_FULL else 503,
+                    "Cannot read local progress. Check available disk space, then resume the saved analysis.") from error
+            time.sleep(.1 * (attempt+1))
+
+
+@router.post("/jobs/{job_id}/plays/{number}/next", summary="Process a selected waiting play after the current play")
+def prioritize_play(job_id: str, number: int):
+    queue = PlayQueue(video_jobs(), job_id)
+    if not queue.prioritize(number):
+        raise HTTPException(409, "That play is no longer waiting")
+    return {"playQueue": queue.items()}
 
 
 @router.post("/jobs/{job_id}/retry", summary="Retry a failed/cancelled analysis using valid caches")
@@ -480,7 +616,7 @@ def make_clip(req: ClipRequest) -> dict:
     spec.track.ball_motion = True
     spec.track.carrier = False
     spec.track.full_roster_frame = req.fullRosterFrame
-    spec.track.identity_mode = "sam2" if req.fullRosterFrame is None else "legacy"
+    spec.track.identity_mode = req.identity if req.fullRosterFrame is None else "legacy"
     spec.bdb = {key: value for key, value in {
         "gameId": req.gameId, "playId": req.playId, "playDirection": req.playDirection,
         "startTime": req.startTime.isoformat() if req.startTime else None,
@@ -504,24 +640,47 @@ def clips() -> dict:
         spec = ClipSpec.load(name, SPEC_DIR)
         path = RUNS / name / "track.json"
         status = _track_status(str(path), path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else {"available": False, "problems": []}
-        filename = ""
         source = _source_path(spec)
-        if source.parent.resolve() == UPLOADS.resolve() and re.fullmatch(r"[a-f0-9]{12}", source.stem):
-            try:
-                label = json.loads((UPLOADS.parent / "upload-metadata" / f"{source.stem}.json").read_text())
-                filename = label.get("filename", "")
-                if not isinstance(filename, str): filename = ""
-            except (OSError, ValueError, AttributeError): pass
+        filename = _upload_filename(source.stem) if source.parent.resolve() == UPLOADS.resolve() else ""
         title = spec.title or name
         display_title = f"{filename} · {title.replace('Uploaded play', 'Play')}" if filename and spec.title else filename or title
+        film = None if status["available"] else _film_tracks(spec)
+        untracked = {"analysisReady": False}
+        if film and "scoreboard" in film:
+            untracked["filmRead"] = {"scanned": True, "scoreboard": film["scoreboard"],
+                                     "reason": "Image tracks alone cannot measure field movement."}
         out.append({"clip": name, "title": spec.title, "displayTitle": display_title, "sourceFilename": filename,
                     "sourceVideoId": source.stem if source.parent.resolve() == UPLOADS.resolve() else "",
                     "registered": spec.register.mode == "pinned",
                     "window": [spec.start, spec.stop],
                     "hasTrack": status["available"], "hasRawTrack": path.is_file(),
-                    **(_review_summary(name) if status["available"] else {"analysisReady":False}),
+                    "hasFilmTracks": bool(film),
+                    **(_review_summary(name) if status["available"] else untracked),
                     "problems": status["problems"], "sourceUrl": f"/video/clips/{name}/source"})
     return {"clips": out}
+
+
+def _film_tracks(spec):
+    file = RUNS / spec.name / "film-tracks.json"
+    if not file.is_file():
+        return None
+    try:
+        doc = json.loads(file.read_text())
+        if (doc.get("mode") == "image" and doc.get("tracks")
+                and doc.get("startFrame") == spec.start
+                and (spec.stop is None or doc.get("stopFrame") == spec.stop)):
+            return doc
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+@router.get("/clips/{name}/film-tracks", summary="Person tracks in original film coordinates")
+def film_tracks(name: str):
+    doc = _film_tracks(_load_clip(name))
+    if not doc:
+        raise HTTPException(404, "No image tracks for this clip")
+    return doc
 
 
 @lru_cache(maxsize=128)
@@ -573,7 +732,7 @@ def _cached_review_summary(name,example,path,modified,size,spec_modified,model_m
         mode, reason = _review_mode(out, report)
         ready = mode is not None
         blockers = [] if ready else [*report.blockers, *([reason] if reason else [])]
-        return {"analysisReady": ready, "analysisMode":mode, "analysisBlockers":blockers,
+        return {"filmRead": out.meta.get("filmRead"), "analysisReady": ready, "analysisMode":mode, "analysisBlockers":blockers,
                 "analysisNote":("Spatial review uses short movement forecasts and does not predict defensive reactions or outcomes."
                                 if mode=="spatial" else None),
                 "rosterSize":len(out.roster), "perTeam":dict(Counter(p.team for p in out.roster.values()))}
@@ -763,11 +922,14 @@ def run(name: str) -> dict:
 
 
 @router.post("/clips/{name}/reanalyze", summary="Rebuild a clip automatically with a fixed football roster")
-def reanalyze(name: str):
+def reanalyze(name: str, identity: Literal["flow", "sam2"] = "flow"):
     spec = _load_clip(name)
+    if spec.register.scan_frames == 0:
+        spec.register.scan_frames = type(spec.register)().scan_frames
     spec.register.mode = "auto"; spec.register.homography = None; spec.register.frame = None
     spec.snap_frame = None; spec.reviewed_pass = {}
-    spec.track.identity_mode = "sam2"; spec.track.full_roster_frame = None; spec.track.identity_anchors = []
+    spec.track.identity_mode = identity; spec.track.full_roster_frame = None; spec.track.identity_anchors = []
+    _automatic_detector(spec)
     spec.track.max_team_players = 11; spec.track.pre_teams = True
     spec.track.ball = False; spec.track.ball_motion = True; spec.track.carrier = True
     spec.track.carrier_weights = "packages/tracking/models/carrier.joblib"
@@ -796,7 +958,7 @@ def _render_clip(name, spec_snapshot=None):
             setattr(obj,key,str(REPO_ROOT/value))
     def progress(*args,**kwargs):
         message=" ".join(str(a) for a in args).strip()
-        if "SAM" in message or "reacquisition" in message or "automatic formation:" in message:
+        if "SAM" in message or "reacquisition" in message or "automatic formation:" in message or "player association" in message:
             _progress("tracking",message)
         elif "frames," in message or "detections:" in message or "decoded" in message:
             _progress("detection",message)
@@ -815,8 +977,20 @@ def _render_clip(name, spec_snapshot=None):
         elif "automatic pass:" in message:
             _progress("ball",message)
     res = rendermod.render(spec, root=RUNS, log=progress)
+    before_preview = time.perf_counter()
     assets = {}
     problems = list(res.problems)
+    if res.track is None and res.stages.get("film") == "image":
+        assets["filmTracks"] = f"/video/clips/{name}/film-tracks"
+    if res.track is not None and res.track.meta.get("registration", {}).get("trustworthy") is False:
+        # Keep the failed stage timings, but never offer an asset that the
+        # coordinate validation in the playback endpoint will reject.
+        message = "Field calibration is unreliable. Review the original footage."
+        return {"clip":name, "hasTrack":False, "analysisReady":False,
+                "sourceUrl":f"/video/clips/{name}/source", "assets":{},
+                "analysisBlockers":[message], "problems":[*problems, message],
+                "stages":dict(res.stages), "stageSeconds":dict(res.timings),
+                "seconds":round(res.seconds, 1)}
     if res.track is not None:
         assets["track"] = f"/video/clips/{name}/track"
         assets["tracking"] = f"/video/clips/{name}/tracking"
@@ -826,6 +1000,11 @@ def _render_clip(name, spec_snapshot=None):
         for source, dest in (("sidebyside.mp4", "reconstruction.mp4"),
                              ("ball-preview.mp4", "ball-tracking.mp4")):
             path = RUNS / name / source
+            if res.stages.get("render") == "on-demand":
+                if source == "sidebyside.mp4" or res.track.meta.get("ball", {}).get("image_observations"):
+                    assets["reconstruction" if dest == "reconstruction.mp4" else "ballPreview"] = (
+                        f"/video/clips/{name}/{dest}")
+                continue
             if path.exists() and (source != "ball-preview.mp4" or
                                   res.track.meta.get("ball", {}).get("image_observations")):
                 if _browser_video(path, path.with_name(dest)):
@@ -833,13 +1012,17 @@ def _render_clip(name, spec_snapshot=None):
                         f"/video/clips/{name}/{dest}")
                 else:
                     problems.append("ffmpeg is unavailable; install it for browser-playable previews")
+    before_review = time.perf_counter()
     readiness = _public_play(name) if res.track is not None and res.track.frames else {}
+    timings = dict(getattr(res, "timings", {}))
+    timings.update(preview=round(before_review-before_preview, 3),
+                   review=round(time.perf_counter()-before_review, 3))
     return {"clip": name, "problems": problems, "sourceUrl": f"/video/clips/{name}/source",
             "analysisReady":readiness.get("analysisReady",False),
             "analysisMode":readiness.get("analysisMode"),
             "analysisBlockers":readiness.get("analysisBlockers",["no tracking frames"]),
             "trackingQuality":readiness.get("trackingQuality"),
-            "stages": dict(res.stages), "seconds": round(res.seconds, 1),
+            "stages": dict(res.stages), "seconds": round(res.seconds, 1), "stageSeconds": timings,
             "hasTrack": res.track is not None, "assets": assets,
             "teams": res.track.meta.get("teams") if res.track is not None else None,
             "ball": res.track.meta.get("ball") if res.track is not None else None}
@@ -886,6 +1069,13 @@ def _require_current_identities(raw, spec):
             raise HTTPException(409,"identity configuration changed; rerun the clip before consuming its play")
 
 
+@lru_cache(maxsize=64)
+def _original_size(path, version):
+    from gridiron_tracking.video import VideoSource
+    with VideoSource(path) as video:
+        return video.info.size
+
+
 def _prepared(name):
     raw = raw_track(name)
     _require_field_coordinates(raw, name)
@@ -894,6 +1084,15 @@ def _prepared(name):
     from gridiron_tracking.video_play import prepared
     spec = _load_clip(name) if (SPEC_DIR / f"{name}.json").is_file() else None
     _require_current_identities(raw, spec)
+    # Older uploads contain pixel observations but predate the image size
+    # field. Read only the header of the matching local recording once.
+    clip = raw.get("meta", {}).get("clip") or {}
+    if spec and not clip.get("image_size") and raw["meta"].get("identity", {}).get("sourceBoxes"):
+        source = _source_path(spec)
+        try:
+            clip["image_size"] = _original_size(str(source), source.stat().st_mtime_ns)
+        except (OSError, RuntimeError, ValueError):
+            pass
     try:
         return prepared(PlayTrack.from_json(raw), spec.bdb if spec else {}, spec.reviewed_pass if spec else {})
     except (ValueError, KeyError) as e:
@@ -902,24 +1101,58 @@ def _prepared(name):
 
 def _source_mapping(out,name):
     clip=out.meta.get("clip",{});fps=out.meta.get("fps_in")
-    if not name or not fps or clip.get("snap_source_frame") is None:return None
+    if not name or not fps:return None
     if not (SPEC_DIR/f"{name}.json").is_file():return None
     spec=_load_clip(name)
     if not _source_path(spec).is_file():return None
-    return {"url":f"/video/clips/{name}/source-preview.mp4","snapSeconds":(clip["snap_source_frame"]-spec.start)/fps}
+    source = _source_path(spec)
+    # For a clip opening in motion the automatic tracker uses the first source
+    # frame as time zero. Keep the video linked without creating a snap event.
+    origin = clip.get("snap_source_frame")
+    offset = 0.0 if origin is None else (origin-spec.start)/fps
+    return {"url":f"/video/clips/{name}/source-preview.mp4","snapSeconds":offset,
+            "startSeconds": spec.start / fps,
+            "videoId": source.stem if source.parent.resolve() == UPLOADS.resolve() else ""}
 
 
-def _public_play(name):
-    out, report = _prepared(name)
+def _appearance(doc, out, name):
+    # Use only a registered local clip. Never read a path embedded in a tracking export.
+    if not name or not (SPEC_DIR / f"{name}.json").is_file():
+        return
+    try:
+        from gridiron_tracking.uniforms import estimate, pad_scales
+        kits = estimate(out, _source_path(_load_clip(name)))
+        if kits:
+            doc["filmKits"] = kits
+        widths = pad_scales(out)
+        for player in doc.get("players", []):
+            key = player.get("trackId")
+            if key in widths:
+                player["padScale"] = widths[key]
+    except Exception:
+        # A codec or optional colour estimate must never make an existing replay unavailable.
+        import logging
+        logging.getLogger(__name__).debug("Uniform sampling unavailable", exc_info=True)
+
+
+def _public_play(name, example=False):
+    if example:
+        raw = _example_track(name)
+        from gridiron_tracking.video_play import prepared
+        out, report = prepared(raw)
+    else:
+        out, report = _prepared(name)
     from gridiron_tracking.video_play import document
     doc = document(out,report)
-    readiness = _review_summary(name)
+    readiness = _review_summary(name, example=example)
     doc["analysisReady"] = readiness.get("analysisReady",False)
     doc["analysisBlockers"] = readiness.get("analysisBlockers",[])
     doc["analysisMode"] = readiness.get("analysisMode")
     doc["analysisNote"] = readiness.get("analysisNote")
-    mapping=_source_mapping(out,name)
-    if mapping:doc["sourceVideo"]=mapping
+    mapping = None if example else _source_mapping(out, name)
+    if mapping:
+        doc["sourceVideo"]=mapping
+        _appearance(doc, out, name)
     return doc
 
 
@@ -987,11 +1220,7 @@ class WhatIfRequest(BaseModel):
 
 
 def _scenario_document(name, example):
-    if example:
-        _tracking()
-        from gridiron_tracking.video_play import play_json
-        return play_json(_example_track(name))
-    return _public_play(name)
+    return _public_play(name, example=example)
 
 
 @router.get("/clips/{name}/what-if/options")
@@ -1043,7 +1272,8 @@ def _review_play(out, report):
         recommendation = {**recommendation, **flat}
         mapping = _source_mapping(out, out.meta.get("clip",{}).get("name"))
         if mapping: forecast["sourceVideo"] = mapping
-        return {"recommendation":recommendation,"trackingQuality":out.meta.get("tracking_quality",{}),
+        if mapping: _appearance(forecast, out, out.meta["clip"]["name"])
+        return {"analysisMode":mode, "recommendation":recommendation,"trackingQuality":out.meta.get("tracking_quality",{}),
                 "notes":forecast.get("dataNotes",[]),"reviewOnly":bool(forecast.get("reviewOnly")),
                 "forecast":forecast}
 
@@ -1072,7 +1302,8 @@ def _review_play(out, report):
         combined.update(suggested=True, recommendation=flat_recommendation(result.recommendation))
         mapping = _source_mapping(out, out.meta.get('clip',{}).get('name'))
         if mapping: combined['sourceVideo'] = mapping
-        return {**result.to_json(), "trackingQuality":out.meta["tracking_quality"], "forecast":combined}
+        if mapping: _appearance(combined, out, out.meta["clip"]["name"])
+        return {**result.to_json(), "analysisMode":mode, "trackingQuality":out.meta["tracking_quality"], "forecast":combined}
     scenario=with_alternative_ball(out,result.forecast,result.recommendation)
     combined = to_play_json(scenario)
     from .play_review import flat_recommendation
@@ -1086,13 +1317,16 @@ def _review_play(out, report):
     combined=stabilize_document(combined)
     mapping=_source_mapping(out,out.meta.get('clip',{}).get('name'))
     if mapping:combined['sourceVideo']=mapping
-    return {**result.to_json(),"trackingQuality":{**out.meta["tracking_quality"],
+    if mapping: _appearance(combined, out, out.meta["clip"]["name"])
+    return {**result.to_json(), "analysisMode":mode, "trackingQuality":{**out.meta["tracking_quality"],
             "notes":[*out.meta["tracking_quality"].get("notes",[]),*([ILLUSTRATIVE_BALL_NOTE] if scenario.meta.get("alternative_ball") else [])]},
             "forecast":combined}
 
 
 def _review_mode(out, report):
     """Prefer the pass-flight review, then fall back to the gated space review."""
+    if out.meta.get("tracking_quality", {}).get("cameraWarnings"):
+        return None, None  # The preparation report already carries the field blocker.
     import sys
     counterfactual_path=str(REPO_ROOT/"packages"/"counterfactual")
     if counterfactual_path not in sys.path:
@@ -1161,11 +1395,7 @@ def report(name: str):
 
 @router.get("/clips/{name}/sidebyside.mp4", summary="The clip beside the reconstruction")
 def sidebyside(name: str):
-    _name(name)
-    path = RUNS / name / "sidebyside.mp4"
-    if not path.exists():
-        raise HTTPException(404, f"no video for {name}")
-    return FileResponse(path, media_type="video/mp4")
+    return _preview(name, "sidebyside.mp4")
 
 
 @router.get("/clips/{name}/reconstruction.mp4", summary="Browser-playable tracking replay")
@@ -1178,9 +1408,51 @@ def ball_preview(name: str):
     return _preview(name, "ball-tracking.mp4")
 
 
+def _movie_path(name: str, filename: str) -> Path:
+    directory = RUNS / name
+    manifest = directory / "preview-plan.json"
+    if not manifest.is_file():
+        return directory / filename
+    from gridiron_tracking import preview
+    with _preview_guard:
+        lock = _preview_locks.setdefault("movie:" + name, threading.Lock())
+    with lock:
+        plan = json.loads(manifest.read_text())
+        if preview.revision(directory) != plan["revision"]:
+            raise HTTPException(409, "Tracking changed during export. Retry when ready.")
+        # Never serve an old eager movie after rebuilding a clip. Keep only
+        # one cached revision per format and publish it by atomic rename.
+        target = directory / ("export-" + filename)
+        stamp = target.with_suffix(".sha256")
+        if target.is_file() and stamp.is_file() and stamp.read_text() == plan["revision"]:
+            return target
+        spec = _load_clip(name)
+        source = _source_path(spec)
+        ball = filename == "ball-tracking.mp4"
+        if ball and not raw_track(name)["meta"].get("ball", {}).get("image_observations"):
+            raise HTTPException(404, "This play has no observed flight")
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            draft = Path(tmp) / "raw.mp4"
+            try:
+                preview.make(directory, source, draft, plan, ball_only=ball)
+                if filename != "sidebyside.mp4":
+                    encoded = Path(tmp) / filename
+                    if not _browser_video(draft, encoded):
+                        raise HTTPException(503, "A video encoder is required to export this preview")
+                    draft = encoded
+                if preview.revision(directory) != plan["revision"]:
+                    raise HTTPException(409, "Tracking changed during export. Retry when ready.")
+                stamp.unlink(missing_ok=True)
+                draft.replace(target)
+                stamp.write_text(plan["revision"])
+            except (ValueError, OSError, subprocess.SubprocessError) as error:
+                raise HTTPException(503, "Unable to export video preview") from error
+        return target
+
+
 def _preview(name: str, filename: str):
     _name(name)
-    path = RUNS / name / filename
+    path = _movie_path(name, filename)
     if not path.is_file():
         raise HTTPException(404, f"no {filename} for {name}")
     return FileResponse(path, media_type="video/mp4")

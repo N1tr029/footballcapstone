@@ -22,6 +22,8 @@ def main():
     args.data_dir=args.data_dir.expanduser().resolve();args.data_dir.mkdir(parents=True,exist_ok=True)
     os.environ['HINDSIGHT_RESOURCE_ROOT']=str(resources)
     os.environ['HINDSIGHT_DESKTOP']='1'
+    os.environ['YOLO_OFFLINE']='true'
+    os.environ['YOLO_AUTOINSTALL']='false'
     os.environ['HINDSIGHT_DATA_DIR']=str(args.data_dir)
     os.environ['FOOTBALL_MODEL_CACHE']=str(args.data_dir/'models/hub')
     os.environ.setdefault('FOOTBALL_LOCAL_MODELS_DIR',str(args.data_dir/'models'))
@@ -42,8 +44,24 @@ def main():
         detector.predict(np.zeros((64,64,3),dtype=np.uint8),imgsz=64,device='cpu',verbose=False)
         print('Bundled detector inference passed.')
         return
+    # Limit nested parallelism under Unity. The decoder, camera, detector
+    # and foreground film player already have independent work to run.
+    import cv2
+    cv2.setNumThreads(min(2, cv2.getNumThreads()))
     import uvicorn
     from api.main import app
+    # Import the local inference runtime while Unity opens the library. The
+    # import lock also covers the case where a user selects film immediately.
+    # Do not initialize a device, run a prediction or read any user footage.
+    import threading
+    def load_detector():
+        try:
+            from gridiron_tracking.detect.yolo import service_model
+            service_model(resources / "data/models/yolo11s.pt")
+        except Exception as exc:
+            print(f"Detector preload unavailable: {exc}", file=sys.stderr)
+    if (resources / "data/models/yolo11s.pt").is_file():
+        threading.Thread(target=load_detector, name="hindsight-import", daemon=True).start()
     uvicorn.run(app,host='127.0.0.1',port=args.port,workers=1,log_level='info')
 
 

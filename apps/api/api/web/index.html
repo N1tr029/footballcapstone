@@ -5,12 +5,79 @@
 @media(max-width:1000px){.workspace{grid-template-columns:1fr}.inspector{grid-row:1;display:grid;grid-template-columns:1fr 1fr;gap:18px}.compare .views{grid-template-columns:1fr}.app-main{padding:28px 24px}}@media(max-width:800px){.app-sidebar{position:relative;width:auto;padding:20px;gap:18px}.brand{font-size:16px}.app-sidebar nav{display:flex}.app-sidebar nav button{flex:1;text-align:center}.app-sidebar .upload-action{margin-top:0}.sidebar-bottom{position:absolute;right:22px;top:15px}.sidebar-bottom>p{display:none}.help>div{position:absolute;left:auto;right:0;top:45px;bottom:auto;width:min(340px,85vw)}.app-main{margin-left:0;padding:25px 20px}.page-heading{flex-wrap:wrap}.toolbar label,.toolbar select{width:100%;max-width:none}.context{padding:20px;align-items:flex-start}.context-status{display:none}.inspector{display:block}h1{font-size:28px}}
 .review-notes summary{color:var(--mint);margin-top:14px;font-size:13px}.review-notes p{white-space:pre-line;font-size:13px}
 .what-if-controls{display:grid;gap:10px}.what-if-controls label{display:grid;gap:6px;font-size:13px}.what-if-controls select,.what-if-controls button{width:100%;margin:0}.comparison .pitch-header{align-items:flex-start;flex-direction:column;gap:8px}.what-if-controls details{font-size:12px;line-height:1.5;color:var(--muted)}
+#tracking{background:var(--panel);padding:12px 18px;border-radius:14px;border:1px solid var(--line);margin-bottom:18px}
+.tracking-row,#progress-detail,.film-tools{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+#tracking-status{font-size:14px;color:var(--mint);font-weight:650;margin-right:auto}
+#tracking button,.film-tools button,.film-tools select{padding:8px 12px;font-size:13px}
+#progress-detail{margin-top:10px;color:var(--muted);font-size:13px}
+#progress{width:90px;accent-color:var(--mint)}
+#tracking-detail{flex:1;min-width:150px;overflow-wrap:anywhere}
+#instant{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,26%);gap:18px;align-items:start}
+#footage-name{overflow-wrap:anywhere}
+#footage{display:block;width:100%;max-height:65vh;aspect-ratio:16/9;background:#000}
+#footage-error{padding:12px 18px;color:var(--gold)}
+.film-tools{padding:13px 17px}
+#film-time{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-right:auto}
+#markers{padding:20px}
+#markers h3{color:var(--mint)}
+#markers p{font-size:13px}
+#mark-form{display:grid;gap:9px;margin:16px 0}
+#mark-form input{min-width:0;background:var(--bg)}
+#mark-form input::placeholder{color:var(--muted)}
+#mark-list{padding:0;margin:0;list-style:none;max-height:36vh;overflow:auto}
+#mark-list li{display:flex;align-items:center;border-top:1px solid var(--line)}
+#mark-list button{padding:12px 5px;border:0;background:transparent;font-size:13px;outline-offset:-2px}
+#mark-list button:first-child{flex:1;text-align:left;overflow-wrap:anywhere}
+#mark-list button:last-child{color:var(--muted);font-size:18px;width:32px}
+#mark-list time{display:block;color:var(--mint);font-size:12px;font-variant-numeric:tabular-nums}
+@media(max-width:1080px){#instant{grid-template-columns:minmax(0,1fr)}#mark-form{grid-template-columns:minmax(0,1fr) auto}}
+@media(max-width:560px){#mark-form{grid-template-columns:1fr}#instant .pitch-header{flex-wrap:wrap}#browse-library{width:100%}.tracking-row{align-items:start}.page-heading{margin-bottom:16px}.app-sidebar .upload-action{margin-top:9px}#tracking{padding:10px 12px}
+#tracking-status{font-size:13px}#tracking button{font-size:12px;padding:6px 9px}#instant .pitch-header{padding:10px 12px}
+#instant .pitch-header h2{font-size:14px}.film-tools{padding:10px 12px}#markers{padding:16px}}
 </style></head><body>
 <aside class="app-sidebar"><div><div class="brand"><span class="brand-mark">H</span>HINDSIGHT</div><p class="small">Football film &amp; play review</p></div><div><nav aria-label="Review sections"><button id="samples" aria-pressed="false">Data</button><button id="my-videos" aria-pressed="true">Video uploads</button></nav><button id="upload" class="primary upload-action">+ Upload video</button><input id="file" type="file" accept="video/*,.mkv"></div><div class="sidebar-bottom"><details class="help"><summary>Settings &amp; help</summary><div><h3>Your review workspace</h3><p><b>Data</b> contains games and plays reconstructed from tracking datasets.</p><p><b>Video uploads</b> contains your uploaded files and the clips created from each one.</p><p>This browser viewer is 2D. The Hindsight desktop app includes Sideline, Player POV and Follow player views.</p><p>Suggested play shows a model alternative for the selected play when enough evidence is available.</p><button id="example-videos">Try an example video</button><p><a href="/docs" target="_blank" rel="noopener">Developer API documentation ↗</a></p></div></details><p class="small">Your selection stays with you<br>through replay and suggestions.</p></div></aside>
-<main class="app-main"><header class="page-heading"><div><h1 id="library-heading">Video uploads</h1><p id="library-description">Your videos, organized into clips ready to review.</p></div><div class="viewer-type">Browser viewer · 2D replay</div></header>
-<div class="toolbar"><label id="game-choice" hidden>Game<select id="games" aria-label="Game"></select></label><label id="video-choice">Video<select id="videos" aria-label="Uploaded video"></select></label><label class="clip-choice"><span id="play-choice-label">Clip</span><select id="plays" aria-label="Play or clip"></select></label><label id="data-filter-choice" hidden>Show<select id="data-filter" aria-label="Filter plays"><option value="all">All plays</option><option value="suggested">Suggested available</option></select></label><button id="reanalyze" hidden>Update tracking</button><button id="retry-job" hidden>Resume analysis</button><button id="cancel-job" hidden>Cancel analysis</button></div>
+<main class="app-main"><header class="page-heading"><div><h1 id="library-heading">Video uploads</h1><p id="library-description">Your videos, organized into clips ready to review.</p></div><div class="viewer-type" id="viewer-type">Browser viewer · 2D replay</div></header>
+<section id="tracking" hidden aria-label="Video analysis">
+  <div class="tracking-row">
+    <span id="tracking-status" role="status">Uploading video…</span>
+    <button id="toggle-progress" aria-expanded="true" aria-controls="progress-detail">Hide progress</button>
+    <button id="watch-footage" hidden>Resume footage</button>
+    <button id="open-replay" class="primary" hidden>Open replay</button>
+  </div>
+  <div id="progress-detail">
+    <progress id="progress" aria-label="Analysis in progress"></progress>
+    <span id="tracking-detail"></span>
+    <button id="retry-job" hidden>Resume analysis</button>
+    <button id="cancel-job" hidden>Cancel analysis</button>
+  </div>
+</section>
+<section id="instant" hidden aria-label="Original footage review">
+  <div class="pitch">
+    <div class="pitch-header"><h2 id="footage-name"></h2><span class="badge">ORIGINAL FOOTAGE</span></div>
+    <video id="footage" playsinline controls preload="auto" aria-label="Original footage"></video>
+    <p id="footage-error" hidden>This browser can’t play this file. Try an H.264 MP4 for instant playback.</p>
+    <div class="film-tools">
+      <button id="film-back" aria-label="Back five seconds">−5 s</button>
+      <button id="film-next" aria-label="Forward five seconds">+5 s</button>
+      <select id="film-speed" aria-label="Footage speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+      <output id="film-time" aria-live="off">0:00.0</output>
+      <button id="browse-library">Back to library</button>
+    </div>
+  </div>
+  <aside class="pitch" id="markers">
+    <h3>Coach notes</h3>
+    <p id="note-storage">Notes stay in this tab.</p>
+    <form id="mark-form">
+      <input id="mark-text" maxlength="250" placeholder="What did you see?" aria-label="Coach note">
+      <button class="primary" id="mark" disabled>Mark this moment</button>
+    </form>
+    <p id="mark-help">Pause or scrub to a moment. Select a saved note to jump back.</p>
+    <ol id="mark-list" aria-label="Saved moments"></ol>
+  </aside>
+</section>
+<div class="toolbar" id="library-toolbar"><label id="game-choice" hidden>Game<select id="games" aria-label="Game"></select></label><label id="video-choice">Video<select id="videos" aria-label="Uploaded video"></select></label><label class="clip-choice"><span id="play-choice-label">Clip</span><select id="plays" aria-label="Play or clip"></select></label><label id="data-filter-choice" hidden>Show<select id="data-filter" aria-label="Filter plays"><option value="all">All plays</option><option value="suggested">Suggested available</option></select></label><button id="reanalyze" hidden>Update tracking</button><button id="watch-upload" hidden>Watch full video</button></div>
 <select id="library" hidden aria-label="Internal library"><option value="film">Video uploads</option><option value="demos">Example videos</option><option value="recorded">Data</option><option value="receiver">Data alternatives</option></select><select id="sample-kind" hidden aria-label="Internal collection"><option value="demos">Examples</option><option value="recorded">Data</option><option value="receiver">Alternatives</option></select>
 <div id="message" role="status" aria-live="polite">Opening Video uploads…</div>
-<section id="empty" hidden><div class="eyebrow">YOUR REVIEW LIBRARY</div><h2 id="empty-title">Your first video review starts here</h2><p id="empty-message">Upload a football video. Its clips will appear here automatically after analysis.</p><button id="empty-upload" class="primary">+ Upload video</button><button id="empty-samples">Browse Data</button></section>
+<section id="empty" hidden><div class="eyebrow">YOUR REVIEW LIBRARY</div><h2 id="empty-title">Your first video review starts here</h2><p id="empty-message">Watch your football video and mark moments while Hindsight tracks the players.</p><button id="empty-upload" class="primary">+ Upload video</button><button id="empty-samples">Browse Data</button></section>
 <div id="workspace" hidden><section class="context" aria-label="Current game and clip"><div><div class="eyebrow" id="source-kind">VIDEO UPLOADS</div><h2 id="context-title">Choose a video</h2><p id="selection-label">Choose a clip to begin.</p></div><span class="context-status">YOUR CURRENT SELECTION</span></section><div class="workspace"><div><div class="views" id="views"><section class="pitch"><div class="pitch-header"><h2 id="title">Original play</h2><span id="origin" class="badge">ORIGINAL</span></div><canvas id="original" aria-label="Original play field replay"></canvas></section><section class="pitch comparison"><div class="pitch-header"><h2 id="alternative-title">Suggested play</h2><span id="comparison-kind" class="badge estimate">MODEL ESTIMATE</span></div><canvas id="alternative" aria-label="Suggested play field replay"></canvas></section></div><div class="pitch" style="margin-top:14px"><div class="legend"><span><i class="dot"></i>Seen in this frame</span><span><i class="dot hollow"></i>Estimated position</span><span><i class="dot ball-dot"></i>Football</span></div><div class="transport"><button id="play" aria-label="Play or pause replay">Play</button><button id="restart">Restart</button><input id="seek" type="range" min="0" max="1" step=".01" value="0" aria-label="Replay time"><span id="clock">0.0 s</span><select id="speed" aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div></div><details id="source-panel" class="pitch" hidden style="margin-top:18px"><summary class="pitch-header" id="source-caption">Watch original video</summary><video id="source" muted playsinline preload="metadata" style="display:block;width:100%;max-height:420px;background:#000"></video></details><p id="description"></p></div><aside class="inspector"><section><h3>Suggested play</h3><div id="suggestion-status" class="suggestion-status">Checking availability</div><div id="evidence">Choose a play to see its suggestion status.</div><button id="review" class="primary" disabled>Show suggested play</button><details id="review-notes" class="review-notes" hidden><summary>Why this suggestion?</summary><p id="review-notes-text"></p></details></section><section class="what-if-controls"><h3>Explore your what-if</h3><p class="small" id="what-if-status">Choose a play first.</p><label>Pass to <select id="what-if-receiver" aria-label="Choose a what-if receiver"></select></label><button id="what-if-pass" disabled>Try this pass</button><label>Carrier run <select id="what-if-direction" aria-label="Choose run direction"><option value="middle">Upfield</option><option value="left">Left</option><option value="right">Right</option></select></label><button id="what-if-run" disabled>Try a carrier run</button><button id="what-if-close" hidden>Back to original play</button><p class="small">Your choice is separate from Suggested play. Other players keep their original paths. No catch, tackle or result is predicted.</p><details id="what-if-notes" hidden><summary>How this illustration works</summary><p id="what-if-notes-text"></p></details></section><section><h3>Players</h3><p id="count" class="stat">—</p><p class="small">Observed now / tracked in this clip</p><p id="teams"></p><p id="quality"></p><p id="event" class="small"></p></section></aside></div></div>
-</main><script src="/demo/app.js?v=20261130-review-coverage1" defer></script></body></html>
+</main><script src="/demo/app.js?v=20261213-film1" defer></script></body></html>

@@ -14,6 +14,8 @@ import threading
 import time
 import uuid
 
+from .play_queue import PlayQueue
+
 
 class JobCancelled(BaseException):
     pass
@@ -28,6 +30,7 @@ class JobQueue:
         self.wake = threading.Event()
         with self.connection() as db:
             db.execute("PRAGMA journal_mode=WAL")
+            PlayQueue.create(db)
             db.execute("CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, "
                        "video_id TEXT, state TEXT NOT NULL, created REAL NOT NULL, payload TEXT NOT NULL, document TEXT NOT NULL)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_video_analysis ON jobs(video_id) "
@@ -199,7 +202,10 @@ class JobQueue:
                         continue
                     jid, kind, payload = item
                     try:
-                        result = self.execute(kind, payload, lambda stage, message: self.progress(jid, stage, message))
+                        def report(stage, message):
+                            self.progress(jid, stage, message)
+                        report.ticket = jid
+                        result = self.execute(kind, payload, report)
                         self._finish(jid, result)
                     except JobCancelled as error:
                         interrupted = self.stopped.is_set() and not self.get(jid).get("cancelRequested")

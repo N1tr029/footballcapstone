@@ -53,10 +53,12 @@ function showContext(item,play){
   $("selection-label").textContent=film?`${item.clipLabel}${play?.frames?.length?` · ${((play.frames.length-1)/(play.frameRate||10)).toFixed(1)} seconds`:""} · ${state.mode==="film"?"From your uploaded video":"Example footage"}`:`Play ${play.playId} · Q${play.quarter} ${play.gameClock||""} · ${play.down} & ${play.yardsToGo}`;
 }
 async function loadLibrary(mode, selectId,gameId) {
+  leaveFilm();
   const version = ++state.request;
   const previousId=state.mode===mode?$("plays").value:null;
   state.mode=mode;state.playing=false;state.play=null;state.alternative=null;state.reviewable=false;
   $("source").pause();$("source").removeAttribute("src");$("source").load();
+  $("watch-upload").hidden=true;
   $("library").value=mode;$("workspace").hidden=true;$("empty").hidden=true;$("reanalyze").hidden=true;
   $("my-videos").setAttribute("aria-pressed",String(mode==="film"||mode==="demos"));$("samples").setAttribute("aria-pressed",String(mode==="recorded"||mode==="receiver"));
   const film=mode==="film"||mode==="demos";
@@ -69,7 +71,7 @@ async function loadLibrary(mode, selectId,gameId) {
   let items;
   if (mode === "film") {
     const clips=await api("/video/clips");
-    items=clips.clips.map(c=>({id:c.clip,title:c.displayTitle||c.title||c.clip,sourceName:uploadName(c),sourceKey:c.sourceVideoId||c.sourceFilename||c.clip,clipLabel:c.title?.replace("Uploaded play","Clip")||"Clip",url:`/video/clips/${escapePath(c.clip)}/tracking`,reviewUrl:`/video/clips/${escapePath(c.clip)}/review`,clip:c.clip,blocked:!c.hasTrack,sourceUrl:`/video/clips/${escapePath(c.clip)}/source-preview.mp4`,problems:c.problems}));
+    items=clips.clips.map(c=>({id:c.clip,title:c.displayTitle||c.title||c.clip,sourceName:uploadName(c),videoId:c.sourceVideoId,sourceKey:c.sourceVideoId||c.sourceFilename||c.clip,clipLabel:c.title?.replace("Uploaded play","Clip")||"Clip",url:`/video/clips/${escapePath(c.clip)}/tracking`,reviewUrl:`/video/clips/${escapePath(c.clip)}/review`,clip:c.clip,blocked:!c.hasTrack,sourceUrl:`/video/clips/${escapePath(c.clip)}/source-preview.mp4`,problems:c.problems}));
   } else if(mode==="demos") {
     const examples=await api("/video/examples");
     items=examples.examples.sort((a,b)=>(b.name==="nfl_sf_sea_auto")-(a.name==="nfl_sf_sea_auto")).map(c=>({id:`example:${c.name}`,title:demoTitle(c.name),sourceName:demoTitle(c.name),sourceKey:c.name,clipLabel:"Example clip",url:c.tracking,reviewUrl:`/video/examples/${escapePath(c.name)}/review`}));
@@ -90,7 +92,7 @@ async function loadLibrary(mode, selectId,gameId) {
   state.items = items;
   $("video-choice").hidden=!film||!items.length;$("game-choice").hidden=film||!items.length;
   renderChoices(selectId,previousId);
-  if(!items.length){$("empty").hidden=false;$("empty-title").textContent=mode==="film"?"Your first video review starts here":"No plays in this view";$("empty-message").textContent=mode==="film"?"Upload a football video. Its clips will appear here automatically after analysis.":"Choose All plays, another game, or upload your own video.";notice("");return;}
+  if(!items.length){$("empty").hidden=false;$("empty-title").textContent=mode==="film"?"Your first video review starts here":"No plays in this view";$("empty-message").textContent=mode==="film"?"Watch your football video and mark moments while Hindsight tracks the players.":"Choose All plays, another game, or upload your own video.";notice("");return;}
   await loadPlay();
 }
 async function loadPlay() {
@@ -102,6 +104,9 @@ async function loadPlay() {
   $("what-if-pass").disabled=true;$("what-if-run").disabled=true;$("what-if-close").hidden=true;$("what-if-notes").hidden=true;$("what-if-notes-text").textContent="";$("what-if-status").textContent="Checking choices…";
   $("workspace").hidden=true;$("source").pause();$("source").removeAttribute("src");$("source").load();
   $("reanalyze").hidden=!item.clip||!item.blocked;
+  $("watch-upload").hidden=!/^[a-f0-9]{12}$/.test(item.videoId)||
+    (!$("tracking").hidden&&item.videoId===state.film?.id);
+  $("watch-upload").disabled=state.uploading;
   document.body.classList.remove("compare"); $("review").disabled = true;
   $("review").textContent="Show suggested play"; notice("Loading replay…");
   $("source-kind").textContent=sourceLabel();$("origin").textContent="ORIGINAL";
@@ -128,10 +133,10 @@ async function loadPlay() {
   const film=state.mode==="film"||state.mode==="demos";
   showContext(item,play);$("title").textContent="Original play";
   $("origin").classList.toggle("estimate",false);
-  $("description").textContent=film?"3D reconstruction from "+(state.mode==="film"?"your uploaded video":"demo footage")+". Positions may include estimates.":play.description||item.title;
+  $("description").textContent=film?"2D reconstruction from "+(state.mode==="film"?"your uploaded video":"demo footage")+". Positions may include estimates.":play.description||item.title;
   $("evidence").textContent=film?(play.analysisReady?"A suggested play is ready for this selection.":unavailableReason(play)):"Checking suggested play availability…";
   const groups=new Map();for(const p of play.players)groups.set(p.club||"unknown",(groups.get(p.club||"unknown")||0)+1);
-  $("teams").textContent=[...groups].map(([club,count])=>`${club==="teamA"?"Blue team":club==="teamB"?"Yellow team":club==="unknown"?"Unassigned":club}: ${count}`).join(" · ");
+  $("teams").textContent=[...groups].map(([club,count])=>`${club==="teamA"?"Team A":club==="teamB"?"Team B":club==="unknown"?"Unassigned":club}: ${count}`).join(" · ");
   notice(""); draw();
   try {
     if (state.mode === "receiver") {
@@ -255,7 +260,9 @@ async function customWhatIf(kind){
   const version=state.request,comparison=state.comparisonRequest=(state.comparisonRequest||0)+1;
   $("what-if-pass").disabled=true;$("what-if-run").disabled=true;notice("Creating your what-if…");
   try{
-    const result=await api(whatIfRoute(item),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,playerNflId:Number($("what-if-receiver").value)||0,direction:$("what-if-direction").value})});
+    let direction=$("what-if-direction").value;
+    if(sourceMirrored(state.play))direction=direction==="left"?"right":direction==="right"?"left":direction;
+    const result=await api(whatIfRoute(item),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind,playerNflId:Number($("what-if-receiver").value)||0,direction})});
     if(version!==state.request||comparison!==state.comparisonRequest)return;
     displayComparison(result,"Your what-if","ILLUSTRATION");
     $("what-if-status").textContent=result.scenario.title;
@@ -274,14 +281,22 @@ function sample(play,time) {
   return {players,ball:a.ball&&b.ball?mix(a.ball,b.ball):a.ball,event:a.event,frame:a.frameId,outside:time<range.min||time>range.max};
 }
 function kitColor(info,play) {
+  const jersey=play.filmKits?.find(k=>k.club===info.club)?.jersey;
+  if(jersey && /^#[0-9a-f]{6}$/i.test(jersey))return jersey;
   const club=(info.club||"unknown").toLowerCase();
   if(club==="unknown"||club==="?"||!club)return "#9baab5";
-  if(club==="teama"||club==="kita")return "#58bdf8";
-  if(club==="teamb"||club==="kitb")return "#ffda65";
-  if(info.side==="offense")return "#58bdf8";
-  if(info.side==="defense")return "#ffda65";
+  if(club==="teama"||club==="kita")return "#ffda65";
+  if(club==="teamb"||club==="kitb")return "#58bdf8";
+  if(info.side==="offense")return "#ffda65";
+  if(info.side==="defense")return "#58bdf8";
   const clubs=[...new Set(play.players.map(p=>(p.club||"unknown").toLowerCase()).filter(c=>c!=="unknown"&&c!=="?"))].sort();
-  return clubs.indexOf(club)%2===0?"#58bdf8":"#ffda65";
+  return clubs.indexOf(club)%2===0?"#ffda65":"#58bdf8";
+}
+function sourceMirrored(play) {
+  return play.provenance?.coordinates?.source==="vision"&&play.provenance.mirrored===true;
+}
+function displayPoint(play,x,y) {
+  return sourceMirrored(play)?{x:120-x,y:160/3-y}:{x,y};
 }
 function field(canvas,play,time) {
   const dpr=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
@@ -295,15 +310,15 @@ function field(canvas,play,time) {
   for(let x=10;x<=110;x+=5){c.beginPath();c.moveTo(X(x),pad);c.lineTo(X(x),h-pad);c.stroke();}
   c.fillStyle="#d3e2d580";c.font=`${Math.max(8,w/80)}px system-ui`;c.textAlign="center";
   for(let x=20;x<=100;x+=10){const n=x<=60?x-10:110-x;c.fillText(n,X(x),Y(7));c.fillText(n,X(x),Y(46));}
-  if(play.lineOfScrimmage){c.strokeStyle="#70bdff";c.beginPath();c.moveTo(X(play.lineOfScrimmage),pad);c.lineTo(X(play.lineOfScrimmage),h-pad);c.stroke();}
-  if(play.firstDownLine){c.strokeStyle="#f5d65e";c.beginPath();c.moveTo(X(play.firstDownLine),pad);c.lineTo(X(play.firstDownLine),h-pad);c.stroke();}
+  if(play.lineOfScrimmage){const x=sourceMirrored(play)?120-play.lineOfScrimmage:play.lineOfScrimmage;c.strokeStyle="#70bdff";c.beginPath();c.moveTo(X(x),pad);c.lineTo(X(x),h-pad);c.stroke();}
+  if(play.firstDownLine){const x=sourceMirrored(play)?120-play.firstDownLine:play.firstDownLine;c.strokeStyle="#f5d65e";c.beginPath();c.moveTo(X(x),pad);c.lineTo(X(x),h-pad);c.stroke();}
   const frame=sample(play,time), roster=new Map(play.players.map(p=>[p.nflId,p])),r=Math.max(4,Math.min(8,w/100));
-  for(const p of frame.players){const info=roster.get(p.nflId)||{},observed=!p.trackingStatus||p.observed,color=kitColor(info,play);
-    c.beginPath();c.arc(X(p.x),Y(p.y),r,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=2;c.fillStyle=color;if(observed)c.fill();else c.stroke();
+  for(const p of frame.players){const info=roster.get(p.nflId)||{},observed=!p.trackingStatus||p.observed,color=kitColor(info,play),point=displayPoint(play,p.x,p.y);
+    c.beginPath();c.arc(X(point.x),Y(point.y),r,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=2;c.fillStyle=color;if(observed)c.fill();else c.stroke();
     c.fillStyle="#fff";c.textAlign="left";c.font=`${Math.max(8,r+2)}px system-ui`;
-    c.fillText(info.jerseyNumber>0&&info.jerseyNumberKnown!==false?`#${info.jerseyNumber}`:info.trackId||info.position||String(p.nflId),X(p.x)+r+2,Y(p.y)-r);
+    c.fillText(info.jerseyNumber>0&&info.jerseyNumberKnown!==false?`#${info.jerseyNumber}`:info.trackId||info.position||String(p.nflId),X(point.x)+r+2,Y(point.y)-r);
   }
-  if(frame.ball){const b=frame.ball;c.save();c.translate(X(b.x),Y(b.y));c.rotate(-.45);c.fillStyle="#9b542d";c.strokeStyle="#ffe0ba";c.lineWidth=1.2;c.beginPath();c.ellipse(0,0,r*1.3,r*.7,0,0,Math.PI*2);c.fill();c.stroke();c.strokeStyle="#fff";c.beginPath();c.moveTo(-r*.5,0);c.lineTo(r*.5,0);c.stroke();c.restore();}
+  if(frame.ball){const b=displayPoint(play,frame.ball.x,frame.ball.y);c.save();c.translate(X(b.x),Y(b.y));c.rotate(-.45);c.fillStyle="#9b542d";c.strokeStyle="#ffe0ba";c.lineWidth=1.2;c.beginPath();c.ellipse(0,0,r*1.3,r*.7,0,0,Math.PI*2);c.fill();c.stroke();c.strokeStyle="#fff";c.beginPath();c.moveTo(-r*.5,0);c.lineTo(r*.5,0);c.stroke();c.restore();}
   if(frame.outside){c.fillStyle="#10221ed9";c.fillRect(0,0,w,30);c.fillStyle="#f7e2b7";c.textAlign="center";c.font="12px system-ui";c.fillText("Outside this replay's time window · endpoint held",w/2,20);}
   return frame;
 }
@@ -330,42 +345,174 @@ function draw() {
   $("quality").textContent=`Players observed · ${frame.players.length-seen} estimated positions. Ball: ${frame.ball?.dataOrigin || (frame.ball?"recorded":"unavailable")}.`;
   $("event").textContent=frame.event?`Frame ${frame.frame} · ${frame.event.replaceAll("_"," ")}`:`Frame ${frame.frame}`;
 }
+// Keep the original file independent of the replay clock and analysis requests.
+// Browsers retain only an object URL for playback. Notes belong to the server's
+// video ID, so uploads with the same filename never share annotations.
+function filmTime(seconds) {
+  const ticks=Math.round(seconds*10);
+  return Math.floor(ticks/600)+":"+String(Math.floor(ticks/10)%60).padStart(2,"0")+"."+ticks%10;
+}
+function saveFilm() {
+  const film=state.film;
+  if(!film?.id)return;
+  try {
+    const video=$("footage");
+    if(video.readyState>=1)film.time=video.currentTime;
+    localStorage.setItem("hindsight.film."+film.id,JSON.stringify({
+      name:film.name,time:film.time,rate:$("film-speed").value,notes:film.notes
+    }));
+    $("note-storage").textContent="Notes saved in this browser.";
+  } catch { $("note-storage").textContent="Storage unavailable. Notes stay in this tab."; }
+}
+function bindFilm(id,restore) {
+  if(!/^[a-f0-9]{12}$/.test(id))return;
+  const film=state.film;
+  film.id=id;
+  let saved;
+  try {saved=JSON.parse(localStorage.getItem("hindsight.film."+id));} catch {}
+  if(Array.isArray(saved?.notes))
+    for(const note of saved.notes)if(Number.isFinite(note?.time)&&typeof note.text==="string")film.notes.push(note);
+  if(restore) {
+    if(saved?.name)film.name=saved.name;
+    if(Number.isFinite(saved?.time))film.time=saved.time;
+    if([".25",".5","1","1.5","2"].includes(saved?.rate))$("film-speed").value=saved.rate;
+  }
+  renderMarks();
+  saveFilm();
+}
+function seekFilm(time) {
+  const video=$("footage");
+  if(video.readyState<1)return;
+  video.pause();
+  video.currentTime=Math.max(0,Math.min(video.duration,time));
+}
+function renderMarks() {
+  const list=$("mark-list"),notes=state.film.notes;
+  list.replaceChildren();
+  $("mark-help").hidden=!!notes.length;
+  for(const note of notes.sort((a,b)=>a.time-b.time)) {
+    const item=document.createElement("li"),jump=document.createElement("button");
+    const label=document.createElement("time"),remove=document.createElement("button");
+    label.textContent=filmTime(note.time);
+    jump.append(label,note.text||"Marked moment");
+    jump.onclick=()=>seekFilm(note.time);
+    remove.textContent="×";
+    remove.setAttribute("aria-label","Remove note at "+label.textContent);
+    remove.onclick=()=>{notes.splice(notes.indexOf(note),1);renderMarks();saveFilm();};
+    item.append(jump,remove);
+    list.append(item);
+  }
+}
+function setFilm(name,file,id) {
+  const video=$("footage");
+  saveFilm();
+  video.pause();
+  if(state.film?.objectUrl)URL.revokeObjectURL(state.film.objectUrl);
+  state.film={name,time:0,notes:[],objectUrl:file?URL.createObjectURL(file):null};
+  $("film-time").textContent=filmTime(0);
+  $("mark").disabled=true;$("mark-text").value="";
+  $("film-speed").value="1";$("footage-error").hidden=true;
+  $("note-storage").textContent="Notes stay in this tab until upload finishes.";
+  video.src=state.film.objectUrl||`/video/uploads/${escapePath(id)}/source`;
+  if(id)bindFilm(id,true);
+  else renderMarks();
+  $("footage-name").textContent=state.film.name;
+}
+function watchFilm() {
+  state.request++;
+  state.playing=false;state.play=null;
+  $("source").pause();
+  $("workspace").hidden=true;$("empty").hidden=true;$("library-toolbar").hidden=true;
+  $("instant").hidden=false;$("watch-footage").hidden=true;
+  $("library-heading").textContent="Film review";
+  $("library-description").textContent="Review the original footage and mark moments to revisit.";
+  $("viewer-type").hidden=true;
+  $("my-videos").setAttribute("aria-pressed","true");$("samples").setAttribute("aria-pressed","false");
+  notice("");
+}
+function leaveFilm() {
+  if(!state.film)return;
+  $("footage").pause();saveFilm();
+  $("instant").hidden=true;$("library-toolbar").hidden=false;
+  $("viewer-type").hidden=false;
+  $("watch-footage").hidden=false;
+}
+function toggleProgress(expanded) {
+  $("progress-detail").hidden=!expanded;
+  $("toggle-progress").textContent=expanded?"Hide progress":"Show progress";
+  $("toggle-progress").setAttribute("aria-expanded",String(expanded));
+}
+function tracking(status,detail,running=true) {
+  $("tracking").hidden=false;
+  $("tracking-status").textContent=status;
+  $("tracking-detail").textContent=detail;
+  $("progress").hidden=!running;
+}
+function resetTracking() {
+  state.jobId=null;state.resultClip=null;
+  for(const id of ["retry-job","cancel-job","open-replay","watch-footage"])$(id).hidden=true;
+  toggleProgress(true);
+  history.replaceState(null,"","/demo");
+}
 async function upload(file) {
   if(!file||state.uploading)return;
   state.uploading=true;$("upload").disabled=true;
   try {
-    notice("Uploading video…");const form=new FormData();form.append("file",file);form.append("autoAnalyze","true");
+    resetTracking();
+    setFilm(file.name,file);
+    watchFilm();
+    tracking("Uploading video","You can watch and take notes while the file uploads.");
+    const form=new FormData();form.append("file",file);form.append("autoAnalyze","true");
     const ticket=await api("/video/uploads",{method:"POST",body:form});
+    bindFilm(ticket.videoId,false);
     if(!ticket.analysisJobId)throw new Error("The API returned no automatic analysis job.");
     history.replaceState(null,"",`/demo?job=${escapePath(ticket.analysisJobId)}`);
     await followJob(ticket.analysisJobId);
-  } finally {state.uploading=false;$("upload").disabled=false;$("file").value="";}
+  } catch(error) {
+    tracking("Upload interrupted",error.message,false);toggleProgress(true);
+  } finally {state.uploading=false;$("upload").disabled=false;$("watch-upload").disabled=false;$("file").value="";}
 }
-async function followJob(jobId) {
-  state.jobId=jobId; $("retry-job").hidden=true; $("cancel-job").hidden=false; $("cancel-job").disabled=false;
+async function followJob(jobId,resume=false) {
+  state.jobId=jobId;$("retry-job").hidden=true;$("cancel-job").hidden=false;$("cancel-job").disabled=false;
+  const version=state.request;
   let retries=0;
+  tracking("Analysis in progress","Checking tracking status…");
   try {
     for(;;) {
       let job;
       try {job=await api(`/video/jobs/${escapePath(jobId)}`);retries=0;}
       catch(error) {
         if(error.status||retries++>=15)throw error;
-        notice("Reconnecting to analysis… Your job is saved.");
+        tracking("Reconnecting to analysis","Your job is saved.");
         await new Promise(resolve=>setTimeout(resolve,2000));continue;
+      }
+      if(resume) {
+        resume=false;
+        if(/^[a-f0-9]{12}$/.test(job.videoId)) {
+          setFilm("Uploaded video",null,job.videoId);
+          if(version===state.request)watchFilm();
+          else $("watch-footage").hidden=false;
+        }
       }
       if(job.state==="failed"||job.state==="cancelled")throw new Error(job.error||"Analysis cancelled.");
       if(job.state==="done") {
         const plays=job.result?.plays||(job.result?.clip?[job.result]:[]),usable=plays.find(p=>p.hasTrack),first=usable||plays[0];
         if(!first)throw new Error("No playable field shot could be tracked in this video.");
-        $("library").value="film";await loadLibrary("film",first.clip);
-        notice(usable?(usable.analysisReady?"Upload complete. Replay and model review are ready.":"Upload complete. Replay ready; model review needs a clearer team or carrier view."):"Source footage is available; field calibration did not produce a usable replay.");
-        history.replaceState(null,"","/demo");break;
+        state.resultClip=first.clip;
+        $("open-replay").textContent=usable?"Open replay":"Open clip";
+        $("open-replay").hidden=false;
+        tracking(usable?"Replay ready":"Original clip ready",usable?
+          (usable.analysisReady?"Tracking and model review are available.":"Tracking is available. Model review needs a clearer view."):
+          "Field calibration could not produce a replay.",false);
+        break;
       }
-      notice(job.cancelRequested?"Stopping at the next analysis checkpoint…":job.progress?.message||"Automatic analysis queued or running…");
+      tracking("Analysis in progress",job.cancelRequested?"Stopping at the next analysis checkpoint…":job.progress?.message||"Waiting for the next tracking step…");
       await new Promise(resolve=>setTimeout(resolve,2000));
     }
-  } catch(error) {$("retry-job").hidden=false;throw error;}
-  finally {$("cancel-job").hidden=true;}
+  } catch(error) {
+    tracking("Analysis interrupted",error.message,false);
+    $("retry-job").hidden=false;
+  } finally {$("cancel-job").hidden=true;$("watch-upload").disabled=false;}
 }
 async function retryJob() {
   if(state.uploading||!state.jobId)return;
@@ -380,7 +527,7 @@ async function bootstrap() {
   const jobId=new URLSearchParams(location.search).get("job");
   if(jobId&&/^[a-f0-9]{12}$/.test(jobId)) {
     state.uploading=true;$("upload").disabled=true;
-    try { await followJob(jobId); }
+    try { notice("");await followJob(jobId,true); }
     finally {state.uploading=false;$("upload").disabled=false;}
   } else await loadLibrary("film");
 }
@@ -406,12 +553,61 @@ $("what-if-close").onclick=closeWhatIf;
 $("reanalyze").onclick=()=>run(async()=>{
   const item=state.items.find(p=>p.id===$("plays").value);if(!item?.clip||state.uploading)return;
   state.uploading=true;$("upload").disabled=true;$("reanalyze").disabled=true;
-  try {const ticket=await api(`/video/clips/${escapePath(item.clip)}/reanalyze`,{method:"POST"});history.replaceState(null,"",`/demo?job=${ticket.jobId}`);await followJob(ticket.jobId);}
+  try {resetTracking();const ticket=await api(`/video/clips/${escapePath(item.clip)}/reanalyze`,{method:"POST"});history.replaceState(null,"",`/demo?job=${ticket.jobId}`);await followJob(ticket.jobId);}
   finally {state.uploading=false;$("upload").disabled=false;$("reanalyze").disabled=false;}
 });
 $("retry-job").onclick=()=>run(retryJob);
-$("cancel-job").onclick=()=>run(async()=>{if(state.jobId){await api(`/video/jobs/${escapePath(state.jobId)}/cancel`,{method:"POST"});$("cancel-job").disabled=true;notice("Stopping at the next analysis checkpoint…");}});
+$("cancel-job").onclick=()=>run(async()=>{
+  const id=state.jobId;
+  if(!id)return;
+  $("cancel-job").disabled=true;
+  try {
+    await api(`/video/jobs/${escapePath(id)}/cancel`,{method:"POST"});
+    if(id===state.jobId&&!$("cancel-job").hidden)tracking("Stopping analysis","Waiting for the next analysis checkpoint…");
+  } catch(error) {
+    $("cancel-job").disabled=false;
+    throw error;
+  }
+});
 $("source").onloadedmetadata=syncSource;
+$("toggle-progress").onclick=()=>toggleProgress($("progress-detail").hidden);
+$("watch-footage").onclick=watchFilm;
+$("open-replay").onclick=()=>run(async()=>{
+  history.replaceState(null,"","/demo");
+  await loadLibrary("film",state.resultClip);
+});
+$("browse-library").onclick=()=>run(()=>loadLibrary("film"));
+$("watch-upload").onclick=()=>{
+  const item=state.items.find(p=>p.id===$("plays").value);
+  if(state.uploading||!item?.videoId)return;
+  resetTracking();
+  $("tracking").hidden=true;
+  setFilm(item.sourceName,null,item.videoId);
+  watchFilm();
+};
+$("footage").onloadedmetadata=()=>{
+  const video=$("footage");
+  video.playbackRate=Number($("film-speed").value);
+  if(state.film.time>0&&state.film.time<video.duration)video.currentTime=state.film.time;
+  $("mark").disabled=false;
+};
+$("footage").onerror=()=>{$("footage-error").hidden=false;$("mark").disabled=true;};
+$("footage").ontimeupdate=()=>{$("film-time").textContent=filmTime($("footage").currentTime);};
+$("footage").onpause=saveFilm;
+$("footage").onseeked=saveFilm;
+window.addEventListener("pagehide",saveFilm);
+$("film-speed").onchange=()=>{$("footage").playbackRate=Number($("film-speed").value);saveFilm();};
+$("film-back").onclick=()=>seekFilm($("footage").currentTime-5);
+$("film-next").onclick=()=>seekFilm($("footage").currentTime+5);
+$("mark-text").onfocus=()=>$("footage").pause();
+$("mark-form").onsubmit=event=>{
+  event.preventDefault();
+  if($("mark").disabled)return;
+  const video=$("footage");
+  video.pause();
+  state.film.notes.push({time:video.currentTime,text:$("mark-text").value.trim()});
+  $("mark-text").value="";renderMarks();saveFilm();
+};
 $("upload").onclick=()=>$("file").click();
 $("file").onchange=()=>run(()=>upload($("file").files[0]));
 window.addEventListener("resize",draw);

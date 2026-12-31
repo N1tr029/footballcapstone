@@ -11,35 +11,43 @@ def main():
                         '--check-inference'],check=True,timeout=120)
         process=subprocess.Popen([str(args.executable.resolve()),'--data-dir',str(folder/'data'),'--port',str(args.port)],stdout=log,stderr=log)
         base=f'http://127.0.0.1:{args.port}'
-        def request(path,post=False,payload=None):
+        def request(path,post=False,payload=None,timeout=90):
             req=urllib.request.Request(base+path,data=json.dumps(payload).encode() if payload else None,
                 headers={'Content-Type':'application/json'} if payload else {},method='POST' if post or payload else 'GET')
-            with urllib.request.urlopen(req,timeout=90) as response:return json.load(response)
+            with urllib.request.urlopen(req,timeout=timeout) as response:return json.load(response)
         try:
-            for _ in range(60):
+            deadline=time.monotonic()+120
+            while time.monotonic()<deadline:
                 if process.poll() is not None:raise RuntimeError((folder/'backend.log').read_text())
-                try:health=request('/health');break
+                try:health=request('/health',timeout=3);break
                 except OSError:time.sleep(.5)
-            else:raise RuntimeError('Packaged backend did not become healthy')
+            else:raise RuntimeError('Packaged backend did not become healthy in 120s\n'+(folder/'backend.log').read_text())
             assert health['status']=='ok' and health['plays']>0
             ffmpeg=args.executable.resolve().parent/'_internal'/('ffmpeg.exe' if sys.platform=='win32' else 'ffmpeg')
             subprocess.run([str(ffmpeg),'-version'],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
             assert request('/desktop/status')['backendReady']
             with urllib.request.urlopen(base+'/demo') as response:
                 page=response.read()
-                assert all(label in page for label in (b'HINDSIGHT',b'Video uploads',b'Data'))
-            with urllib.request.urlopen(base+'/demo/app.js') as response:assert b'kitColor' in response.read()
+                assert all(label in page for label in (b'HINDSIGHT',b'Video uploads',b'Data',b'id="footage"',b'id="mark-form"'))
+            with urllib.request.urlopen(base+'/demo/app.js') as response:
+                script=response.read()
+                assert b'kitColor' in script and b'URL.createObjectURL' in script
+            # Verify both tracking modes in the packaged API without queuing
+            # heavyweight video analysis on a synthetic field.
+            route=request('/openapi.json')['paths']['/video/clips/{name}/reanalyze']['post']
+            identity=next(p for p in route['parameters'] if p['name']=='identity' and p['in']=='query')
+            assert identity['schema']['default']=='flow' and set(identity['schema']['enum'])=={'flow','sam2'}
             assert request('/video/clips')['clips']==[], 'A fresh upload library must not contain demos'
             assert request('/video/examples')['examples'], 'Demo videos must remain available separately'
             sample=folder/'sample.mp4'
             subprocess.run([str(ffmpeg),'-hide_banner','-loglevel','error','-y','-f','lavfi','-i',
-                'color=c=green:s=320x180:r=30','-t','0.4','-c:v','mpeg4',str(sample)],check=True)
+                'color=c=green:s=320x180:r=30','-t','1.2','-c:v','mpeg4',str(sample)],check=True)
             boundary='hindsight-smoke'
             body=(f'--{boundary}\r\nContent-Disposition: form-data; name="autoAnalyze"\r\n\r\nfalse\r\n'
                   f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="sample.mp4"\r\nContent-Type: video/mp4\r\n\r\n').encode()+sample.read_bytes()+f'\r\n--{boundary}--\r\n'.encode()
             upload=urllib.request.Request(base+'/video/uploads',data=body,headers={'Content-Type':'multipart/form-data; boundary='+boundary})
             with urllib.request.urlopen(upload) as response:vid=json.load(response)['videoId']
-            payload={'videoId':vid,'name':'preview','startFrame':0,'stopFrame':12}
+            payload={'videoId':vid,'name':'preview','startFrame':3,'stopFrame':36}
             create=urllib.request.Request(base+'/video/clips',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
             with urllib.request.urlopen(create) as response:assert response.status==200
             clip=request('/video/clips')['clips'][0]
@@ -56,11 +64,14 @@ def main():
                      'ball':{'x':40+i*.5,'y':20,'source':'carrier'},
                      'events':['ball_snap'] if i==0 else []} for i in range(9)]
             frames[4]['ball']={'x':80,'y':45,'source':'carrier'}
-            raw={'meta':{'source':'vision','rate':10,'fps_in':30},
+            raw={'meta':{'source':'vision','rate':10,'fps_in':30,
+                         'clip':{'start_frame':3,'stop_frame':36,'snap_source_frame':6}},
                  'roster':{'p':{'id':'p','team':'teamA'},'d':{'id':'d','team':'teamB'}},'frames':frames}
             fixture=folder/'data/runs/preview/track.json';fixture.parent.mkdir(parents=True,exist_ok=True)
             fixture.write_text(json.dumps(raw))
             corrected=request('/video/clips/preview/tracking')
+            assert corrected['sourceVideo']=={'url':'/video/clips/preview/source-preview.mp4',
+                'startSeconds':.1,'snapSeconds':.1,'videoId':vid}
             assert len(corrected['provenance']['ball']['consistency']['rejectedObservations'])==1
             assert corrected['frames'][4]['ball']['dataOrigin']=='interpolated'
             manifest=request('/video/clips/preview/tracking/metadata')
@@ -94,7 +105,8 @@ def main():
                 assert run['scenario']['kind']=='run' and run['simulated']
             print(json.dumps({'health':health,'examplePlayers':len(play['players']),'forecastFrames':len(review['forecast']['frames']),
                               'playChoices':'on-demand Data review and separate pass/run illustrations passed for Data and video',
-                              'sourceClarity':'separate empty upload library, demo library and persistent upload filename passed',
+                              'sourceClarity':'separate libraries, upload filename and source timing passed',
+                              'trackingModes':'Flow by default, optional SAM 2',
                               'retrospectiveBallCorrection':'passed replay JSON, BDB rows/metadata and raw preservation'}))
         finally:
             process.terminate()

@@ -17,7 +17,7 @@ for relative in ('apps/api/api/web','docs/examples',
 for relative in ('packages/counterfactual/decision_engine.py','packages/tracking/models/carrier.joblib'):
     path=root/relative
     resources.append((str(path),str(Path('resources')/path.parent.relative_to(root))))
-for path in (root/'yolo11x.pt',root/'data/models/sam2.1_t.pt'):
+for path in (root/'yolo11x.pt',root/'yolo11s.pt',root/'data/models/sam2.1_t.pt'):
     if path.is_file():resources.append((str(path),'resources/data/models'))
 
 datas=resources;binaries=[];hidden=[]

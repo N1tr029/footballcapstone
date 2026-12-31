@@ -53,7 +53,8 @@ def status():
     def available(name):return (root/name).is_file() or (REPO_ROOT/'data/models'/name).is_file() or (REPO_ROOT/name).is_file()
     detector=available('yolo11x.pt');identity=available('sam2.1_t.pt')
     ffmpeg=shutil.which('ffmpeg') is not None
-    ready=vision and detector and identity and ffmpeg
+    # Automatic uploads use optical flow. Only the optional SAM 2 pass needs its weights.
+    ready=vision and detector and ffmpeg
     return {'version':VERSION,'backendReady':True,'analysisReady':ready,'visionReady':vision,
             'visionRuntimeReady':runtime,'detectorReady':detector,'identityReady':identity,'videoReady':ffmpeg,
             'provider':'mlx' if apple else 'ollama','freeBytes':shutil.disk_usage(root).free,

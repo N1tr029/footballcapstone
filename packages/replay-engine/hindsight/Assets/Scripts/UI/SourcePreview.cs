@@ -165,6 +165,27 @@ namespace Hindsight.UI
         public void OpenFilm(OriginalFilm film)
         {
             loader.SelectFootage();
+            // The matching upload already has the full source open in split
+            // view. Return to its own clock without tearing down the decoder,
+            // texture and native callbacks between two adjacent rep checks.
+            if (!film.AngleSwitch && !failed && !loading && !decoderError && reader==null &&
+                !string.IsNullOrEmpty(film.Id) && film.Id==fullVideoId && video.isPrepared &&
+                !string.IsNullOrEmpty(directPath) && directPath==film.LocalPath)
+            {
+                Highlight(null);
+                follow.Clear();
+                ReleaseAngle();
+                original=film;
+                mapping=null;
+                fullVideoId=null;
+                PresentedTime=-1;
+                image.enabled=false;
+                seeking=false;
+                playback.OpenFilm(film);
+                SetLayout(Layout.Footage,false);
+                Prepared(video);
+                return;
+            }
             LocalVideoReader resume = null;
             Texture2D picture = null;
             double seconds = -1;

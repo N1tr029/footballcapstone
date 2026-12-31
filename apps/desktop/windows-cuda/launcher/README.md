@@ -48,6 +48,18 @@ Both checks exit without starting a service. The launcher maps Unity's default b
 
 The wrapper sets HINDSIGHT_CUDA=1, directs helper lookups to the sibling _internal folder, and keeps model caches and temporary files beneath cuda. A Windows job object ties Python and its helper processes to the launcher's lifetime. There is no PowerShell runtime dependency.
 
+## Verify the desktop player
+
+Test normal rendering first. If an older player crashes while switching from split view to the full recording, try Unity's `-force-gfx-direct` option. The direct rendering fallback passed two clean uploads on the RTX 5060 with the same player files. The flag controls Unity's rendering thread. Detection still runs on CUDA.
+
+For a local launch with a separate service port and the detailed player models, put the matching `Varsity.bytes` and `Folds.bytes` under `Desktop/Player Detail`. Use a free port and leave the CPU installation intact.
+
+```powershell
+& "$lab\Desktop\Hindsight.exe" -hindsightPort 8132 -hindsightAthlete "$lab\Desktop\Player Detail"
+```
+
+Check the service log for the adapter name, CUDA device and `torch.float16`. For timing, start from an empty test library. Record the time to first film, replay and synchronized split separately from service startup. After the split appears, reopen the same original, scrub to the snap and return to 3D. Check the formation direction, then try Draw and Undo.
+
 ## Optional local vision
 
 Only the normal Unity backend invocation qualifies for automatic vision startup. It must supply the exact default data and backend.log paths plus a valid port. Custom paths, help, checks and unknown options skip it. A listener on port 11434 is left alone. The wrapper checks for a listener both before validation and immediately before starting the process.

@@ -69,6 +69,7 @@ namespace Hindsight.Playback
         public event Action LoopWrapped;
 
         readonly List<PlayerView> views = new();
+        readonly Stack<PlayerView> parked = new();
         Transform viewRoot;
         BallView ball;
         AthleteContact athletes;
@@ -152,11 +153,28 @@ namespace Hindsight.Playback
             WaitingForFootage = film != null;
             ClearLoop();
             IsPlaying = film != null; Timeline = null; elapsed = endTime = 0f;
-            foreach (var view in views) Destroy(view.gameObject);
-            views.Clear();
+            ParkViews(0);
             athletes = null;
             if (ball != null) ball.SetVisible(false);
             PlayChanged?.Invoke(null);
+        }
+
+        void ParkViews(int keep)
+        {
+            // A coach can return to the same shot on the next frame. Do
+            // not destroy the entire skinned roster while the render thread
+            // may still be consuming the last split view.
+            for (int i=views.Count-1; i>=keep; --i)
+            {
+                var view=views[i];
+                if (view.Athlete!=null && parked.Count+keep<22)
+                {
+                    view.Park();
+                    parked.Push(view);
+                }
+                else Destroy(view.gameObject);
+            }
+            if (views.Count>keep) views.RemoveRange(keep,views.Count-keep);
         }
 
         public void FilmPrepared(float rate, float last)
@@ -476,11 +494,8 @@ namespace Hindsight.Playback
             PlayData play = Timeline.Play;
             PlayerInfo[] players = Timeline.Players;
             while (views.Count < players.Length)
-                views.Add(Instantiate(playerPrefab, viewRoot));
-            for (int i = players.Length; i < views.Count; i++)
-                Destroy(views[i].gameObject);
-            if (views.Count > players.Length)
-                views.RemoveRange(players.Length, views.Count - players.Length);
+                views.Add(parked.Count>0 ? parked.Pop() : Instantiate(playerPrefab, viewRoot));
+            ParkViews(players.Length);
 
             bool useRig = Varsity && playerPrefab && playerPrefab.transform.Find("Model");
             // On a suggested play, the receiver the model would have thrown to stands out.

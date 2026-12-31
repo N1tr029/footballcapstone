@@ -244,6 +244,15 @@ namespace Hindsight.Playback
         internal void DisplayAthlete() =>
             skin.Apply(Athlete, !positionEstimated && !IsFallen && transform.position.y < .01f);
 
+        internal void Park()
+        {
+            SetTracked(false);
+            SetHidden(false);
+            // Keep the renderer and its bones together. Release per-play
+            // motion buffers so a long recording is not pinned by the pool.
+            Athlete = null;
+        }
+
         void OnDestroy() => Dispose();
 
         // Editor verification instantiates the prefab without entering play mode,

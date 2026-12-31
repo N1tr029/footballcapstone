@@ -127,6 +127,12 @@ namespace Hindsight.EditorTools
                 Mathf.Abs(Mathf.DeltaAngle(restored.PoseFacing(defender,restored.SnapIndex),90))<24 &&
                 Mathf.Abs(Mathf.DeltaAngle(restored.PoseFacing(t.FilmSnapper,restored.SnapIndex),-90))<35,
                 "Source orientation reversed the set formation or lost the center.");
+            playback.Clear();
+            Require(playback.PlayerViews.Count==0 && !body.enabled, "A parked player remained on film.");
+            playback.SetPlay(film);
+            playback.Scrub(restored.SnapIndex);
+            Require(playback.PlayerViews[0]==view && view.Tracked && body.enabled,
+                "Reopening the clip lost the roster or left a player hidden.");
         }
 
         static void Require(bool ok, string message)

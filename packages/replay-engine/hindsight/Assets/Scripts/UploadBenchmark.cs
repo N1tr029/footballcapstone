@@ -182,7 +182,10 @@ namespace Hindsight
         {
             var t=player.Timeline;
             var rig=player.GetComponent<Hindsight.Cameras.CameraRig>();
-            int focus=long.TryParse(subject,out long id)
+            bool ending=subject=="tackle";
+            if(ending)
+                Debug.Log($"[Movement check] {t.Contact.Kind} runner {t.Contact.Runner} lead {t.Contact.Lead} assist {t.Contact.Support} third {t.Contact.Third} start {t.Contact.ContactFrame} down {t.Contact.FinishIndex} inferred {t.Contact.Inferred}");
+            int focus=ending ? t.Contact.Runner : long.TryParse(subject,out long id)
                 ? Array.FindIndex(t.Players,p=>p.nflId==id) : t.FilmSnapper;
             if(!rig || focus<0 || player.PlayerViews[focus].Athlete==null) yield break;
             var log=new System.Text.StringBuilder("frame,id,yaw,x,z,observed,jog,sprint,shuffle,pedal,set,press,partner,leftY,rightY,ballX,ballY,ballZ,leftX,leftZ,rightX,rightZ,hipX,hipZ,helmetX,helmetY,helmetZ\n");
@@ -191,17 +194,19 @@ namespace Hindsight
             bool wide=subject=="line";
             var view=rig.ActiveCamera;
             var subjectView=player.PlayerViews[focus];
-            player.Scrub(t.SnapIndex);
+            float start=ending ? Mathf.Max(0,t.Contact.FinishIndex-1.3f*t.FrameRate) : t.SnapIndex;
+            player.Scrub(start);
             yield return null;
             var origin=subjectView.transform.position;
             Vector3 eye=new Vector3(wide ? 2.4f : 1.8f,wide ? 3.65f : 1.97f,wide ? -7.8f : -5.4f);
+            if(ending) eye=new Vector3(1.5f,2.18f,4.7f);
             view.fieldOfView=wide ? 48 : 42;
             int w=Mathf.Min(960,Screen.width), h=Mathf.Min(540,Screen.height);
             var shot=new Texture2D(w,h,TextureFormat.RGB24,false);
-            int end=Mathf.Min(216,Mathf.FloorToInt((t.LastFrame-t.SnapIndex)*60/t.FrameRate));
+            int end=Mathf.Min(216,Mathf.FloorToInt((t.LastFrame-start)*60/t.FrameRate));
             for(int n=0;n<=end;n++)
             {
-                float f=t.SnapIndex+n*t.FrameRate/60;
+                float f=start+n*t.FrameRate/60;
                 player.Scrub(f);
                 Vector3 target=Vector3.Lerp(origin,subjectView.transform.position,wide ? .34f : 1f);
                 target.y=1.0f;

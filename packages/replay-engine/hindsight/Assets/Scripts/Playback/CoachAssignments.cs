@@ -66,7 +66,8 @@ namespace Hindsight.Playback
         Decision Latest => journal.decisions.Count > 0 ? journal.decisions[^1] : null;
         public bool CanUndo => !locked && (Count > 0 || Latest != null);
         public bool Reviewable => !locked && held >= 0;
-        public bool NeedsPair => Reviewable && journal.edits[held].action == "swap";
+        public bool RelinkingTackle => Reviewable && journal.edits[held].action == "tackle";
+        public bool NeedsPair => Reviewable && journal.edits[held].action is "swap" or "tackle";
         public int HeldCount => Reviewable ? Count - held : 0;
         public string HeldLabel
         {
@@ -74,7 +75,7 @@ namespace Hindsight.Playback
             {
                 if (!Reviewable) return "";
                 Edit edit = journal.edits[held];
-                string action = NeedsPair ? "Swap" : edit.number < 0 ? "Reset" : $"#{edit.number}";
+                string action = RelinkingTackle ? "Tackled by" : NeedsPair ? "Swap" : edit.number < 0 ? "Reset" : $"#{edit.number}";
                 return $"{action} · {edit.player.club} {edit.player.track}" + (NeedsPair ? $" + {edit.partner.track}" : "");
             }
         }
@@ -98,7 +99,7 @@ namespace Hindsight.Playback
                 if (!CanUndo) return "Undo";
                 if (Latest?.count == Count) return "Undo review";
                 var last = journal.edits[Count - 1];
-                return last.action == "swap" ? "Undo swap" : last.number < 0 ? "Undo reset" : $"Undo #{last.number}";
+                return last.action == "tackle" ? "Undo tackle" : last.action == "swap" ? "Undo swap" : last.number < 0 ? "Undo reset" : $"Undo #{last.number}";
             }
         }
         public string Hint => locked ? Conflict : Reviewable ? "Local edits held · choose Review edit" :
@@ -129,8 +130,8 @@ namespace Hindsight.Playback
                 if (parsed == null || parsed.version != 1 || parsed.video != video ||
                     parsed.clip != source.clipName || parsed.edits == null) throw new InvalidDataException();
                 foreach (var edit in parsed.edits)
-                    if (edit?.player?.points == null || (edit.action != "number" && edit.action != "swap") ||
-                        (edit.action == "swap" && edit.partner?.points == null))
+                    if (edit?.player?.points == null || edit.action is not ("number" or "swap" or "tackle") ||
+                        (edit.action != "number" && edit.partner?.points == null))
                         throw new InvalidDataException();
                 parsed.decisions ??= new();
                 int available = parsed.edits.Count;
@@ -250,6 +251,14 @@ namespace Hindsight.Playback
                 seconds = origin + frame / rate });
         }
 
+        public bool Tackle(int runner, int defender, int frame)
+        {
+            if (!Valid(runner) || !Valid(defender) || runner == defender || !InRange(frame))
+                return Reject("Pick the runner and an opponent");
+            return Commit(new Edit { action = "tackle", player = Capture(runner, true),
+                partner = Capture(defender, true), timed = true, seconds = origin + frame / rate });
+        }
+
         public bool Relink(int player, int partner, int frame)
         {
             if (!Reviewable || !InRange(frame) || !Valid(player) ||
@@ -355,12 +364,24 @@ namespace Hindsight.Playback
                 player.CoachNumber = edit.number < 0 ? null : edit.number;
                 return null;
             }
-            if (edit.action != "swap") throw new InvalidDataException();
+            if (edit.action is not ("swap" or "tackle")) throw new InvalidDataException();
             int b = Resolve(edit.partner);
             if (b < 0 || a == b) return "Track changed after reanalysis";
+            if (edit.action == "tackle")
+            {
+                int at = Index(edit.seconds);
+                var check = new PlayTimeline(view);
+                string reason = check.Contact.ReviewError(a, b, at);
+                if (reason != null) return reason;
+                view.reviewedTackle = (a, b, at);
+                return null;
+            }
             if (string.IsNullOrWhiteSpace(player.club) || player.club == "?" || player.club == "unknown" ||
                 player.club != view.players[b].club) return "Choose a teammate";
             int first = Index(edit.seconds);
+            if (view.reviewedTackle is { } hit && first <= hit.frame &&
+                (a == hit.runner || a == hit.defender || b == hit.runner || b == hit.defender))
+                return "Undo the tackle before swapping";
             if (!InRange(first) || Row(view,a,first)?.PositionObserved != true ||
                 Row(view,b,first)?.PositionObserved != true) return "Both must be tracked here";
 

@@ -11,15 +11,63 @@ namespace Hindsight.Playback
         readonly PlayTimeline timeline;
         readonly float[] blocks;
         readonly int[] partners;
-        readonly Engagement lead, assist;
+        readonly Engagement lead, assist, third;
         readonly float jumpHeight;
         readonly int runner;
 
         /// <summary>A pose cue only. Never add an inferred finish to source events.</summary>
         public int FinishIndex { get; }
-        public bool Inferred => FinishIndex >= 0 && timeline.TackleIndex < 0;
+        public bool Inferred => FinishIndex >= 0 && timeline.TackleIndex < 0 && !Reviewed;
+        public bool Reviewed { get; }
+        public int Runner => runner;
+        public bool Recovering => recovery >= 0;
         public int Lead => lead.Player;
         public int Support => assist.Player;
+        public int Third => third.Player;
+        public int ContactFrame => lead.First;
+        public enum FinishKind { None, Drive, Chase, SideWrap, Group }
+        public FinishKind Kind { get; }
+        public bool Joins(int p) => p >= 0 && ((p == Support && assist.Joins) || p == Third);
+        Engagement Hit(int p) => p == Third ? third : p == Support ? assist : lead;
+
+        // Animation weights, distinct from observations. In a validated
+        // pile we can finish the motion across an occlusion, but never turn
+        // a guessed body into a fresh source of hits.
+        internal float Connection(int defender,float frame,bool hands)
+        {
+            if (Runner<0 || defender<0 || (defender!=Lead && !Joins(defender))) return 0;
+            var hit=Hit(defender);
+            float rate=timeline.FrameRate;
+            float contact=Mathf.Max(hit.First,FinishIndex-.61f*rate);
+            float weight=Mathf.SmoothStep(0,1,(frame-contact+.13f*rate)/(.24f*rate));
+            float end=Pile || Reviewed ? FinishIndex : Mathf.Min(hit.Last, FinishIndex);
+            float letGo=Mathf.Min(end+.44f*rate,recovery>=0 ? recovery : float.PositiveInfinity);
+            // Releasing a grip must not translate both grounded bodies.
+            if (!Pile || hands || recovery>=0 && frame>=recovery)
+            {
+                if (Pile && !hands) letGo=recovery;
+                weight*=Mathf.SmoothStep(1,0,(frame-letGo)/(.26f*rate));
+            }
+            if(!Pile && !Reviewed) weight*=ContactWindow(defender,Runner,frame);
+            return weight;
+        }
+
+        internal bool Grounded(int player,float frame) => Pile && frame>=FinishIndex &&
+            (player==Runner || IsTackler(player)) && (recovery<0 || frame<recovery);
+
+        internal float Footprint(int player,float frame)
+        {
+            // Decelerate the rendered base into its landing, then hold the
+            // entire footprint (track + spacing). A foot projected from a
+            // prone body may still travel several feet after impact.
+            if (!Pile || (player!=Runner && !IsTackler(player))) return frame;
+            float rate=timeline.FrameRate;
+            float span=.105f*rate;
+            if (frame<=FinishIndex-span) return frame;
+            float u=Mathf.Clamp01((FinishIndex+span-frame)/(2*span));
+            float baseFrame=FinishIndex-span*u*u;
+            return recovery<0 ? baseFrame : Mathf.SmoothStep(baseFrame,frame,(frame-recovery)/(.8f*rate));
+        }
         public bool Pile { get; }
         int recovery = -1;
 
@@ -60,7 +108,7 @@ namespace Hindsight.Playback
             if (runner < 0 || Lead < 0 || (player != runner && !IsTackler(player))) return default;
             bool carrier = player == runner;
             int other = carrier ? Lead : runner;
-            Engagement hit = player == assist.Player ? assist : lead;
+            Engagement hit = Hit(player);
             float rate = timeline.FrameRate;
             if (frame < hit.First - .26f * rate) return default;
             Vector2 offset = timeline.PlayerPosition(other,hit.First) - timeline.PlayerPosition(player,hit.First);
@@ -104,12 +152,13 @@ namespace Hindsight.Playback
         float Pressure(float gap) => Pile ? Mathf.InverseLerp(2.25f, 1.24f, gap)
             : Mathf.InverseLerp(1.65f, .85f, gap);
 
-        public bool IsTackler(int player) => player >= 0 && (player == lead.Player || player == assist.Player);
+        public bool IsTackler(int player) => player >= 0 && (player == Lead || player == Support || player == Third);
 
         struct Engagement
         {
             public int Player, First, Last;
             public float Score;
+            public bool Joins;
 
             public static Engagement Empty => new() { Player = -1, First = -1, Last = -1 };
         }
@@ -122,8 +171,15 @@ namespace Hindsight.Playback
 
             FinishIndex = play.TackleIndex;
             runner = play.TackledPlayer;
-            lead = assist = Engagement.Empty;
-            if (runner >= 0)
+            lead = assist = third = Engagement.Empty;
+            if (play.Play.reviewedTackle is { } call && ReviewError(call.runner, call.defender, call.frame) == null)
+            {
+                Reviewed = true;
+                runner = call.runner;
+                FinishIndex = Mathf.Min(play.FrameCount-1, call.frame + Mathf.Max(1,Mathf.RoundToInt(.48f*play.FrameRate)));
+                lead = new Engagement { Player=call.defender, First=call.frame, Last=FinishIndex };
+            }
+            else if (runner >= 0)
             {
                 for (int p = 0; p < play.Players.Length; p++)
                 {
@@ -133,15 +189,32 @@ namespace Hindsight.Playback
                     else if (candidate.Score > assist.Score) assist = candidate;
                 }
             }
-            else if (play.TackleIndex < 0 && TryFilmFinish(out int finish, out Engagement defender, out Engagement support))
+            else if (play.TackleIndex < 0 && TryFilmFinish(out int carrier,out int finish, out Engagement defender, out Engagement support))
             {
-                runner = play.Receiver;
+                runner = carrier;
                 FinishIndex = finish;
                 lead = defender;
                 assist = support;
                 Pile = support.Player >= 0;
             }
 
+            if (Lead >= 0 && runner >= 0)
+            {
+                // Require a second sustained approach into the SAME stop. A
+                // nearby blocker or somebody jogging in after the whistle
+                // must not inherit a takedown.
+                Engagement second = Engagement.Empty, next = Engagement.Empty;
+                for (int p=0; p<play.Players.Length; p++)
+                {
+                    if (p == Lead || !Opponents(runner,p)) continue;
+                    var join = MeasureJoin(p);
+                    if (join.Score > second.Score) { next=second; second=join; }
+                    else if (join.Score > next.Score) next=join;
+                }
+                if (Pile) { assist.Joins=true; third=second.Player==Support ? next : second; }
+                else if (second.Player>=0) { assist=second; third=next; }
+                Kind = SelectFinish();
+            }
             CacheBlocks();
 
             // Height isn't measured. Reserve aerial catches for contested, longer
@@ -158,6 +231,70 @@ namespace Hindsight.Playback
                     break;
                 }
             }
+        }
+
+        // A review is a replay direction, not a possession correction. A
+        // missing ball is allowed, a conflicting known carrier is not.
+        public string ReviewError(int ballCarrier,int defender,int at)
+        {
+            var t=timeline;
+            if (!t.Play.IsFilm || t.Play.simulated || t.Play.suggested || t.Play.reviewOnly ||
+                t.TackleIndex>=0 || at<t.SnapIndex || at>=t.FrameCount-1 ||
+                ballCarrier<0 || defender<0 || ballCarrier>=t.Players.Length || defender>=t.Players.Length)
+                return "Pick contact in live film";
+            if (!Opponents(ballCarrier,defender)) return "Pick an opposing tackler";
+            if (!SeenOnFilm(ballCarrier,at) || !SeenOnFilm(defender,at)) return "Both must be tracked here";
+            if (Distance(ballCarrier,defender,at)>1.95f) return "Move closer to contact";
+            if (t.Throw.IsValid && at<t.Throw.End || t.IsLoose(at) || t.IsBallDead(at))
+                return "Select after possession";
+            for (int i=t.SnapIndex;i<t.FrameCount;i++)
+            {
+                if (ThrowArc.HasAny(t.Play.frames[i],OtherEndings)) return "Conflicting play ending";
+                if (i < at || i > at+.48f*t.FrameRate) continue;
+                var owner=t.Play.frames[i].ball?.carrierNflId ?? 0;
+                if (t.IsLoose(i) || owner!=0 && owner!=t.Players[ballCarrier].nflId)
+                    return "Check ball carrier";
+            }
+            return null;
+        }
+
+        Engagement MeasureJoin(int p)
+        {
+            float rate=timeline.FrameRate;
+            int min=Mathf.Max(2,Mathf.CeilToInt(.16f*rate));
+            int first=Mathf.Max(timeline.SnapIndex,FinishIndex-Mathf.RoundToInt(.55f*rate));
+            int last=FinishIndex;
+            while(last>=first && (!Measured(p,last) || !Measured(runner,last) ||
+                Distance(p,runner,last)>1.31f)) last--;
+            if (last<first || last<FinishIndex-.2f*rate) return Engagement.Empty;
+            int start=last;
+            while(start>first && Measured(p,start-1) && Measured(runner,start-1) &&
+                  Distance(p,runner,start-1)<1.46f) start--;
+            if(last-start+1<min) return Engagement.Empty;
+            int prior=Mathf.Max(timeline.SnapIndex,start-Mathf.RoundToInt(.43f*rate));
+            if (!Measured(p,prior) || !Measured(runner,prior)) return Engagement.Empty;
+            float gap=Distance(p,runner,last);
+            float closure=Distance(p,runner,prior)-gap;
+            Vector2 toward=timeline.PlayerPosition(runner,last)-timeline.PlayerPosition(p,prior);
+            if(closure<.48f || toward.magnitude-gap<.27f || gap>1.18f) return Engagement.Empty;
+            return new Engagement { Player=p,First=start,Last=last,Joins=true,
+                Score=(last-start+1)/rate + 1.3f-gap + .12f*Mathf.Min(closure,3) };
+        }
+
+        FinishKind SelectFinish()
+        {
+            if (Joins(Support)) return FinishKind.Group;
+            int at=lead.First;
+            int earlier=Mathf.Max(timeline.SnapIndex,at-Mathf.Max(1,Mathf.RoundToInt(.36f*timeline.FrameRate)));
+            Vector2 route=timeline.PlayerPosition(runner,at)-timeline.PlayerPosition(runner,earlier);
+            if(route.magnitude<.4f)
+            {
+                float yaw=timeline.PoseFacing(runner,at)*Mathf.Deg2Rad;
+                route=new Vector2(Mathf.Sin(yaw),Mathf.Cos(yaw));
+            }
+            Vector2 incoming=timeline.PlayerPosition(Lead,earlier)-timeline.PlayerPosition(runner,earlier);
+            float front=Vector2.Dot(route.normalized,incoming.normalized);
+            return front<-.43f ? FinishKind.Chase : front>.52f ? FinishKind.Drive : FinishKind.SideWrap;
         }
 
         bool Opponents(int a, int b)
@@ -196,22 +333,39 @@ namespace Hindsight.Playback
         // Video can identify a receiver but never mark the end of the run. Only
         // animate a possible finish when the same explicit carrier runs into a
         // closing defender, stops in bounds and stays there through the last frame.
-        bool TryFilmFinish(out int finish, out Engagement defender, out Engagement support)
+        bool TryFilmFinish(out int receiver,out int finish, out Engagement defender, out Engagement support)
         {
             finish = -1;
             defender = support = Engagement.Empty;
             var play = timeline.Play;
-            int receiver = timeline.Receiver;
+            receiver = timeline.Receiver;
             if (!play.IsFilm || play.simulated || play.suggested || play.reviewOnly || play.passResult == "IN" ||
-                !string.IsNullOrWhiteSpace(play.scenario?.kind) ||
-                !timeline.Throw.IsValid || receiver < 0 || timeline.Passer < 0 ||
-                timeline.Passer == receiver || timeline.DeadBallIndex >= 0 || timeline.FumbleIndex >= 0 ||
-                timeline.Players[receiver].side != "offense" ||
-                timeline.Players[receiver].club != timeline.Players[timeline.Passer].club ||
-                !SeenOnFilm(timeline.Passer, timeline.Throw.Start) || !SeenOnFilm(receiver, timeline.Throw.End))
+                !string.IsNullOrWhiteSpace(play.scenario?.kind) || timeline.FrameCount==0 ||
+                timeline.DeadBallIndex >= 0 || timeline.FumbleIndex >= 0)
                 return false;
+            int possession=timeline.Throw.End;
+            if(timeline.Throw.IsValid)
+            {
+                if(receiver<0 || timeline.Passer<0 || timeline.Passer==receiver ||
+                    timeline.Players[receiver].club!=timeline.Players[timeline.Passer].club ||
+                    !SeenOnFilm(timeline.Passer,timeline.Throw.Start) || !SeenOnFilm(receiver,possession))
+                    return false;
+            }
+            else
+            {
+                // On a rush require the final uninterrupted, explicitly
+                // identified carry. Never promote nearest-player guesses.
+                possession=timeline.FrameCount-1;
+                receiver=timeline.CarrierAt(possession);
+                if(receiver<0 || (play.passResult!="R" && !string.IsNullOrEmpty(play.passResult))) return false;
+                while(possession>timeline.SnapIndex && timeline.CarrierAt(possession-1)==receiver) possession--;
+                for(int f=timeline.SnapIndex;f<possession;f++)
+                    if(ThrowArc.HasAny(play.frames[f],OtherEndings) || ThrowArc.Has(play.frames[f],"pass_forward"))
+                        return false;
+            }
+            if(timeline.Players[receiver].side!="offense") return false;
             long id = timeline.Players[receiver].nflId;
-            for (int f = timeline.Throw.End; f < timeline.FrameCount; f++)
+            for (int f = possession; f < timeline.FrameCount; f++)
                 if (id == 0 || play.frames[f].ball?.carrierNflId != id ||
                     timeline.CarrierAt(f) != receiver || ThrowArc.HasAny(play.frames[f], OtherEndings))
                     return false;
@@ -220,7 +374,7 @@ namespace Hindsight.Playback
             int before = Mathf.Max(2, Mathf.CeilToInt(.2f * second));
             int after = Mathf.Max(3, Mathf.CeilToInt(.4f * second));
             int last = timeline.FrameCount - 1;
-            int first = Mathf.Max(timeline.Throw.End + second, last - 2 * second);
+            int first = Mathf.Max(possession + second, last - 2 * second);
             for (int f = first; f + after <= last; f++)
             {
                 Vector2 stop = timeline.PlayerPosition(receiver, f);
@@ -259,7 +413,7 @@ namespace Hindsight.Playback
                 finish = f;
                 return true;
             }
-            return TryPileFinish(out finish, out defender, out support);
+            return TryPileFinish(receiver, possession, out finish, out defender, out support);
         }
 
         // A target can disappear behind the two defenders at the end of a run.
@@ -267,16 +421,16 @@ namespace Hindsight.Playback
         // measured run, a measured deceleration, two independent closures and
         // an opponent who remains observed at the stop through the landing.
         // The pass, possession and negative-event checks above still apply.
-        bool TryPileFinish(out int finish, out Engagement primary, out Engagement secondary)
+        bool TryPileFinish(int receiver,int possession,out int finish, out Engagement primary, out Engagement secondary)
         {
             finish = -1;
             primary = secondary = Engagement.Empty;
-            int receiver = timeline.Receiver, last = timeline.FrameCount - 1;
+            int last = timeline.FrameCount - 1;
             float rate = timeline.FrameRate;
             int approach = Mathf.Max(5, Mathf.RoundToInt(rate));
             int brake = Mathf.Max(2, Mathf.RoundToInt(.2f * rate));
             int settle = Mathf.Max(4, Mathf.RoundToInt(.65f * rate));
-            int first = Mathf.Max(timeline.Throw.End + approach, last - 6 * approach);
+            int first = Mathf.Max(possession + approach, last - 6 * approach);
             for (int stop = first; stop + settle <= last; stop++)
             {
                 int earlier = stop - approach;
@@ -344,9 +498,19 @@ namespace Hindsight.Playback
                 {
                     Vector2 point = timeline.PlayerPosition(receiver,i);
                     if (Vector2.Distance(spot,point) < .53f) continue;
-                    if (joined && Vector2.Distance(spot,point) < 3.2f &&
-                        Vector2.Distance(point,timeline.PlayerPosition(receiver,i-1)) < .48f &&
-                        Distance(receiver,leadCandidate.Player,i) < 2.12f) continue;
+                    // A short extrapolation after a measured reappearance is
+                    // relative to that sighting. It cannot by itself prove
+                    // either an escape or a stop. Require the lead to stay.
+                    if (joined && Distance(receiver,leadCandidate.Player,i) < 2.12f)
+                    {
+                        bool measured = SeenOnFilm(receiver,i);
+                        bool tail = i > rejoined && !measured && i-rejoined <= .7f*rate &&
+                            SeenOnFilm(leadCandidate.Player,i) &&
+                            Vector2.Distance(point,timeline.PlayerPosition(receiver,rejoined)) < 1.2f;
+                        float speed = Vector2.Distance(point,timeline.PlayerPosition(receiver,i-1))*rate;
+                        if ((tail || Vector2.Distance(spot,point) < 3.2f) &&
+                            speed < (i < rejoined && !measured ? 6f : 4.8f)) continue;
+                    }
                     if (joined && i > rejoined + approach && i >= stop + 3 * approach &&
                         SeenOnFilm(receiver,i)) rise = i - brake;
                     else stopped = false;
@@ -411,7 +575,7 @@ namespace Hindsight.Playback
             if (timeline.Throw.IsValid && ((p == timeline.Receiver && Mathf.Abs(f - timeline.Throw.End) < .32f * timeline.FrameRate) ||
                 (p == timeline.Passer && Mathf.Abs(f - timeline.Throw.Start) < .32f * timeline.FrameRate))) return false;
             if (runner < 0 || Lead < 0 || (p != runner && !IsTackler(p))) return true;
-            Engagement hit = p == assist.Player ? assist : lead;
+            Engagement hit = Hit(p);
             return f < hit.First - .32f * timeline.FrameRate;
         }
 
@@ -542,18 +706,21 @@ namespace Hindsight.Playback
         }
 
         /// <summary>Time since the start of a fall. A negative value means upright.
-        /// The lead tackler drives through the wrap, the assist stays on their feet.</summary>
+        /// The lead drives the wrap. Joining defenders brace at different heights.</summary>
         public float Tackle(int player, float frame, float leadSeconds,
                             out float yaw, out float duration, out float wrap)
         {
-            duration = Mathf.Max(.32f, leadSeconds);
+            float timing = Kind switch {
+                FinishKind.Chase => 1.16f, FinishKind.SideWrap => .94f, FinishKind.Drive => .85f, _ => 1f
+            };
+            duration = Mathf.Max(.32f, leadSeconds*timing);
             wrap = 0f;
             yaw = timeline.PoseFacing(player, frame);
             if (runner < 0 || (player != runner && !IsTackler(player))) return -1f;
 
             float rate = timeline.FrameRate;
             float start = FinishIndex - duration * rate;
-            if (Lead >= 0) start = Mathf.Max(start, lead.First - .12f * rate);
+            if (Lead >= 0) start = Mathf.Max(start, lead.First);
             // Can't fall before taking possession, including a recovery in the pile.
             if (runner == timeline.Receiver) start = Mathf.Max(start, timeline.Throw.End);
             if (timeline.RecoveryIndex >= 0 && timeline.RecoveryIndex <= FinishIndex)
@@ -561,7 +728,7 @@ namespace Hindsight.Playback
             float down = FinishIndex;
             if (player != runner)
             {
-                Engagement hit = player == Lead ? lead : assist;
+                Engagement hit = Hit(player);
                 float engage = Mathf.SmoothStep(0f, 1f, 1f + (frame - hit.First) / (.25f * rate));
                 float gap = Distance(player, runner, frame);
                 float near = Pile ? Pressure(gap) : Mathf.InverseLerp(1.75f, 1f, gap);
@@ -571,7 +738,19 @@ namespace Hindsight.Playback
                 {
                     wrap *= Mathf.SmoothStep(1f, 0f, (frame - hit.Last) / (.28f * rate));
                     yaw += Turn(player, hit.First, timeline.PoseFacing(player, hit.First), false) * wrap;
-                    return -1f;
+                    if(!hit.Joins) return -1f;
+                    start=Mathf.Max(hit.First,start+(player==Support ? .09f : .17f)*rate);
+                    duration=Mathf.Max(.36f,(FinishIndex-start)/rate+.16f);
+                    float set=timeline.PoseFacing(player,start);
+                    float angle=set+Turn(player,hit.First,set,false);
+                    yaw=Mathf.LerpAngle(timeline.PoseFacing(player,Mathf.Min(frame,start)),angle,engage);
+                    if(recovery>=0 && frame>=recovery)
+                    {
+                        float rise=Mathf.SmoothStep(0,1,(frame-recovery)/(.8f*rate));
+                        yaw=Mathf.LerpAngle(yaw,timeline.PoseFacing(player,frame),rise);
+                        return rise>=1 ? -1f : duration*(1-rise);
+                    }
+                    return (frame-start)/rate;
                 }
                 // A defender who peeled away during the tackle lands earlier.
                 start = Mathf.Max(hit.First, Mathf.Min(start + .05f * rate, hit.Last));
@@ -596,7 +775,11 @@ namespace Hindsight.Playback
                 int other = player == runner ? Lead : runner;
                 Vector2 line = timeline.PlayerPosition(other, stop) - timeline.PlayerPosition(player, stop);
                 float approach = Mathf.Atan2(line.x, line.y) * Mathf.Rad2Deg;
-                float angle = Mathf.Atan2(.24f, Mathf.Max(.35f,line.magnitude)) * Mathf.Rad2Deg;
+                // Pass outside the near shoulder. At a small angle the two
+                // helmets meet head-on and separation drives the runner back
+                // out of the wrap as soon as their feet disappear.
+                float angle = Mathf.Clamp(Mathf.Atan2(.55f, Mathf.Max(.35f,line.magnitude*.62f))
+                    * Mathf.Rad2Deg,24f,42f);
                 float steer = lead.First - .32f * rate;
                 if (frame >= steer)
                 {

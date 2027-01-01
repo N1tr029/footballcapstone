@@ -66,6 +66,16 @@ namespace Hindsight.EditorTools
                     Require(t.CarrierAt(t.TackleIndex) == runner, play, "Carrier changed in the pile");
                     CheckFall(t, runner);
                     CheckFall(t, lead);
+                    Require(t.Contact.Runner==runner && t.Contact.ContactFrame<=t.TackleIndex &&
+                        t.Contact.Kind!=ReplayContact.FinishKind.None,play,"Missing paired finish");
+                    foreach(int p in new[]{t.Contact.Support,t.Contact.Third})
+                    {
+                        if(!t.Contact.Joins(p)) continue;
+                        float early=t.Contact.Tackle(p,t.SnapIndex,.5f,out _,out _,out _);
+                        float late=t.Contact.Tackle(p,t.TackleIndex+t.FrameRate,.5f,out _,out float duration,out _);
+                        Require(p!=runner && p!=lead && t.Players[p].club!=t.Players[runner].club &&
+                            early<0 && late>=duration,play,"Invalid or unanimated pile participant");
+                    }
                 }
                 if (t.FumbleIndex >= 0)
                 {
@@ -119,6 +129,7 @@ namespace Hindsight.EditorTools
             VerifySparseContact();
             VerifyFilmContact();
             VerifyPile();
+            VerifyReviewedContact();
             VerifyFollow();
             Debug.Log($"[Hindsight] Replay contact checks passed on {count} plays, {tackles} tackles, {catches} receptions and {pairs} paired block samples.");
         }
@@ -142,6 +153,32 @@ namespace Hindsight.EditorTools
                 Require(Mathf.Abs(correction - previous) < 14f, t.Play, "Defender snapped around mid-wrap");
                 previous = correction;
             }
+        }
+
+        static void VerifyReviewedContact()
+        {
+            var film=FilmPass();
+            film.frames[1].events=film.frames[4].events=null;
+            var rush=new PlayTimeline(film);
+            Require(rush.Contact.Inferred && rush.Contact.Runner==1 && rush.Contact.Lead==2 &&
+                rush.Contact.FinishIndex==18,film,"Missed an uninterrupted observed run");
+            film.frames[12].ball.carrierNflId=0;
+            var before=new PlayTimeline(film);
+            Require(before.Contact.Kind==ReplayContact.FinishKind.None &&
+                before.Contact.ReviewError(1,0,16)!=null && before.Contact.ReviewError(1,2,16)==null,
+                film,"Contact review admitted friendly contact or lost an observed opponent");
+            film.reviewedTackle=(1,2,16);
+            var t=new PlayTimeline(film);
+            var c=t.Contact;
+            Require(c.Reviewed && !c.Inferred && c.Runner==1 && c.Lead==2 &&
+                c.ContactFrame==16 && c.FinishIndex==21 && t.TackledPlayer<0 &&
+                c.Tackle(1,15,.5f,out _,out _,out _)<0 &&
+                c.Tackle(1,22,.5f,out _,out float duration,out _)>=duration,film,"Bad tackle timeline");
+            for(int i=0;i<t.FrameCount;i++)
+                Require(t.CarrierAt(i)==before.CarrierAt(i) && t.EventAt(i)==before.EventAt(i) &&
+                    t.PlayerPosition(1,i)==before.PlayerPosition(1,i),film,"Review rewrote evidence");
+            film.frames[16].players[2].observed=false;
+            Require(!new PlayTimeline(film).Contact.Reviewed,film,"Review followed a missing defender");
         }
 
         static void VerifyFilmContact()
@@ -267,6 +304,30 @@ namespace Hindsight.EditorTools
             Reject(p => { foreach (var f in p.frames) f.players[3].x = 55f; }, "a near miss");
             Reject(p => { foreach (var f in p.frames) f.players[2].x = 52.62f; }, "a stationary defender");
             Reject(p => { foreach (var f in p.frames) f.players[3].y = 20f; }, "a non-closing defender");
+
+            // Interpolation across a merged silhouette can move faster
+            // than either measured endpoint. Both defenders must still be
+            // there when the runner is visible again.
+            var merged = PilePass();
+            for (int i=17; i<=24; i++)
+            {
+                var frame = merged.frames[i];
+                var receiver = frame.players[1];
+                receiver.x = 51f + (i-16)*.44f;
+                if (i==19) receiver.x+=.1f;
+                receiver.observed = i==22;
+                receiver.trackingStatus = i<22 ? "interpolated" : i==22 ? "tracked" : "predicted";
+                frame.ball.x = receiver.x;
+                if (i>=22) frame.players[3].x = 52.8f;
+            }
+            Require(new PlayTimeline(merged).Contact.Pile, merged, "Lost a measured reunion to predicted drift");
+            merged.frames[24].players[1].observed = true;
+            merged.frames[24].players[1].trackingStatus = "tracked";
+            Require(!new PlayTimeline(merged).Contact.Inferred, merged, "Ignored a measured escape");
+            merged.frames[24].players[1].observed = false;
+            merged.frames[24].players[1].trackingStatus = "predicted";
+            merged.frames[24].players[2].observed = false;
+            Require(!new PlayTimeline(merged).Contact.Inferred, merged, "Extended the finish without a defender");
         }
 
         static void VerifyFollow()

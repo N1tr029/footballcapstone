@@ -34,7 +34,9 @@ namespace Hindsight.UI
         bool reviewing, confirmSkip;
         int reviewFrame = -1;
         TMP_InputField jersey;
-        Button saveNumber, resetNumber, swap, undo;
+        Button saveNumber, resetNumber, swap, undo, tackle;
+        bool choosingTackle;
+        TextMeshProUGUI tackleText;
         TextMeshProUGUI title, detail, swapText, undoText, local;
         int swapFrame = -1, partner = -1;
         Vector3[] path = Array.Empty<Vector3>();
@@ -72,7 +74,7 @@ namespace Hindsight.UI
             title.textWrappingMode = detail.textWrappingMode = TextWrappingModes.NoWrap;
             title.overflowMode = detail.overflowMode = TextOverflowModes.Truncate;
             title.richText = false;
-            jerseyTools = ReviewUi.Rect(card, "Player assignments", 14, 69, 284, 109);
+            jerseyTools = ReviewUi.Rect(card, "Player assignments", 14, 69, 284, 152);
             var input = ReviewUi.Panel(jerseyTools, "Jersey number", 0, 0, 69, 36, new Color32(38, 59, 74, 255));
             jersey = input.gameObject.AddComponent<TMP_InputField>();
             jersey.textViewport = input;
@@ -86,7 +88,9 @@ namespace Hindsight.UI
             resetNumber = ReviewUi.Button(jerseyTools, "Reset", 202, 0, 82, 36, () => SetNumber(true));
             saveNumber.GetComponentInChildren<TextMeshProUGUI>().fontSize = 17;
             resetNumber.GetComponentInChildren<TextMeshProUGUI>().fontSize = 17;
-            swap = ReviewUi.Button(jerseyTools, "Swap tracks", 0, 43, 157, 36, Swap);
+            swap = ReviewUi.Button(jerseyTools, "Swap tracks", 0, 43, 157, 36, () => ChoosePair(false));
+            tackle = ReviewUi.Button(jerseyTools, "Tackled by…", 0, 86, 284, 36, () => ChoosePair(true));
+            tackleText = tackle.GetComponentInChildren<TextMeshProUGUI>();
             undo = ReviewUi.Button(jerseyTools, "Undo edit", 166, 43, 118, 36, UndoOrCancel);
             swapText = swap.GetComponentInChildren<TextMeshProUGUI>();
             undoText = undo.GetComponentInChildren<TextMeshProUGUI>();
@@ -98,7 +102,7 @@ namespace Hindsight.UI
                 label.richText = false;
                 label.textWrappingMode = TextWrappingModes.NoWrap;
             }
-            local = ReviewUi.Text(jerseyTools, "", 0, 83, 284, 24, 14, UiStyle.TextMuted);
+            local = ReviewUi.Text(jerseyTools, "", 0, 126, 284, 24, 14, UiStyle.TextMuted);
             local.richText = false;
             card.gameObject.SetActive(false);
 
@@ -145,6 +149,8 @@ namespace Hindsight.UI
             skipText.text = confirmSkip ? "Confirm" : "Skip edit";
             string prompt = SelectedIndex < 0 ? "Click a tracked player to relink" :
                 !edits.NeedsPair ? $"Apply label to {selected}?" :
+                edits.RelinkingTackle ? (partner < 0 ? $"{selected} · click the tackler" :
+                    $"{selected} tackled by {playback.Timeline.Players[partner].trackId}?") :
                 partner < 0 ? $"{selected} · click the other teammate" :
                 $"Swap {selected} + {playback.Timeline.Players[partner].trackId} from here?";
             reviewPrompt.text = $"{edits.HeldLabel}   ·   {reviewFrame / playback.FrameRate:0.00}s\n" +
@@ -333,15 +339,17 @@ namespace Hindsight.UI
                 if (nearest < 0 || nearest == SelectedIndex) return;
                 var selected = timeline.Players[SelectedIndex];
                 var other = timeline.Players[nearest];
-                if (other.club != selected.club || !timeline.PlayerObserved(nearest, swapFrame))
+                bool sameTeam=other.club==selected.club;
+                if ((choosingTackle ? sameTeam : !sameTeam) || !timeline.PlayerObserved(nearest, swapFrame))
                 {
-                    detail.text = "Pick a tracked teammate";
+                    detail.text = choosingTackle ? "Pick a tracked opponent" : "Pick a tracked teammate";
                     partner = -1;
                     RefreshActions();
                     return;
                 }
                 partner = nearest;
-                detail.text = $"Swap {selected.trackId} and {other.trackId} from here?";
+                detail.text = choosingTackle ? $"{selected.trackId} tackled by {other.trackId}?" :
+                    $"Swap {selected.trackId} and {other.trackId} from here?";
                 RefreshActions();
                 return;
             }
@@ -355,7 +363,7 @@ namespace Hindsight.UI
             PlayerInfo info = timeline.Players[nearest];
             bool editable = playback.Assignments != null && !string.IsNullOrEmpty(info.trackId);
             jerseyTools.gameObject.SetActive(editable);
-            card.sizeDelta = new Vector2(312, editable ? 185 : 68);
+            card.sizeDelta = new Vector2(312, editable ? 228 : 68);
             RefreshLabel(info);
             int capacity = Mathf.Min(timeline.FrameCount, Mathf.CeilToInt(2f * timeline.FrameRate)) + 2;
             if (path.Length < capacity) path = new Vector3[capacity];
@@ -404,15 +412,19 @@ namespace Hindsight.UI
             bool editable = !choosing && changes.Conflict == null;
             jersey.interactable = saveNumber.interactable = editable;
             resetNumber.interactable = editable && playback.Timeline.Players[SelectedIndex].CoachNumber.HasValue;
-            swap.interactable = editable || partner >= 0;
-            swapText.text = !choosing ? "Swap tracks" : partner < 0 ? "Pick teammate" : "Confirm swap";
+            swap.interactable = editable || (partner >= 0 && !choosingTackle);
+            swapText.text = !choosing || choosingTackle ? "Swap tracks" : partner < 0 ? "Pick teammate" : "Confirm swap";
+            tackle.interactable = editable || (choosing && choosingTackle && partner >= 0);
+            tackleText.text = !choosing || !choosingTackle ? "Tackled by…" :
+                partner < 0 ? "Pick the tackler in 3D" : "Confirm tackle";
             undo.interactable = choosing || changes.CanUndo;
             undoText.text = choosing ? "Cancel" : changes.UndoLabel;
-            local.text = choosing ? $"From {swapFrame / playback.FrameRate:0.00}s to end of clip" :
+            local.text = choosing && choosingTackle ? "First contact here · local replay only" :
+                choosing ? $"From {swapFrame / playback.FrameRate:0.00}s to end of clip" :
                 changes.Conflict ?? "Local replay only · model unchanged";
         }
 
-        void Swap()
+        void ChoosePair(bool isTackle)
         {
             if (SelectedIndex < 0 || playback.Assignments == null) return;
             if (swapFrame < 0)
@@ -421,14 +433,16 @@ namespace Hindsight.UI
                 playback.Scrub(frame);
                 if (!playback.Timeline.PlayerObserved(SelectedIndex, frame))
                 { detail.text = "Pause on a tracked frame"; return; }
+                choosingTackle = isTackle;
                 swapFrame = lastSample = frame;
-                detail.text = "Click the other player in 3D";
+                detail.text = isTackle ? "Select the defender at contact" : "Click the other player in 3D";
                 RefreshActions();
                 return;
             }
             if (partner < 0 || playback.IsPlaying || Mathf.Abs(playback.CurrentFrame - swapFrame) > .01f)
             { CancelSwap(); return; }
-            Edited(playback.SwapAssignments(SelectedIndex, partner), "Tracks swapped from here");
+            if (choosingTackle) Edited(playback.MarkTackle(SelectedIndex,partner), "Tackle saved on this device");
+            else Edited(playback.SwapAssignments(SelectedIndex, partner), "Tracks swapped from here");
         }
 
         void CancelSwap()
@@ -487,6 +501,15 @@ namespace Hindsight.UI
         {
             if (alternate) return "Simulated path";
             if (playback.Assignments?.Conflict != null) return "Saved edit needs review";
+            var action=timeline.Contact;
+            if (timeline.Play.IsFilm && action.Lead>=0 && sample>=action.ContactFrame &&
+                (SelectedIndex==action.Runner || action.IsTackler(SelectedIndex)))
+            {
+                string role=SelectedIndex==action.Runner ? "Runner" : SelectedIndex==action.Lead ? "Tackler" : "Assist";
+                string source=action.Reviewed && !action.Joins(SelectedIndex) ? "Coach" : "Inferred";
+                string estimate=timeline.PlayerObserved(SelectedIndex,sample) ? "" : " · estimated";
+                return $"{role} · {source}{estimate}";
+            }
             if (!timeline.PlayerObserved(SelectedIndex, sample)) return "Estimated position";
             if (timeline.Play.IsFilm)
             {

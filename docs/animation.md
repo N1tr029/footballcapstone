@@ -1,10 +1,8 @@
 # How players move, look and are filmed
 
-> **Status:** all five phases are built. The renderer no longer guesses anything —
-> it consumes a `PlayTrack` through `engine/adapters.js`, poses it through
-> `engine/rig.js`, and is checked by `engine/qa.js`, which runs headless over any
-> play via `node scripts/qa-play.js <play>`. What follows is the diagnosis that
-> led there, kept because the reasoning is the point.
+> This document describes the JavaScript prototype. The [Unity movement and POV audit](tackle-and-pov-audit.md) covers the current desktop replay and the motions it still has to estimate.
+> The prototype consumes a `PlayTrack` through `engine/adapters.js`, poses it through
+> `engine/rig.js`, and runs headless checks with `node scripts/qa-play.js <play>`.
 
 The replay prototype animates one hand-authored play. Watching the quarterback's
 helmet cam end to end shows that it does not survive contact with a second one —

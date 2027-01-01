@@ -10,6 +10,10 @@ namespace Hindsight.Data
     [Serializable]
     public class PlayData
     {
+        // Only on the private replay copy rebuilt from the coach's journal.
+        // The frame marks the start of contact. It is not a tracking event.
+        [NonSerialized] public (int runner, int defender, int frame)? reviewedTackle;
+
         public int schemaVersion;
         public long gameId;
         public int playId;

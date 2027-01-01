@@ -112,9 +112,32 @@ namespace Hindsight.EditorTools
                 original.simulated = false;
                 original.sourceVideo.videoId = "";
                 Check(!CoachAssignments.Eligible(original), "Unidentified upload accepted edits");
+                VerifyTackle(root);
                 Debug.Log("[Hindsight] Player assignment checks passed.");
             }
             finally { Directory.Delete(root, true); }
+        }
+
+        static void VerifyTackle(string root)
+        {
+            var film=Clip("tackle-review");
+            foreach(var frame in film.frames) frame.players[2].x=37.2f;
+            var original=JsonUtility.ToJson(film);
+            var edits=new CoachAssignments(film,root);
+            Check(!edits.Tackle(0,2,6) && !edits.Tackle(0,1,14) && !edits.Tackle(2,0,23),
+                "Remote, friendly or reversed tackle accepted");
+            Check(edits.Tackle(0,2,21) && edits.UndoLabel=="Undo tackle", "Tackle was not saved");
+            var loaded=new CoachAssignments(film,root);
+            var replay=new PlayTimeline(loaded.View);
+            Check(replay.Contact.Reviewed && !replay.Contact.Inferred && replay.Contact.Runner==0 &&
+                replay.Contact.Lead==2 && replay.Contact.ContactFrame==21 && replay.TackleIndex<0 &&
+                JsonUtility.ToJson(film)==original && !film.reviewedTackle.HasValue,
+                "Tackle review changed an observation or lost the pair on reopening");
+            Check(!loaded.Swap(0,1,15) && loaded.Undo() &&
+                new PlayTimeline(new CoachAssignments(film,root).View).Contact.FinishIndex<0,
+                "Swap silently moved contact to the wrong player or undo left a takedown");
+            film.frames[24].events=new[]{"out_of_bounds"};
+            Check(!loaded.Tackle(0,2,21),"Tackle overwrote a sideline exit");
         }
 
         static PlayData Clip(string video = "original-video", int offset = 0)

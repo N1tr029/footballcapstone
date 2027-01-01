@@ -45,7 +45,8 @@ namespace Hindsight.Playback
         // These cues are sampled from ReplayContact. The root already includes
         // jump height and the measured heading. Only move joints here.
         internal void Finish(float seconds,float duration,float height,float compression,
-            Vector3 opponent,float pressure,float side,bool carrier,bool blocking)
+            Vector3 opponent,float pressure,float side,bool carrier,bool blocking,
+            ReplayContact.FinishKind kind=ReplayContact.FinishKind.None,bool joining=false,bool late=false)
         {
             float time=(SampleFrame-apex)/hz;
             float flight=halfFlight>0 ? Ease((halfFlight-Math.Abs(time)+.09f)/.13f) : 0;
@@ -61,6 +62,18 @@ namespace Hindsight.Playback
             float wrap=blocking || carrier ? 0 : pressure;
             float hit=blocking ? 0 : pressure*(1-collapse);
             if(lift+compression+collapse+hit<=0) return;
+            // Take the load on a bent outside leg during a group stop.
+            // The first support drops to a knee and the late arrival stays
+            // higher over the pile. Neither copies the lead defender's dive.
+            if(joining && fall>0)
+            {
+                Kneel(fall,side<0 ? -1 : 1,late);
+                return;
+            }
+            bool chase=kind==ReplayContact.FinishKind.Chase;
+            bool turn=kind==ReplayContact.FinishKind.SideWrap;
+            bool drive=kind==ReplayContact.FinishKind.Drive;
+            bool group=kind==ReplayContact.FinishKind.Group;
             // Keep the tackle wrap from being overwritten by the generic
             // hands-to-pads contact pass later in this same sample.
             handFreedom*=1-wrap;
@@ -68,23 +81,35 @@ namespace Hindsight.Playback
             // Fold the near knee, take the force onto the side of the pads,
             // then let the helmet settle. Preserve which shoulder took the hit.
             float sign=side<0 ? -1 : 1;
-            float roll=sign*(carrier ? -.51f : .32f);
+            float roll=sign*(carrier ? (turn ? -1.08f : drive ? -.81f : chase ? -.23f : -.59f)
+                                     : (turn ? .78f : chase ? .15f : .39f));
+            float twist=sign*(turn ? -.69f : drive ? -.41f : chase ? .09f : -.18f)*(carrier ? 1 : -.65f);
+            // A runner driven backwards sits on a hip first, while a
+            // defender chasing from behind takes the legs and rides forward.
+            float buckleTime=Sin(fall*Tau*.5f);
             float pitch=1.36f+.11f*settle;
             var hips=Pose[0];
             // Load the near leg on impact. A defender lowers the pads to
             // wrap, while the carrier pulls away from the contact side.
             hips.Point-=Up*(compression*(time<0 ? .126f : .153f)+hit*(carrier ? .064f : .118f));
             hips.Point=Vector3.Lerp(hips.Point,new Vector3(0,.973f,0),flight);
-            hips.Point=Vector3.Lerp(hips.Point,new Vector3(-sign*.07f,.236f-.036f*settle,-.19f),collapse);
-            hips.Rotation=Quaternion.Slerp(hips.Rotation,Turn(0,1.29f,roll),collapse);
+            var landing=new Vector3(-sign*(turn ? .16f : .07f),.236f-.036f*settle,
+                drive && carrier ? -.35f : chase && carrier ? .045f : -.19f);
+            if(group && !carrier) landing.Y+=.095f;
+            hips.Point=Vector3.Lerp(hips.Point,landing,collapse);
+            if(drive && carrier) hips.Point+=new Vector3(-.09f*sign,-.14f,-.17f)*buckleTime;
+            if(chase && !carrier) hips.Point+=new Vector3(0,-.11f,.1f)*buckleTime;
+            hips.Rotation=Quaternion.Slerp(hips.Rotation,Turn(twist,1.29f,roll),collapse);
             Pose[0]=hips;
             var pads=Pose[1].Rotation*Turn(sign*hit*.105f,hit*(carrier ? .108f : .265f),
                 sign*hit*(carrier ? .19f : -.145f));
             pads=Quaternion.Slerp(pads*Turn(0,.14f*compression),Turn(0,-.055f),flight);
+            if(drive && carrier) pads*=Turn(-sign*.31f*buckleTime,-.5f*buckleTime,-sign*.37f*buckleTime);
+            if(chase && !carrier) pads*=Turn(0,.36f*buckleTime);
             Pose[1]=new Joint(hips.At(Up*.09f),
-                Quaternion.Slerp(pads,Turn(0,pitch,roll),down));
+                Quaternion.Slerp(pads,Turn(twist,pitch,roll),down));
             Pose[2]=new Joint(Pose[1].At(new Vector3(0,.602f,.025f)),
-                Quaternion.Slerp(Quaternion.Slerp(Pose[2].Rotation,Turn(0,-.16f),flight),Turn(-.42f*sign,1.17f,roll),down));
+                Quaternion.Slerp(Quaternion.Slerp(Pose[2].Rotation,Turn(0,-.16f),flight),Turn(twist-.42f*sign,1.17f,roll),down));
 
             for(int s=-1;s<=1;s+=2)
             {
@@ -104,8 +129,11 @@ namespace Hindsight.Playback
                     var step=new Vector3(s*.23f,.105f+.18f*trail,-.52f*trail+.12f*(1-trail));
                     ankle=Vector3.Lerp(ankle,step,buckle);
                 }
-                ankle=Vector3.Lerp(ankle,new Vector3(.231f*s,.225f+.11f*(1-settle)+.19f*fold,
-                    -.997f+.064f*s*sign+.17f*fold),collapse);
+                var boot=new Vector3(.231f*s,.225f+.11f*(1-settle)+.19f*fold,
+                    -.997f+.064f*s*sign+.17f*fold);
+                if(turn && near>0) boot.Z+=.32f;
+                if(chase && carrier) boot.Y+=.19f*buckleTime;
+                ankle=Vector3.Lerp(ankle,landing+Rotate(boot-landing,twist),collapse);
                 var knee=Vector3.Lerp(new Vector3(.16f*s,0,1),new Vector3(.68f*s,-.48f,.07f),collapse);
                 Chain(i,hips.At(new Vector3(.117f*s,0,0)),ankle,knee,-Up*.462f,.456f);
                 // Rotate the knee out as it approaches the turf, avoiding
@@ -135,7 +163,7 @@ namespace Hindsight.Playback
                 bool carrying=s>0 && (carrier || Grip>.5f);
                 if(carrying) brace=new Vector3(.245f,.235f,.27f);
                 float post=carrying ? collapse : Ease((fall-(carrier ? .02f : .24f))/(carrier ? .75f : .7f));
-                wrist=Vector3.Lerp(wrist,brace,post);
+                wrist=Vector3.Lerp(wrist,landing+Rotate(brace-landing,twist),post);
                 var bend=Vector3.Lerp(new Vector3(s*(.63f+wrap),-.68f,-1),new Vector3(s,.08f,-.55f),post);
                 Chain(i+3,shoulder,wrist,bend,new Vector3(.052f*s,-.34f,0),.293f);
                 // Keep the tucked throwing elbow from driving through
@@ -146,6 +174,51 @@ namespace Hindsight.Playback
                         new Vector3(.052f*s,-.34f,0),.293f);
                 Pose[i+5].Rotation=Quaternion.Slerp(hand.Rotation,Turn(-s*.34f,-1.33f),collapse);
             }
+        }
+
+        void Kneel(float fall,float sign,bool late)
+        {
+            float u=Ease(fall);
+            handFreedom*=1-u;
+            var old=Pose[0];
+            var hip=Vector3.Lerp(old.Point,new Vector3(-sign*.055f,late ? .65f : .465f,-.13f),u);
+            Pose[0]=new Joint(hip,Quaternion.Slerp(old.Rotation,Turn(0,.39f),u));
+            Pose[1]=new Joint(Pose[0].At(Up*.09f),Quaternion.Slerp(Pose[1].Rotation,
+                Turn(.14f*sign,late ? .82f : 1.03f,-.15f*sign),u));
+            Pose[2]=new Joint(Pose[1].At(new Vector3(0,.602f,.025f)),
+                Quaternion.Slerp(Pose[2].Rotation,Turn(0,.61f),u));
+            for(int i=3;i<=9;i+=6)
+            {
+                int s=i==3 ? -1 : 1;
+                bool plant=s==sign || late;
+                var toe=Pose[i+2];
+                var target=plant ? new Vector3(s*.31f,.097f,.24f) : new Vector3(s*.245f,.16f,-.475f);
+                Chain(i,Pose[0].At(new Vector3(s*.117f,0,0)),Vector3.Lerp(toe.Point,target,u),
+                    new Vector3(s*.24f,plant ? .16f : -.56f,1),-Up*.462f,.456f);
+                Pose[i+2].Rotation=Quaternion.Slerp(toe.Rotation,Turn(.25f*s,plant ? 0 : 1.06f),u);
+                var arm=Pose[1].At(new Vector3(.263f*s,.468f,0));
+                var hand=Pose[i+5];
+                var reach=Vector3.Lerp(hand.Point+arm-Pose[i+3].Point,
+                    new Vector3(s*.22f,late ? .67f : .38f,.67f),u);
+                Chain(i+3,arm,reach,new Vector3(.76f*s,-.12f,-1),new Vector3(.052f*s,-.34f,0),.293f);
+                Pose[i+5].Rotation=Quaternion.Slerp(hand.Rotation,Turn(-s*.32f,-1.48f),u);
+            }
+        }
+
+        // Reconnect to the runner's solved rib cage after pad separation,
+        // using an elbow outside the near shoulder. Chain limits reach.
+        internal void WrapArm(int s,Vector3 target,float weight)
+        {
+            int i=s<0 ? 6 : 12;
+            var wrist=Pose[i+2];
+            var shoulder=Pose[i].Point;
+            float reach=(target-shoulder).Length();
+            weight*=Ease((1.37f-reach)/.49f);
+            if(weight<=0) return;
+            target.Y=Math.Max(.125f,target.Y);
+            var hint=Vector3.Lerp(Pose[i+1].Point-shoulder,new Vector3(.77f*s,.12f,-.41f),weight);
+            Chain(i,shoulder,Vector3.Lerp(wrist.Point,target,weight),hint,new Vector3(.052f*s,-.34f,0),.293f);
+            Pose[i+2].Rotation=Quaternion.Slerp(wrist.Rotation,Pose[i+1].Rotation,weight*.76f);
         }
     }
 }

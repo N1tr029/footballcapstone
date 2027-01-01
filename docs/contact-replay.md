@@ -1,5 +1,7 @@
 # Tracking through a crowd and replaying contact
 
+For reviewed tackles, group finishes and known camera failures, see the [Tackles 9 movement and POV audit](tackle-and-pov-audit.md). The measurements below cover an earlier version.
+
 ## SF at Seattle
 
 The comparison used the same 290 source frames, the NFL field mapping

@@ -81,6 +81,7 @@ namespace Hindsight.Playback
 
         /// <summary>True while the Tackled animation is showing.</summary>
         public bool IsFallen => fallSeconds >= 0f;
+        public float FallProgress => IsFallen ? Mathf.SmoothStep(0,1,fallSeconds/fallDuration) : 0f;
 
         public void Setup(PlayerInfo info, TeamColors.Kit kit, bool lowStance = false, bool throwing = false,
             PlayTimeline timeline = null, int player = -1)
@@ -236,7 +237,8 @@ namespace Hindsight.Playback
             Vector3 opponent = transform.InverseTransformPoint(impact.Opponent);
             Athlete.Finish(fallSeconds,fallDuration,action.JumpHeight(player,frame),
                 action.JumpCompression(player,frame), new System.Numerics.Vector3(opponent.x,opponent.y,opponent.z),
-                impact.Weight,impact.Side,impact.Carrier,impact.Blocking);
+                impact.Weight,impact.Side,player==action.Runner,impact.Blocking,
+                action.Kind,action.Joins(player),player==action.Third);
         }
 
         // Render once, after the contact pass has seen the airborne and

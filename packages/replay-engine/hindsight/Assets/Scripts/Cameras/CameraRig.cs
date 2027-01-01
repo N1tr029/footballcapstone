@@ -652,7 +652,17 @@ namespace Hindsight.Cameras
             {
                 position = hidden ? anchor + Vector3.up * 1.76f :
                     FirstPersonPosition(playback.PlayerViews[subject], playback.PlayerViews, forward);
-                rotation = yaw * Quaternion.Euler(firstPersonPitch, 0f, 0f);
+                // Look down into the collision, then recover some horizon
+                // at turf level. Never copy the full sideways helmet roll.
+                float fall=hidden ? 0 : playback.PlayerViews[subject].FallProgress;
+                float dip=fall*(1f-fall)*4f;
+                float roll=0;
+                if(fall>0)
+                {
+                    var impact=timeline.Contact.ImpactAt(subject,frame);
+                    roll=(impact.Side<0 ? -1 : 1)*(impact.Carrier ? -1 : 1);
+                }
+                rotation = yaw * Quaternion.Euler(firstPersonPitch+dip*13f+fall*3f,0f,roll*(dip*4f+fall*9f));
             }
             else if (Current == View.FirstPerson)
             {

@@ -129,6 +129,9 @@ namespace Hindsight.Playback
         public bool SwapAssignments(int index, int other) =>
             !IsPlaying && RefreshAssignments(Assignments?.Swap(index, other, Mathf.RoundToInt(CurrentFrame)) == true);
 
+        public bool MarkTackle(int runner, int defender) =>
+            !IsPlaying && RefreshAssignments(Assignments?.Tackle(runner, defender, Mathf.RoundToInt(CurrentFrame)) == true);
+
         public bool ReviewAssignment(bool skip, int player, int partner) =>
             !IsPlaying && Assignments != null && RefreshAssignments(skip ? Assignments.Skip() :
                 Assignments.Relink(player, partner, Mathf.RoundToInt(CurrentFrame)));
@@ -473,15 +476,17 @@ namespace Hindsight.Playback
         float EndTime()
         {
             float end = Timeline.Duration;
-            int runner = Timeline.TackledPlayer;
-            if (runner < 0 || views[runner].FallClipLength <= 0f) return end;
+            int runner = Timeline.Contact.Runner;
+            if (runner < 0 || (views[runner].Athlete == null && views[runner].FallClipLength <= 0f)) return end;
+            if (Timeline.Contact.Recovering) return end;
             // Some recoveries and immediate tackles have less than one full fall
             // remaining on the source clock. Hold the last track until both settle.
             for (int p = 0; p < views.Count; p++)
             {
-                if (p != runner && p != Timeline.Contact.Lead) continue;
+                if (p != runner && !Timeline.Contact.IsTackler(p)) continue;
                 float elapsedAtEnd = Timeline.Contact.Tackle(p, Timeline.LastFrame, fallLeadSeconds,
                     out _, out float duration, out _);
+                if (elapsedAtEnd < 0) continue;
                 end = Mathf.Max(end, Timeline.Duration + duration + .24f - elapsedAtEnd);
             }
             return end;

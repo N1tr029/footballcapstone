@@ -10,11 +10,11 @@ namespace Hindsight.Playback
         const int Shapes = 5;
         readonly PlayTimeline play;
         readonly AthleteMotion[] players;
-        readonly Vector3[] center, offset, shape;
+        readonly Vector3[] center, footprintCenter, offset, shape;
         readonly Quaternion[] yaw;
         readonly float[] radius, mobility;
         readonly int[] pairs;
-        readonly bool[] active, observed;
+        readonly bool[] active, observed, grounded, landingObserved;
         readonly Vector3[] scale;
         int used;
 
@@ -25,8 +25,11 @@ namespace Hindsight.Playback
             int n=players.Length;
             active=new bool[n];
             observed=new bool[n];
+            grounded=new bool[n];
+            landingObserved=new bool[n];
             scale=new Vector3[n];
             center=new Vector3[n];
+            footprintCenter=new Vector3[n];
             offset=new Vector3[n];
             yaw=new Quaternion[n];
             shape=new Vector3[n*Shapes];
@@ -87,7 +90,18 @@ namespace Hindsight.Playback
             yaw[p]=Quaternion.CreateFromAxisAngle(Vector3.UnitY,degrees*((float)Math.PI/180));
             offset[p]=Vector3.Zero;
             var pose=players[p].Pose;
-            var path=play.BodyOffset(p,players[p].SampleFrame);
+            float frame=players[p].SampleFrame;
+            grounded[p]=play.Contact.Grounded(p,frame);
+            landingObserved[p]=grounded[p] ? play.PlayerObserved(p,play.Contact.FinishIndex) : measured;
+            float footprint=play.Contact.Footprint(p,frame);
+            footprintCenter[p]=position;
+            var path=play.BodyOffset(p,footprint);
+            if(footprint!=frame)
+            {
+                var spot=play.PlayerPosition(p,footprint);
+                footprintCenter[p]=new Vector3(spot.x,position.Y,spot.y);
+                path+=new Vector2(spot.x-position.X,spot.y-position.Z);
+            }
             if(path.X!=0 || path.Y!=0)
             {
                 var step=Local(p,new Vector3(path.X,0,path.Y));
@@ -101,7 +115,7 @@ namespace Hindsight.Playback
             shape[k+4]=World(p,pose[0].Point);
             for(int j=0;j<p;j++)
             {
-                if(!active[j] || Vector3.DistanceSquared(center[p],center[j])>4.84f) continue;
+                if(!active[j] || Vector3.DistanceSquared(footprintCenter[p],footprintCenter[j])>4.84f) continue;
                 pairs[used++]=p;
                 pairs[used++]=j;
             }
@@ -147,7 +161,7 @@ namespace Hindsight.Playback
             // If separation would overextend a planted leg, sink the pelvis
             // rather than dragging the shoe across the turf.
             value.Y=0;
-            float limit=players[p].Falling ? (observed[p] ? .34f : .58f) : .235f;
+            float limit=players[p].Falling ? (landingObserved[p] ? .34f : .58f) : .235f;
             value/=Math.Max(1,value.Length()/limit);
             if(players[p].Falling) return value;
             var local=Local(p,value);
@@ -204,8 +218,54 @@ namespace Hindsight.Playback
             players[p].Parry(i,Local(p,handShift),Local(p,elbowShift));
         }
 
+        // The feet remain in tracked field space. Bring the defender's
+        // pads into contact first, then solve the arms against the actual
+        // displaced runner after the crowd pass. Never stretch a limb to
+        // make up for an impossible gap.
+        void Connect(int defender,bool hands)
+        {
+            var eventPlan=play.Contact;
+            int runner=eventPlan.Runner;
+            if(runner<0 || defender<0 || !active[runner] || !active[defender]) return;
+            float weight=eventPlan.Connection(defender,players[defender].SampleFrame,hands);
+            if(weight<=0) return;
+            bool low=eventPlan.Kind==ReplayContact.FinishKind.Chase || eventPlan.Joins(defender);
+            float level=low ? .17f : .74f;
+            int r=runner*Shapes,d=defender*Shapes;
+            var point=Vector3.Lerp(shape[r+4],shape[r+1],level)+offset[runner];
+            if(!hands)
+            {
+                var pull=point-shape[d+1];
+                pull.Y=0;
+                float gap=pull.Length();
+                if(gap<.49f) return;
+                float drive=Math.Min(gap-.49f,players[defender].Falling ? .33f : .18f);
+                offset[defender]=Limit(defender,pull*(drive*weight/gap));
+                return;
+            }
+            var target=Local(defender,point-center[defender]);
+            for(int s=-1;s<=1;s+=2)
+            {
+                // Opposite sides of the waist, with palms staggered so the
+                // forearms close around the torso rather than its center.
+                var shoulder=players[defender].Pose[s<0 ? 6 : 12].Point;
+                var near=shoulder-target;
+                near/=Math.Max(.1f,near.Length());
+                var palm=target+new Vector3(s*.19f,.048f*s,0)+near*.108f;
+                players[defender].WrapArm(s,palm,weight);
+            }
+        }
+
+        void TacklePair(bool hands)
+        {
+            Connect(play.Contact.Lead,hands);
+            Connect(play.Contact.Support,hands);
+            Connect(play.Contact.Third,hands);
+        }
+
         public void Resolve()
         {
+            TacklePair(false);
             for(int pass=0;pass<4;pass++)
             {
                 for(int i=0;i<used;i+=2)
@@ -213,8 +273,13 @@ namespace Hindsight.Playback
                     int a=pairs[i],b=pairs[i+1];
                     float d=Overlap(a,b,out var axis);
                     if(d<.0005f) continue;
-                    float ma=observed[a] && !observed[b] ? 0 : mobility[a];
-                    float mb=observed[b] && !observed[a] ? 0 : mobility[b];
+                    // A glimpse of the downed runner cannot abruptly shift
+                    // the collision response to the other player.
+                    bool pinned=grounded[a] && grounded[b];
+                    bool seenA=pinned ? landingObserved[a] : observed[a];
+                    bool seenB=pinned ? landingObserved[b] : observed[b];
+                    float ma=seenA && !seenB ? 0 : mobility[a];
+                    float mb=seenB && !seenA ? 0 : mobility[b];
                     Vector3 push=axis*(.96f*d/(ma+mb));
                     if(ma>0) offset[a]=Limit(a,offset[a]-push*ma);
                     if(mb>0) offset[b]=Limit(b,offset[b]+push*mb);
@@ -254,6 +319,7 @@ namespace Hindsight.Playback
                     ClearArm(a,b,6); ClearArm(a,b,12);
                     ClearArm(b,a,6); ClearArm(b,a,12);
                 }
+            TacklePair(true);
         }
     }
 }

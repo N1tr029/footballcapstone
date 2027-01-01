@@ -256,9 +256,10 @@ class PropagatedRegistration:
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             return gray, img, image_to_motion
 
-        def pairs(pool):
-            # Only the decoder thread consumes the streamed masks. Bound the
-            # lookahead and serialize the actual composition in source order.
+        def pairs(pool, mask_reader, tail):
+            # One reader owns the motion mask cursor. Delay the wait until
+            # after field segmentation so a detector batch cannot stall
+            # independent image preparation. Compose in source order.
             from collections import deque
             pending = deque()
             last = None
@@ -267,20 +268,32 @@ class PropagatedRegistration:
                 task = None
                 if pool is not None and last is not None:
                     j, prior, pixels = last
-                    masks = self.mask_boxes.get(j, [])
-                    task = pool.submit(self._hop, prior, gray, i, prev_image=pixels,
-                                       prev_idx=j, regions=masks)
+                    masks = (mask_reader.submit(self.mask_boxes.get, j, []) if mask_reader
+                             else self.mask_boxes.get(j, []))
+                    # Only recruit two extra workers after the detector has
+                    # finished submitting frames. Keep the ten-frame limit.
+                    extra = tail and self.mask_boxes.producer_done.is_set() and i % 3 == 0
+                    executor = tail if extra else pool
+                    task = executor.submit(self._hop, prior, gray, i, prev_image=pixels,
+                                           prev_idx=j, regions=masks)
                 pending.append((i, gray, img, scale, task))
                 last = (i, gray, img)
-                if len(pending) >= (5 if pool else 1):
+                if len(pending) >= (10 if mask_reader else 5 if pool else 1):
                     yield pending.popleft()
             yield from pending
 
         from contextlib import nullcontext
         from concurrent.futures import ThreadPoolExecutor
         pool = ThreadPoolExecutor(4, thread_name_prefix="camera-hop") if parallel else nullcontext()
-        with pool as worker:
-            return self._compose(pairs(worker))
+        from ..detection_stream import MotionMasks
+        streamed = parallel and isinstance(self.mask_boxes, MotionMasks)
+        reader = ThreadPoolExecutor(1, thread_name_prefix="motion-mask") if streamed else nullcontext()
+        import os
+        burst = (streamed and (os.cpu_count() or 1) >= 12 and
+                 os.getenv("HINDSIGHT_CAMERA_TAIL") == "1")
+        helpers = ThreadPoolExecutor(2, thread_name_prefix="camera-tail") if burst else nullcontext()
+        with pool as worker, reader as cursor, helpers as tail:
+            return self._compose(pairs(worker, cursor, tail))
 
     def _compose(self, pairs):
         prev_gray = prev_image = prev_idx = previous_sample = None
@@ -402,20 +415,24 @@ class PropagatedRegistration:
         # The crowd is the other big moving thing in frame, and it is above the
         # field. Ignoring the top of the image costs nothing and removes thousands
         # of useless corners.
-        mask = np.zeros((h, w), np.uint8)
-        mask[int(h * self.horizon_frac):, :] = 255
+        top = int(h * self.horizon_frac)
         if prev_image is not None:
-            from .lines import turf_mask
             # Screen-fixed scoreboards can supply more corners than the moving
             # grass. A high inlier count on those corners describes the TV overlay,
             # not the camera. Select features on the actual playing surface.
-            mask = cv2.bitwise_and(mask, turf_mask(prev_image))
-            # White statistics drawn directly over grass survive a turf mask.
-            # Keep the central field for camera motion; the lower TV caption band
-            # stays fixed while the grass pans behind it.
-            mask[int(h * 0.8):] = 0
+            from .lines import turf_mask
+            # The connected-component mask is fresh. Clear excluded rows
+            # in place, preserving the full-field connectivity decision.
+            mask = turf_mask(prev_image)
+            mask[:top] = 0
+            mask[int(h*.8):] = 0
+        else:
+            mask = np.zeros((h,w), np.uint8)
+            mask[top:] = 255
         if regions is None:
             regions = self.mask_boxes.get(prev_idx if prev_idx is not None else idx, [])
+        elif hasattr(regions, "result"):
+            regions = regions.result()
         for (x1, y1, x2, y2) in regions:
             if self.motion_width and self.image_size:
                 sx, sy = w/self.image_size[0], h/self.image_size[1]
@@ -491,7 +508,7 @@ class PropagatedRegistration:
         )
         return float("nan")
 
-    def _follow_pan(self, frames, keys, spec, log):
+    def _follow_pan(self, frames, keys, spec, log, paint_bands=None):
         """Carry stripe corrections across sustained pans and focal-length changes.
 
         Compare the corrected chain with the independent, unadjusted maps.
@@ -519,14 +536,36 @@ class PropagatedRegistration:
         # scores after each comparison, even for a long clip.
         checks = {k for k, distance, change in zip(later, travel, zoom)
                   if not (distance < 8 and change < .12)}
+        def alignment(k, pixels):
+            if paint_bands and k in paint_bands:
+                return paint_bands[k]
+            return _alignment_band(pixels)
         def measure(k, pixels):
-            return _alignment_band(pixels) if k in checks else None
+            return alignment(k, pixels) if k in checks else None
 
         baseline_scores, corrected_scores = {}, {}
+        # A pan can be accepted only if at least three weak baseline maps
+        # improve. For short shots first check that this is possible, keeping
+        # the same bands for any needed second pass. Bound storage to 48 MiB.
+        bands = {}
+        if len(checks)*self.image_size[0]*self.image_size[1] <= 48*1024**2:
+            selected = [k for k in later if k in checks]
+            def initial(k, pixels):
+                band = alignment(k, pixels)
+                return band, _score_paint(band, self.at(k), spec)
+            for k, _, (band, score) in _checked_frames(frames, selected, initial, workers=4):
+                bands[k] = band
+                baseline_scores[k] = score
+            if sum(v < 3 for v in baseline_scores.values()) < 3:
+                return baseline_scores
         residual = np.eye(3)
         updates = {self.anchor_frame: residual}
         recovered = lost = 0
-        for k, pixels, band in _checked_frames(frames, later, measure, workers=4):
+        if bands:
+            work = ((k, frames[k], bands.get(k)) for k in later)
+        else:
+            work = _checked_frames(frames, later, measure, workers=4)
+        for k, pixels, band in work:
             current = Homography(self._H[k] @ residual)
             delta = _stripe_correction(pixels, current, spec)
             if delta is not None:
@@ -535,7 +574,9 @@ class PropagatedRegistration:
             updates[k] = residual
             if band is None:
                 continue
-            baseline = baseline_scores[k] = _score_paint(band, self.at(k), spec)
+            if k not in baseline_scores:
+                baseline_scores[k] = _score_paint(band, self.at(k), spec)
+            baseline = baseline_scores[k]
             corrected = corrected_scores[k] = _score_paint(band, Homography(self._H[k] @ residual), spec)
             if np.isfinite(baseline) and np.isfinite(corrected):
                 recovered += int(baseline < 3 and corrected >= max(4., 2*baseline))
@@ -554,7 +595,7 @@ class PropagatedRegistration:
         # At every sampled endpoint the interpolation weight is exactly 1.
         return corrected_scores
 
-    def resnap(self, frames: dict, spec=None, min_score: float = 1.3, log=None, stride=1) -> dict:
+    def resnap(self, frames: dict, spec=None, min_score: float = 1.3, log=None, stride=1, *, paint_bands=None) -> dict:
         """Pull every frame's map back onto that frame's paint.
 
         Propagation composes one homography per hop and the errors multiply, so the chain
@@ -580,10 +621,15 @@ class PropagatedRegistration:
         keys = order[::stride]
         if order and keys[-1] != order[-1]:
             keys.append(order[-1])
-        scores = self._follow_pan(frames, keys, spec, log) if stride > 1 else {}
+        scores = self._follow_pan(frames, keys, spec, log, paint_bands) if stride > 1 else {}
         maps = {k: self.at(k) for k in keys if k in self._H}
         def measure(k, pixels):
-            return scores[k] if k in scores else paint_alignment(pixels, maps[k], spec)
+            if k in scores:
+                return scores[k]
+            if paint_bands and k in paint_bands:
+                from .vision import _score_paint
+                return _score_paint(paint_bands[k], maps[k], spec)
+            return paint_alignment(pixels, maps[k], spec)
 
         corrections = {}
         boundaries = {}

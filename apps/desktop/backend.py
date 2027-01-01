@@ -52,6 +52,7 @@ def main():
     if cuda:
         os.environ.setdefault("OMP_NUM_THREADS", "1")
         os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+        os.environ.setdefault("HINDSIGHT_CAMERA_TAIL", "1")
         # Keep GPU submission responsive during CPU analysis.
         sys.setswitchinterval(.0005)
         # The imported inference stack has a large, long-lived Python graph.
@@ -83,6 +84,7 @@ def main():
             from gridiron_tracking.detect.yolo import service_model
             service_model(resources / "data/models/yolo11s.pt")
             if cuda:
+                cv2.setNumThreads(2)
                 gc.collect()
         except Exception as exc:
             print(f"Detector preload unavailable: {exc}", file=sys.stderr)

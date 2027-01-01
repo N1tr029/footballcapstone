@@ -49,6 +49,16 @@ static class JerseyOCR {
                 Marshal.Copy(bits.Scan0,bytes,0,bytes.Length);
             }finally{b.UnlockBits(bits);}
         }
+        // The fixed-size torso panel contains equal RGB channels. It
+        // cannot include grass, so the field stencil would always abstain.
+        public bool IsGrayPanel(){
+            if(width!=242||height!=200)return false;
+            for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                int k=y*stride+x*4;
+                if(bytes[k]!=bytes[k+1]||bytes[k]!=bytes[k+2])return false;
+            }
+            return true;
+        }
         public byte[] Luma(){
             byte[] result=new byte[width*height];
             for(int y=0;y<height;y++)for(int x=0;x<width;x++){
@@ -260,6 +270,76 @@ static class JerseyOCR {
         new PanelRow(160,3,34,-.16),new PanelRow(160,3,42),
         new PanelRow(200,3,28,-.16),new PanelRow(200,3,28)};
 
+    // Last resort on a high-contrast, two-digit block panel when WinRT
+    // returned no numeric votes. A counter is a fully enclosed space inside
+    // a glyph. A single cut, or a gap that reaches the border, is insufficient.
+    sealed class Counter {
+        public double cx,cy,height;
+    }
+    static double Ink(byte[] gray,int width,int l,int t,int r,int b){
+        int ink=0;
+        for(int y=t;y<b;y++)for(int x=l;x<r;x++)if(gray[y*width+x]<145)ink++;
+        return (double)ink/((b-t)*(r-l));
+    }
+    static int ClosedDigit(byte[] gray,int w,int h,int side,List<Counter> loops){
+        int left=side*w/2, right=(side+1)*w/2, center=(left+right)/2;
+        if(loops.Count<1||loops.Count>2)return -1;
+        if(Ink(gray,w,left,0,right,h)<.42||Ink(gray,w,left,0,right,h)>.82)return -1;
+        // Both a cap and a foot are required. A triangle from a 4, a thin
+        // vertical stripe or an isolated dot is not a complete block numeral.
+        if(Ink(gray,w,left,0,right,h/5)<.4||Ink(gray,w,left,4*h/5,right,h)<.4)return -1;
+        Counter a=loops[0];
+        if(loops.Count==2){
+            Counter b=loops[1];
+            if(a.cy>.18&&a.cy<.4&&b.cy>.6&&b.cy<.82&&Math.Abs(a.cx-b.cx)<.07&&
+               a.height<.32&&b.height<.32&&Ink(gray,w,left,44*h/100,right,56*h/100)>.62)return 8;
+            return -1;
+        }
+        if(a.cy>.42&&a.cy<.58&&a.height>=.40&&a.height<.78)return 0;
+        if(a.height<.09||a.height>.30)return -1;
+        if(a.cy>.20&&a.cy<.39&&
+           Ink(gray,w,left,h/2,left+w/9,78*h/100)<.35&&
+           Ink(gray,w,center,h/2,right,78*h/100)>.47)return 9;
+        if(a.cy>.61&&a.cy<.80&&
+           Ink(gray,w,right-w/9,22*h/100,right,h/2)<.35&&
+           Ink(gray,w,left,22*h/100,center,h/2)>.47)return 6;
+        return -1;
+    }
+    static int ClosedPair(byte[] gray,int w,int h){
+        int candidate=-1, count=0;
+        var seen=new byte[gray.Length];
+        var queue=new int[gray.Length];
+        foreach(byte cut in new byte[]{14,26,38,58}){
+            var loops=new[]{new List<Counter>(),new List<Counter>()};
+            for(int i=0;i<gray.Length;i++){
+                if(gray[i]<255-cut||seen[i]==cut)continue;
+                int head=0,n=1,l=w,t=h,r=0,b=0,sx=0,sy=0;
+                queue[0]=i;seen[i]=cut;
+                while(head<n){
+                    int k=queue[head++],x=k%w,y=k/w;
+                    l=Math.Min(x,l);r=Math.Max(x,r);t=Math.Min(y,t);b=Math.Max(y,b);
+                    sx+=x;sy+=y;
+                    for(int row=Math.Max(0,y-1);row<=Math.Min(h-1,y+1);row++)
+                        for(int col=Math.Max(0,x-1);col<=Math.Min(w-1,x+1);col++){
+                            int j=row*w+col;
+                            if(seen[j]!=cut&&gray[j]>=255-cut){seen[j]=cut;queue[n++]=j;}
+                        }
+                }
+                if(l==0||r==w-1||t==0||b==h-1||n<.008*w*h)continue;
+                var a=new Counter{cx=(double)sx/(w*n),cy=(double)sy/(h*n),height=(b-t+1.0)/h};
+                int side=a.cx<.5?0:1;
+                if(Math.Abs(a.cx-.25-.5*side)>.145||r-l+1<.07*w||r-l+1>.32*w)continue;
+                loops[side].Add(a);
+            }
+            int first=ClosedDigit(gray,w,h,0,loops[0]),second=ClosedDigit(gray,w,h,1,loops[1]);
+            if(first<=0||second<0)continue;
+            int pair=first*10+second;
+            if(candidate>=0&&candidate!=pair)return -1;
+            candidate=pair;count++;
+        }
+        return count>=3?candidate:-1;
+    }
+
     // Isolated panels already have a quiet margin. Reject clipped digits.
     static string Panel(Pixels src,byte[] light){
         int w=src.width,h=src.height;
@@ -315,7 +395,13 @@ static class JerseyOCR {
         }
         if(Environment.GetEnvironmentVariable("HINDSIGHT_OCR_DEBUG")=="1")
             Console.Error.WriteLine("panel "+String.Join(" ",votes.Select(k=>k.Key+"@"+String.Join(",",k.Value))));
-        if(votes.Count==0)return "[]";
+        if(votes.Count==0){
+            if(w!=242||h!=200||!dense||a>1.6*b||black>.78*a*b)return "[]";
+            int number=ClosedPair(crop,a,b);
+            if(number<0||ExcessCounters(crop,a,b,number.ToString()))return "[]";
+            return Json.Serialize(new[]{new{number=number,confidence=.68,source="enclosed block digits",
+                    x=(double)left/w,y=(double)top/h,width=(double)a/w,height=(double)b/h}});
+        }
         var winner=votes.OrderByDescending(v=>v.Value.Count).First();
         int count=winner.Value.Count, support=winner.Value.Select(k=>k/aspects.Length).Distinct().Count();
         if(count<2||count<votes.Sum(q=>q.Value.Count)*.75 || (support<2 && count<3))return "[]";
@@ -380,19 +466,23 @@ static class JerseyOCR {
     }
     static string Run(string line){
         try{
-            var req=Json.Deserialize<Request>(line);
+            const string prefix="{\"png\": \"";
+            var req=line.Length<=24000000 && line.StartsWith(prefix,StringComparison.Ordinal)
+                && line.EndsWith("\"}",StringComparison.Ordinal) && line.IndexOf('"',prefix.Length)==line.Length-2
+                ? new Request{png=line.Substring(prefix.Length,line.Length-prefix.Length-2)}
+                : Json.Deserialize<Request>(line);
             byte[] pngBytes=Convert.FromBase64String(req.png);
-            if(!req.scoreboard){
-                string digits=FieldStencil.Read(pngBytes);
-                if(digits!=null)return digits;
-            }
-            if(Engine==null){
-                Engine=OcrEngine.TryCreateFromLanguage(new Language("en-US"))??OcrEngine.TryCreateFromUserProfileLanguages();
-                if(Engine==null)return "[]";
-            }
             using(var stream=new MemoryStream(pngBytes))
             using(var src=new Bitmap(stream)){
                 var image=new Pixels(src);
+                if(!req.scoreboard && !image.IsGrayPanel()){
+                    string digits=FieldStencil.Read(pngBytes);
+                    if(digits!=null)return digits;
+                }
+                if(Engine==null){
+                    Engine=OcrEngine.TryCreateFromLanguage(new Language("en-US"))??OcrEngine.TryCreateFromUserProfileLanguages();
+                    if(Engine==null)return "[]";
+                }
                 return req.scoreboard ? Captions(image) : Jerseys(image);
             }
         }catch(Exception e){Console.Error.WriteLine(e.Message);return "[]";}

@@ -601,6 +601,125 @@ def _split_teammates(tracked, frames, boxes, teams, centers, fps, anchor):
     return resolved
 
 
+def _pair_bridge(frames, tracked, ticks, ids):
+    """Require independent forward and reverse head trajectories across a merger.
+
+    Image points can only reject or confirm a permutation of existing boxes.
+    They never create detections or ground positions.
+    """
+    import cv2
+    start, end = ticks[0], ticks[-1]
+    boxes = np.array([tracked[f][p] for f in (start, end) for p in ids],
+                     np.float32).reshape(2, 2, 4)
+    sizes = boxes[:, :, 2:] - boxes[:, :, :2]
+    heights = sizes[:, :, 1]
+    if heights.min() < 60 or sizes[:, :, 0].min() < 30 or heights.max() > 2*heights.min():
+        return
+    h = float(np.median(heights))
+    lo = np.maximum(0, np.floor(boxes[:, :, :2].min(axis=(0, 1)) - .3*h)).astype(int)
+    right, bottom = np.ceil(boxes[:, :, 2:].max(axis=(0, 1)) + .3*h).astype(int)
+    bottom = round(bottom - heights.min()*.55)
+    left, top = lo
+    if (right-left)*(bottom-top) > 500_000 or end-start > 64:
+        return
+    # Only consider short, fully resident shots. Do not seek a lazy decoder.
+    frames = getattr(frames, "cache", frames)
+    if any(f not in frames for f in range(start, end+1)):
+        return
+    rows, cols = frames[start].shape[:2]
+    if not (0 <= left < right <= cols and 0 <= top < bottom <= rows):
+        return
+    images = [cv2.cvtColor(frames[f][top:bottom, left:right], cv2.COLOR_BGR2GRAY)
+              for f in range(start, end+1)]
+    offsets = boxes[:, :, :2] - lo.astype(np.float32)
+    grid = np.array([[x,y] for x in np.linspace(.22,.78,8) for y in np.linspace(.04,.34,4)],
+                    np.float32)
+    w = 2*(round(h*.1)//2) + 1
+    paths = []
+    support = []
+    for k, seq in enumerate((images, images[::-1])):
+        xy = (grid*sizes[k,:,None,:]+offsets[k,:,None,:]).reshape(-1,2)
+        valid = np.ones(len(xy), bool)
+        route = [xy]
+        for a, b in zip(seq, seq[1:]):
+            new, ok, _ = cv2.calcOpticalFlowPyrLK(a, b, xy, None, winSize=(w,w), maxLevel=2)
+            back, rev, _ = cv2.calcOpticalFlowPyrLK(b, a, new, None, winSize=(w,w), maxLevel=2)
+            valid &= (ok[:,0]==1) & (rev[:,0]==1) & (np.linalg.norm(xy-back, axis=1)<h*.018)
+            if valid.sum() < 10:
+                return
+            xy = new
+            route.append(xy)
+        rel = (xy-offsets[1-k,:,None,:])/sizes[1-k,:,None,:]
+        inside = (rel[:,:,0]>.1) & (rel[:,:,0]<.9) & (rel[:,:,1]>0) & (rel[:,:,1]<.5)
+        exclusive = inside & valid & ~inside[::-1]
+        votes = exclusive.reshape(2,2,-1).sum(axis=2)
+        for i in range(2):
+            if votes[i,1-i] < max(5, 3*votes[i,i]):
+                return
+        support.append(votes.tolist())
+        # The medians use only seeds tracked all the way to the opposite endpoint.
+        paths.append(np.stack([np.median(np.asarray(route)[::1-2*k, exclusive[i]],axis=1)
+                               for i in ([1,0] if k == 0 else [0,1])]) + lo)
+    if np.linalg.norm(paths[0]-paths[1],axis=2).max() > h*.15:
+        return
+    # Keep the original single detection during ambiguous overlap. Move
+    # the seam earlier only where it excludes the original owner's head.
+    seam = ticks[-2]
+    for f in reversed(ticks[2:-2]):
+        x, y, r, base = tracked[f][ids[1]]
+        both = [path[:,f-start] for path in paths]
+        if not all(x < new[0] < r and y < new[1] < y+.5*(base-y)
+                   and (old[0] < x-h*.1 or old[0] > r+h*.1 or old[1] < y-h*.1)
+                   for new, old in both):
+            break
+        seam = f
+    return dict(players=list(ids), first=start, last=end, seam=seam, votes=support)
+
+
+def _merged_teammates(tracked, frames, roster, anchor, fps):
+    """Recheck a sustained same-team two-to-one-to-two observation."""
+    def close(a, b):
+        x,y,u,v = a
+        l,t,r,s = b
+        return (max(x,l)-min(u,r) < min(v-y,s-t)*.32 and abs(y-t)<max(v-y,s-t)*.56)
+
+    ticks = sorted(tracked)
+    candidates = []
+    for p in roster:
+        if roster[p].team not in ("teamA", "teamB"):
+            continue
+        last = None
+        for i, f in enumerate(ticks):
+            if p not in tracked[f]:
+                continue
+            j, last = last, i
+            if (j is None or j<4 or ticks[j]<anchor or i+4>=len(ticks)
+                    or not .35*fps<=f-ticks[j]<=1.5*fps or i-j<3):
+                continue
+            if any(p not in tracked[k] for k in ticks[j-4:j]+ticks[i+1:i+5]):
+                continue
+            for q in tracked[f]:
+                if p==q or roster[p].team!=roster[q].team or q not in tracked[ticks[j]]:
+                    continue
+                if not all(close(tracked[k][p],tracked[k][q]) for k in (ticks[j],f)):
+                    continue
+                if all(q in tracked[k] for k in ticks[j-4:i+5]):
+                    candidates.append((ticks[j-1:i+2],(p,q)))
+    # Multiple mergers can involve a third teammate. Abstain rather than
+    # applying an order-dependent permutation.
+    if len(candidates) != 1:
+        return
+    window, pair = candidates[0]
+    evidence = _pair_bridge(frames, tracked, window, pair)
+    if evidence:
+        p, q = pair
+        remap = {p:q, q:p}
+        for f in ticks:
+            if f >= evidence["seam"]:
+                tracked[f] = {remap.get(pid,pid):box for pid,box in tracked[f].items()}
+    return evidence
+
+
 def _kit_continuity(frames, samples, start, end, origin, target, own, rival):
     """Check a connected patch of the same kit throughout a short contact."""
     import cv2
@@ -812,7 +931,7 @@ def _contact_patch(image, expected, other, axis, separation):
     return offset if max(abs(offset)) < .46 else None
 
 
-def _prepared_flow(frames, previous, current, rects, prepared, seen=None, pyramid=None):
+def _prepared_flow(frames, previous, current, rects, prepared, seen=None, pyramid=None, eligible=None):
     """Use exact feature motion for matching crops. Propagate missed boxes live."""
     cached = prepared.get(previous, {}).get("motion", {}).get(current, {})
     if not cached:
@@ -823,14 +942,72 @@ def _prepared_flow(frames, previous, current, rects, prepared, seen=None, pyrami
     cached = dict(cached)
     for dormant in groups:
         missing = [box for j, box in enumerate(rects)
-                   if tuple(box) not in cached and (seen is None or (seen[j] != previous) == dormant)]
+                   if (eligible is None or eligible[j]) and tuple(box) not in cached
+                   and (seen is None or (seen[j] != previous) == dormant)]
         if missing:
             options = {"pyramid": pyramid} if pyramid is not None else {}
             if dormant:
                 options["coarse"] = True
             moved = _flow_boxes(frames, previous, current, missing, **options)
             cached.update(zip(map(tuple, missing), moved))
-    return [cached[tuple(box)] for box in rects]
+    return [cached.get(tuple(box), box) for box in rects]
+
+
+def _assignment_cost(flow, obs, dt, travel, distances, velocity, colors, teams, centers, image_height):
+    """Apply reach, shape, appearance and gap gates across the full assignment."""
+    n, m = len(flow), len(obs)
+    src = np.asarray(flow, dtype=float)
+    dst = np.asarray([row[1] for row in obs], dtype=float)
+    scores = np.asarray([row[3] for row in obs], dtype=float)
+    gap = np.abs(dt[:, None])
+    scale = np.maximum(24., src[:,3:4]-src[:,1:2])
+    height = dst[:,3]-dst[:,1]
+    use = ((gap <= 3.) & (travel <= 3.5+13*gap) & (distances <= np.minimum(9.,3.5+10*gap))
+           & (scores >= .10) & (height >= .36*scale) & (height <= 2.8*scale))
+    use &= ~((gap > 1.15) & (dst[:,2]-dst[:,0] > 1.35*height))
+    use &= ~((gap > .35) & (scores < .4) & (dst[:,1] < 2) & (height < .04*image_height))
+    use &= ~((gap > .15) & (gap < .35) & (travel > 2.) & (distances > 2.)
+             & (np.linalg.norm(velocity,axis=1)[:,None] < 3.))
+
+    # Cache team-to-crop distances across all athletes wearing the same kit.
+    appearance = np.full((n,m),.4)
+    has_kit = np.zeros((n,m),bool)
+    columns = [j for j,row in enumerate(obs) if row[2] is not None]
+    if centers and columns:
+        samples = np.stack([obs[j][2] for j in columns])
+        errors = {t:np.linalg.norm(samples-c,axis=1) for t,c in centers.items()}
+        for team, own in errors.items():
+            others = [v for t,v in errors.items() if t != team]
+            other = np.minimum.reduce(others) if others else own
+            rows = [i for i,t in enumerate(teams) if t==team]
+            key = np.ix_(rows,columns)
+            has_kit[key] = True
+            diff = own-other
+            use[key] &= (diff <= np.where(gap[rows] > .24,35,60))
+            use[key] &= (gap[rows] <= 1.15) | ((own+20 <= other) & (own <= 85))
+            appearance[key] = np.minimum(.8,own/145)+np.clip(diff/65,0,1.2)
+        rows = [i for i,c in enumerate(colors) if c is not None and teams[i] in centers]
+        if rows:
+            origin = np.stack([colors[i] for i in rows])
+            appearance[np.ix_(rows,columns)] += np.minimum(.38,np.linalg.norm(
+                origin[:,None,:]-samples[None,:,:],axis=2)/280)
+    use &= has_kit | (gap <= 1.15)
+
+    dx = (src[:,0:1]+src[:,2:3]-dst[:,0]-dst[:,2])*.5
+    dy = (src[:,1:2]+src[:,3:4]-dst[:,1]-dst[:,3])*.5
+    pixel = np.hypot(dx,dy)/scale
+    field = distances/(1+np.minimum(2.,gap)*2.2)
+    motion = np.minimum(3.25*pixel/(1+gap), .42+.77*field)
+    top = np.hypot(dx,.7*(src[:,1:2]-dst[:,1]))/scale
+    motion = np.minimum(motion+.5,.72*motion+np.minimum(1.,2.2*top/(1+gap)))
+    shape = np.minimum(.65,np.abs(np.log(np.maximum(height,1.e-6)/scale))*.75)
+    total = (motion+.32*field+.58*appearance+shape+.4*(1-scores)
+             +np.clip((gap-.11)*1.25,0.,.80))
+    cost = np.full((n,m+n),1e4)
+    cost[:,:m] = np.where(use,total,1e4)
+    live = np.flatnonzero(gap[:,0] <= 3.)
+    cost[live, m+live] = np.where(gap[live,0] <= .24,4.,3.7)
+    return cost
 
 
 def associate(frames, boxes, registration, roster, anchor, fps, log, *, capacity=None, bounds=None, prepared=None):
@@ -868,10 +1045,11 @@ def associate(frames, boxes, registration, roster, anchor, fps, log, *, capacity
             observations[f] = obs
             if not obs:
                 continue
-            flow = (_prepared_flow(frames, previous, f, rects, prepared, seen if coarse_search else None, pyramid)
+            # The same three-second gate below rules out any later match.
+            dt = (f - seen)/fps
+            flow = (_prepared_flow(frames, previous, f, rects, prepared, seen if coarse_search else None, pyramid, np.abs(dt) <= 3.)
                     if prepared else _flow_boxes(frames, previous, f, rects))
             xy = np.array([item[0] for item in obs])
-            dt = (f - seen)/fps
             # Players disappear behind blockers while changing direction.
             # Limit stale momentum there. Allow a longer forecast for a
             # runner leaving or re-entering at the horizontal image edge.
@@ -884,63 +1062,8 @@ def associate(frames, boxes, registration, roster, anchor, fps, log, *, capacity
                     distances[:,j] = np.linalg.norm(ahead - xy[j],axis=1)
             travel = np.linalg.norm(positions[:,None] - xy[None,:], axis=2)
             m = len(obs)
-            cost = np.full((len(ids), m + len(ids)), 1e4)
-            for i, pid in enumerate(ids):
-                gap = abs(dt[i])
-                # Re-entry after a long absence needs a new identity cue.
-                if gap > 3.:
-                    continue
-                cost[i, m+i] = 4.0 if gap<=.24 else 3.7
-                b = flow[i]
-                scale = max(24., b[3]-b[1])
-                for j in np.flatnonzero(travel[i] <= 3.5 + 13*gap):
-                    _, box, color, score = obs[j]
-                    height = box[3]-box[1]
-                    # A wide merged pile cannot be evidence of a distant athlete returning.
-                    if gap > 1.15 and box[2]-box[0] > 1.35*height:
-                        continue
-                    if gap > .35 and score < .4 and box[1] < 2 and height < .04*frames[f].shape[0]:
-                        continue
-                    if score < .10 or height < .36*scale or height > 2.8*scale:
-                        continue
-                    dx = (b[0]+b[2]-box[0]-box[2])*.5
-                    dy = (b[1]+b[3]-box[1]-box[3])*.5
-                    pixel = np.hypot(dx,dy)/scale
-                    miss = distances[i,j]
-                    if miss > min(9., 3.5 + 10*gap):
-                        continue
-                    # Flow on a torso that disappeared at the screen edge can
-                    # lock on the grass. Also test motion in camera-free yards.
-                    field_error = miss/(1 + min(2.,gap)*2.2)
-                    motion = min(3.25*pixel/(1+gap), .42 + .77*field_error)
-                    # Feet can vanish behind the score graphic. Include top
-                    # motion and changes in apparent height in the match cost.
-                    shape = min(.65, abs(np.log(height/scale)) * .75)
-                    top = np.hypot(dx, .7*(b[1] - box[1])) / scale
-                    motion = min(motion + .5, .72*motion + min(1., 2.2*top/(1+gap)))
-                    # A slow player disappearing briefly behind a blocker
-                    # should not inherit that blocker's box several yards
-                    # away. Require both travel and prediction to disagree.
-                    if (.15 < gap < .35 and travel[i,j] > 2. and miss > 2.
-                            and np.linalg.norm(velocity[i]) < 3.):
-                        continue
-                    appearance = .4
-                    if color is not None and teams[i] in centers:
-                        own = np.linalg.norm(centers[teams[i]]-color)
-                        other = min((np.linalg.norm(c-color) for t,c in centers.items() if t != teams[i]), default=own)
-                        if own-other > (35 if gap > .24 else 60):
-                            continue
-                        appearance = min(.8, own/145) + min(1.2,max(0.,(own-other)/65))
-                        if colors[i] is not None:
-                            appearance += min(.38, np.linalg.norm(colors[i]-color)/280)
-                        if gap > 1.15 and (own+20 > other or own > 85):
-                            continue
-                    elif gap > 1.15:
-                        continue
-                    # A short occlusion increases ambiguity. Prefer an athlete
-                    # supported on the preceding frame over a dormant identity.
-                    cost[i,j] = (motion + .32*field_error + .58*appearance + shape
-                                 + .4*(1-score) + min(.80, max(0., gap-.11)*1.25))
+            cost = _assignment_cost(flow, obs, dt, travel, distances, velocity,
+                                    colors, teams, centers, frames[f].shape[0])
             rows, cols = linear_sum_assignment(cost)
             # A nearby player who already has a clearly better assignment
             # does not make a returning track ambiguous. Test both competing
@@ -972,6 +1095,9 @@ def associate(frames, boxes, registration, roster, anchor, fps, log, *, capacity
     audit["teammateSplits"] = _split_teammates(
         tracked, frames, boxes, dict(zip(ids,teams)), centers, fps, anchor)
     audit["contactMatches"] = _recover_contact(tracked,frames,boxes,roster,centers,anchor,fps)
+    bridge = _merged_teammates(tracked, frames, roster, anchor, fps)
+    if bridge:
+        audit["mergedTeammates"] = bridge
     if capacity is not None:
         limits = bounds if bounds else (0.,registration.spec.width)
         audit["lateEntries"] = _late_entries(tracked, observations, frames, roster, centers, anchor, fps,

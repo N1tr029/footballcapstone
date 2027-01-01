@@ -187,3 +187,26 @@ def test_panel_prefetch_excludes_faint_boxes_and_matches_late_crop():
         assert original[0] == actual[0]
         assert not np.shares_memory(actual[1], image)
         np.testing.assert_array_equal(actual[1], original[1])
+
+
+def test_in_between_crops_require_real_pixels_and_continuous_identity():
+    frames = {f: np.full((180,200,3),f,np.uint8) for f in (0,1,2,3)}
+    boxes = {0:{"a":[10,10,70,160]},3:{"a":[22,10,82,160]}}
+    def nearby():
+        return list(jerseys._nearby_torsos("a",{3},[0,3],boxes,frames,30))
+    crops = nearby()
+    assert [(f,int(body.min()),h) for f,body,h in crops] == [(1,1,150),(2,2,150)]
+    del frames[1]
+    assert [f for f,_,_ in nearby()] == [2]
+    boxes[3]["a"] = [128,10,188,160]
+    assert not nearby()
+    boxes[3] = {"b":[22,10,82,160]}
+    assert not nearby()
+
+
+def test_leaning_back_rejects_plain_fabric_and_straight_stripes():
+    pytest.importorskip("cv2")
+    torso = np.full((90,100,3),225,np.uint8)
+    assert jerseys._leaning_back(torso,175) is None
+    torso[25:48,15:82] = (15,30,196)
+    assert jerseys._leaning_back(torso,175) is None

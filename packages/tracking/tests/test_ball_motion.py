@@ -250,3 +250,44 @@ def test_release_may_touch_one_lagging_mask_only_when_uncovered_motion_continues
     assert not _release_bursts(7, motion, rim, 30, {1})
     assert not _release_bursts(7, {2: motion[2]}, {**rim, 1: motion[1]}, 30, set())
     assert not _release_bursts(7, motion, {0: [_point(0, 50)]}, 30, set())
+
+
+def test_two_highlight_runs_can_bridge_traffic_without_counting_hidden_pixels():
+    from gridiron_tracking.ball_motion import _bridge_highlights
+
+    visible = [*range(6), *range(12, 18)]
+    points = {i: [_point(i, 80-.53*i, 15+.015*i*i)] for i in visible}
+    joined, = _bridge_highlights(points, 30, set())
+    assert [p.frame for p in joined] == visible
+    assert not _bridge_highlights(points, 30, {9})
+    contradictory = {i: [_point(i, 80-.53*i, 25)] for i in visible if i >= 12}
+    assert not _bridge_highlights({**points, **contradictory}, 30, set())
+
+
+def test_standalone_snap_transfers_then_abstains_at_traffic():
+    from gridiron_tracking.auto_pass import apply_snap
+    from gridiron_tracking.contract import PlayTrack, RosterEntry, TrackingFrame, PlayerFrame
+
+    roster = {pid: RosterEntry(pid, "A") for pid in ("c", "qb", "rb")}
+    frames = [TrackingFrame(t=i/10, players={"c": PlayerFrame(40, 22), "qb": PlayerFrame(45, 22),
+                          "rb": PlayerFrame(45, 23 if i >= 6 else 26)},
+                          events=[] if i else ["ball_snap"]) for i in range(18)]
+    boxes = {"0": {"c": [75, 50, 100, 90]}, "9": {"qb": [140, 45, 170, 100]}}
+    track = PlayTrack(roster=roster, frames=frames, meta={"identity": {"sourceBoxes": boxes},
+                      "broadcast": {"attacks": "left", "lineOfScrimmage": 40}})
+    points = {i: {"flightId": 0, "field": [40+i*.5, 22], "pixel": [95+i*5, 75]}
+              for i in range(10)}
+    points[20] = {"flightId": 1}
+    assert not apply_snap(track, points, 30, 0)
+    del points[20]
+    boxes["9"]["rb"] = boxes["9"]["qb"]
+    assert not apply_snap(track, points, 30, 0)
+    del boxes["9"]["rb"]
+    assert apply_snap(track, points, 30, 0)
+    assert track.meta["automatic_snap"]["recipientId"] == "qb"
+    assert track.meta["automatic_snap"]["estimatedRecipientThroughTime"] == .5
+    assert frames[1].ball.source == "interpolated"
+    assert frames[5].ball.source == "carrier"
+    assert all(f.ball is None for f in frames[6:])
+    assert track.meta["ball"]["measured_fraction"] == 0
+    assert "automatic_pass" not in track.meta

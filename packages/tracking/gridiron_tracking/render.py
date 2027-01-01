@@ -293,8 +293,9 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
             return motion(images, boxes.motion)
 
     stream = isinstance(boxes, DetectionStream)
+    bands = {}
     if stream:
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="hindsight-motion") as pool:
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="hindsight-motion") as pool:
             moving = pool.submit(concurrent_motion)
             try:
                 resolved = _anchor(spec, frames, n_src, out_dir, force, log, boxes=boxes)
@@ -302,6 +303,22 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
                 # there is no world transform to propagate if calibration failed.
                 if resolved[0] is None:
                     skip_motion.set()
+                elif (fast and spec.register.resnap and not resolved[2].endswith("-end")
+                      and isinstance(frames, ScanPixels) and frames.block is not None
+                      and os.getenv("HINDSIGHT_PREFETCH_PAINT", "1") != "0"):
+                    # The exact paint masks need no camera transform. Only the
+                    # immutable upload buffer may be read off the decoder thread.
+                    stride = max(1, round(frames.fps / 4))
+                    keys = ordered[::stride]
+                    if keys[-1] != ordered[-1]:
+                        keys.append(ordered[-1])
+                    area = size[0]*size[1]
+                    free = frames.limit - 3*area*len(ordered)
+                    if stride > 1 and len(keys)*area <= min(96*1024**2, free):
+                        from .registration.vision import _alignment_band
+                        def band(k):
+                            return _alignment_band(frames[k])
+                        bands = {k: pool.submit(band, k) for k in keys}
                 boxes.finish()  # Progress, cancellation and failure stay on the owner.
             except BaseException:
                 skip_motion.set()
@@ -331,7 +348,10 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
             else:
                 with VideoSource(spec.video) as source:
                     hz = spec.fps or source.info.fps
-            prop.resnap(frames, field_spec, log=log, stride=max(1, round(hz/4)))
+            warmed = {k: task.result() for k, task in bands.items() if task.exception() is None}
+            bands.clear()
+            prop.resnap(frames, field_spec, log=log, stride=max(1, round(hz/4)),
+                        **({"paint_bands": warmed} if warmed else {}))
         else:
             prop.resnap(frames, field_spec, log=log)
     if rep.coverage < 0.9:
@@ -1317,24 +1337,51 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
         return [person for person in people if person.score >= .25] if fast else people
 
     projected = {}
+    # The fast path uses the same ground anchor for sideline trimming,
+    # on-field checks and snap motion. Project all boxes once and keep
+    # the detector order while applying the distinct confidence masks.
+    ground = {}
     for k, people in boxes.items():
+        if fast:
+            pts = (np.atleast_2d(src_reg.to_field(k,np.asarray([d.anchor()[0] for d in people]),0.))
+                   if people else np.empty((0,2)))
+            trusted = np.asarray([d.score >= .25 for d in people], dtype=bool)
+            valid = np.isfinite(pts).all(axis=1)
+            ground[k] = pts, trusted, valid
+            if trusted.any():
+                projected[k] = pts[trusted & valid]
+            continue
         v = reliable(people)
         if not v:
             continue
         p = np.atleast_2d(src_reg.to_field(k, np.array([d.anchor()[0] for d in v]), 0.0))
         projected[k] = p[np.isfinite(p).all(axis=1)]
-    cuts = sideline_cuts(projected, field_spec, spec.detect.field_margin)
     if fast:
         # A pair of wide receivers can look like a bench crowd during a pan.
         # Only trim inside the painted boundary for a persistent crowd.
         cuts = broadcast_cuts(projected, field_spec, spec.detect.field_margin)
+    else:
+        cuts = sideline_cuts(projected, field_spec, spec.detect.field_margin)
     if spec.detect.sideline_cut:
         log(f"    sidelines: keeping field y {cuts[0]:.1f} to {cuts[1]:.1f} "
             f"(paint is 0 to {field_spec.width:.1f})")
     else:
         cuts = (-spec.detect.field_margin, field_spec.width + spec.detect.field_margin)
-    boxes = {k: _on_field(v, src_reg, k, field_spec, spec.detect.field_margin, cuts)
-             for k, v in boxes.items()}
+    if fast:
+        margin = spec.detect.field_margin
+        points = {}
+        filtered = {}
+        for k, (pts, trusted, valid) in ground.items():
+            x,y = pts.T
+            keep = (valid & (x >= -margin) & (x <= field_spec.length+margin)
+                    & (y >= cuts[0]) & (y <= cuts[1]))
+            filtered[k] = [d for d,ok in zip(boxes[k],keep) if ok]
+            points[k] = pts[trusted & keep]
+        boxes = filtered
+        ground.clear()
+    else:
+        boxes = {k: _on_field(v, src_reg, k, field_spec, spec.detect.field_margin, cuts)
+                 for k, v in boxes.items()}
     res.n_boxes = sum(len(v) for v in boxes.values())
 
     if spec.track.pre_teams and not fast:
@@ -1344,7 +1391,6 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
     snap_estimate = None
     if automatic_identity and spec.snap_frame is None:
         from .automatic import field_points,snap_from_positions
-        points = field_points({k: reliable(v) for k,v in boxes.items()},src_reg)
         if fast:
             # The snap detector's filters are expressed in seconds. Map back to
             # the actual camera clock before any event, ball or video export.
@@ -1352,6 +1398,7 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
             if snap_estimate.frame is not None:
                 snap_estimate.frame = sample[snap_estimate.frame]
         else:
+            points = field_points({k: reliable(v) for k,v in boxes.items()},src_reg)
             snap_estimate = snap_from_positions(points,fps)
         if snap_estimate.frame is not None:
             spec.snap_frame = snap_estimate.frame
@@ -1421,7 +1468,7 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
             number_images = shared
             if (number_images is None and overlap and pool and spec.track.jersey_numbers
                     and all(k in frames.cache for k in sample)):
-                number_images = {k: frames.cache[k] for k in sample}
+                number_images = dict(frames.cache)
             if number_images is not None and pool and spec.track.jersey_numbers:
                 messages = []
                 def submit_jerseys(reader, *args):
@@ -1435,7 +1482,7 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
                                       if row.get("panels")}
                             from concurrent.futures.process import BrokenProcessPool
                             try:
-                                result, feedback = submit(scan, "numbers", list(args[1]),
+                                result, feedback = submit(scan, "numbers", ordered,
                                                           *args[:-1], panels).result()
                                 messages.extend(feedback)
                             except (BrokenProcessPool, OSError):
@@ -1580,8 +1627,13 @@ def _render_frames(spec, frames, fps, n_src, out_dir, res, t0, force, log, pool=
             )
     timed_stage("fieldCheck")
     if automatic_identity and res.ball is not None:
-        from .auto_pass import infer,apply
+        from .auto_pass import infer, apply, apply_snap
         hypothesis,reason = infer(out.track,res.ball.image_observations,src_reg,fps,offset)
+        if (not hypothesis and not any(v is not None and v < spec.register.min_paint
+                                      for v in paint_audit.values())
+                and apply_snap(out.track, res.ball.image_observations, fps, offset)):
+            reason = None
+            log("    estimated snap transfer from visible flight")
         if hypothesis and _pass_during_drift(paint_audit, hypothesis, spec.register.min_paint):
             hypothesis = None
             reason = "field markings disagree with camera placement around the apparent pass"

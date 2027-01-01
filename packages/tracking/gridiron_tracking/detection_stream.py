@@ -13,6 +13,7 @@ class MotionMasks:
     def __init__(self, nearest):
         self.nearest = nearest
         self.rows = {}
+        self.producer_done = Event()
         self.queue = SimpleQueue()
         self.complete = False
 
@@ -73,6 +74,7 @@ class DetectionStream:
             self.elapsed = time.perf_counter()-started
             self.messages.put(None)
             self.motion.queue.put(None)
+            self.motion.producer_done.set()
 
     def _receive(self):
         message = self.messages.get()

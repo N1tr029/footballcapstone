@@ -131,13 +131,36 @@ class JobQueue:
                            (doc["state"], json.dumps(doc), jid))
         return doc
 
-    def progress(self, jid, stage, message):
+    def progress(self, jid, stage, message, *, publish=True):
         if self.stopped.is_set():
             raise JobCancelled("Analysis interrupted by shutdown; it will resume on restart")
         doc = self.get(jid)
         if doc and doc.get("cancelRequested"):
             raise JobCancelled("Analysis cancelled")
-        self.update(jid, progress={"stage": stage, "message": message})
+        if publish:
+            self.update(jid, progress={"stage": stage, "message": message})
+
+    def _execute_job(self, jid, kind, payload):
+        previous = None
+        published = 0.
+        def report(stage, message):
+            nonlocal previous, published
+            # Multiple detector messages can arrive together after the scan.
+            # Keep checking cancellation on every tick. Persist every stage
+            # transition and at most five intermediate updates per second.
+            now = time.monotonic()
+            publish = stage != previous or now-published >= .2
+            self.progress(jid, stage, message, publish=publish)
+            if publish:
+                previous, published = stage, now
+        report.ticket = jid
+        # Keep WAL open for the duration of a job so closing a short-lived
+        # progress connection does not checkpoint on every update. There
+        # is no open read transaction, lock or change to synchronous=FULL.
+        with self.connection() as observer:
+            observer.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchall()
+            result = self.execute(kind, payload, report)
+            self._finish(jid, result)
 
     def close(self):
         self.stopped.set()
@@ -202,11 +225,7 @@ class JobQueue:
                         continue
                     jid, kind, payload = item
                     try:
-                        def report(stage, message):
-                            self.progress(jid, stage, message)
-                        report.ticket = jid
-                        result = self.execute(kind, payload, report)
-                        self._finish(jid, result)
+                        self._execute_job(jid, kind, payload)
                     except JobCancelled as error:
                         interrupted = self.stopped.is_set() and not self.get(jid).get("cancelRequested")
                         self.update(jid, state="queued" if interrupted else "cancelled", error=str(error))

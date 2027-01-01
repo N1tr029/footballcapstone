@@ -729,21 +729,33 @@ def _roster_problems(raw):
     return []
 
 
+_recent_summary = None
+
+
+def _file_version(file):
+    st = file.stat()
+    return str(file), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
 def _review_summary(name, example=False):
     path=EXAMPLES/f"{name}.track.json" if example else RUNS/name/"track.json"
     spec=SPEC_DIR/f"{name}.json"
     try:
-        stat=path.stat()
         motion_model=REPO_ROOT/"packages/counterfactual/models/short_motion.joblib"
-        model_modified=motion_model.stat().st_mtime_ns if motion_model.is_file() else 0
-        return _cached_review_summary(name,example,str(path),stat.st_mtime_ns,stat.st_size,
-                                      spec.stat().st_mtime_ns if spec.is_file() else 0,model_modified)
+        key = (_file_version(path), _file_version(spec) if spec.is_file() else None,
+               _file_version(motion_model) if motion_model.is_file() else None)
+        # During the handoff the library and player both fetch the clip.
+        # Use the immutable summary from this exact encoded track revision.
+        snapshot = _recent_summary
+        if not example and snapshot and snapshot[:2] == (name,key):
+            return dict(snapshot[2])
+        return _cached_review_summary(name,example,key)
     except OSError:
         return {"analysisReady":False,"analysisBlockers":["Tracking output is unavailable; retry analysis."]}
 
 
 @lru_cache(maxsize=128)
-def _cached_review_summary(name,example,path,modified,size,spec_modified,model_modified):
+def _cached_review_summary(name,example,version):
     _tracking()
     try:
         if example:
@@ -1164,7 +1176,7 @@ def _appearance(doc, out, name):
         logging.getLogger(__name__).debug("Uniform sampling unavailable", exc_info=True)
 
 
-def _public_play(name, example=False):
+def _public_play(name, example=False, *, summary=None):
     if example:
         raw = _example_track(name)
         from gridiron_tracking.video_play import prepared
@@ -1176,6 +1188,8 @@ def _public_play(name, example=False):
     # Reuse the very same prepared coordinates that produced the document.
     # Reading and smoothing the track again here can also race a new edit.
     readiness = _summary_for_play(out, report)
+    if summary is not None:
+        summary.update(readiness)
     doc["analysisReady"] = readiness.get("analysisReady",False)
     doc["analysisBlockers"] = readiness.get("analysisBlockers",[])
     doc["analysisMode"] = readiness.get("analysisMode")
@@ -1199,15 +1213,12 @@ def _player_payload(name):
     spec = SPEC_DIR / f"{name}.json"
     model = REPO_ROOT / "packages/counterfactual/models/short_motion.joblib"
 
-    def version(file):
-        st = file.stat()
-        return str(file), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
     try:
-        track_key = version(path)
-        spec_key = version(spec)
+        track_key = _file_version(path)
+        spec_key = _file_version(spec)
         source = _source_path(_load_clip(name))
-        key = (track_key, spec_key, version(source), version(model) if model.is_file() else None)
+        key = (track_key, spec_key, _file_version(model) if model.is_file() else None,
+               _file_version(source))
     except OSError:
         return _encode_play(name)
     if track_key[2] > 2_000_000:
@@ -1217,11 +1228,15 @@ def _player_payload(name):
 
 @lru_cache(maxsize=1)
 def _latest_payload(name, version):
-    return _encode_play(name)
+    global _recent_summary
+    summary = {}
+    payload = _encode_play(name, summary)
+    _recent_summary = (name,version[:3],summary)
+    return payload
 
 
-def _encode_play(name):
-    doc = _public_play(name)
+def _encode_play(name, summary=None):
+    doc = _public_play(name,summary=summary)
     readiness = {k: doc.get(k) for k in
                  ("analysisReady", "analysisMode", "analysisBlockers", "trackingQuality")}
     return readiness, JSONResponse(doc).body

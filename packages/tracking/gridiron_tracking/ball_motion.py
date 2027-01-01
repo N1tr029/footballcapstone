@@ -180,7 +180,48 @@ def link(candidates_by_frame, fps, min_sightings=6, audit=None, *, min_span=3.):
     return flights
 
 
-def _moving(image, boxes, h, frame, previous, ratio, rim):
+def _highlights(gray, bg, small, boxes, h, frame, ratio, top):
+    """Measure small bright moving highlights on low-contrast turf."""
+    import cv2
+
+    mask = (cv2.inRange(cv2.subtract(gray, bg), 11, 255)
+            & cv2.inRange(gray, 55, 155) & cv2.inRange(bg, 38, 90))
+    for left, upper, right, lower in boxes:
+        cv2.rectangle(mask, (round(left), round(upper)-top),
+                      (round(right), round(lower)-top), 0, -1)
+    # Remove single-pixel compression noise before enumerating contours.
+    clean = cv2.erode(mask, np.ones((2, 2), np.uint8))
+    contours = cv2.findContours(clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+    found = []
+    for contour in contours:
+        x, y, w, v = cv2.boundingRect(contour)
+        if w < 2 or v < 2 or w > 15 or v > 13 or w > 4*v or v > 2*w:
+            continue
+        # Undo the one-pixel erosion for the source-space measurement.
+        x, y, w, v = x-1, y-1, w+1, v+1
+        pad = 6
+        if x < pad or y < pad or x+w+pad >= gray.shape[1] or y+v+pad >= gray.shape[0]:
+            continue
+        area = cv2.countNonZero(mask[y:y+v, x:x+w])
+        if area < max(.38*w*v, 8):
+            continue
+        b, g, r = cv2.split(small[y-pad:y+v+pad, x-pad:x+w+pad].astype(np.int16))
+        turf = float(((g > b+6) & (g > r-6) & (g > 40)).mean())
+        if turf < .88:
+            continue
+        surrounding = cv2.mean(gray[y-pad:y+v+pad, x-pad:x+w+pad])[0]
+        peak = cv2.minMaxLoc(gray[y:y+v, x:x+w])[1]
+        if peak < surrounding+10:
+            continue
+        pixel = ((x+.5*w)*ratio-.5, (y+top+.5*v)*ratio-.5)
+        field = h.to_field([pixel])[0]
+        if 0 <= field[0] <= 120 and 0 <= field[1] <= 53.4:
+            bbox = tuple(map(round, (x*ratio, (y+top)*ratio, (x+w)*ratio, (y+v+top)*ratio)))
+            found.append(Sighting(frame, pixel, tuple(map(float, field)), bbox, turf))
+    return found
+
+
+def _moving(image, boxes, h, frame, previous, ratio, rim, highlights=None):
     """Find compact dark objects newly covering turf, without relying on hue."""
     import cv2
 
@@ -199,6 +240,13 @@ def _moving(image, boxes, h, frame, previous, ratio, rim):
     except np.linalg.LinAlgError:
         return state, []
     background = cv2.warpPerspective(previous[1], warp, gray.shape[::-1], flags=cv2.INTER_NEAREST)
+    # A dark football may be nearly indistinguishable from shaded grass.
+    # Test for its moving seam only when dark turf is actually present.
+    if highlights is not None:
+        probe = small[::24, ::24]
+        b,g,r = cv2.split(probe)
+        if np.count_nonzero((g > b) & (g > r) & (g < 100)) > .25*g.size:
+            highlights.extend(_highlights(gray, background, small, boxes, h, frame, ratio, top))
     mask = cv2.inRange(cv2.subtract(background, gray), 18, 255) & cv2.inRange(gray, 8, 110)
     # Skip the player's core. A stale mask can overlap a true free ball
     # along its edge during a pan, so examine that margin separately.
@@ -317,7 +365,7 @@ def measure(frames, boxes_by_frame, registration, *, start=None):
     """
     import cv2
 
-    pool, motion, rim = {}, {}, {}
+    pool, motion, rim, highlights = {}, {}, {}, {}
     previous = None
     for frame, image in frames.items():
         homography = registration.at(frame)
@@ -334,19 +382,54 @@ def measure(frames, boxes_by_frame, registration, *, start=None):
                 continue
             pool[frame] = candidates(image, boxes, homography, frame, ratio=ratio)
             rim[frame] = []
-            previous, motion[frame] = _moving(image, boxes, homography, frame, previous, ratio, rim[frame])
-    return pool, motion, rim
+            highlights[frame] = []
+            previous, motion[frame] = _moving(image, boxes, homography, frame, previous, ratio, rim[frame], highlights[frame])
+    return pool, motion, rim, highlights
+
+
+def _bridge_highlights(highlights, fps, occupied):
+    """Require two independent, aligned runs with a unique continuation."""
+    segments = link(highlights, fps, min_sightings=4, min_span=.5)
+    options = []
+    for i, first in enumerate(segments):
+        for second in segments[i+1:]:
+            gap = second[0].frame-first[-1].frame
+            if gap > .30*fps:
+                break
+            if gap <= 0:
+                continue
+            points = first + second
+            frames = [p.frame for p in points]
+            if (len(points) < 10 or len(points) < .40*(frames[-1]-frames[0]+1)
+                    or not occupied.isdisjoint(range(frames[0], frames[-1]+1))):
+                continue
+            t = (np.array(frames)-frames[0])/fps
+            xy = np.array([p.field for p in points])
+            span = np.linalg.norm(xy[-1]-xy[0])
+            if span < 3 or not 10 <= span/t[-1] <= 38:
+                continue
+            fit = np.polyfit(t, xy, 2)
+            if np.linalg.norm(np.polyval(fit, t[:, None])-xy, axis=1).max() > .22:
+                continue
+            # Projected speed must remain plausible throughout the hidden part.
+            velocity = fit[1] + 2*t[:, None]*fit[0]
+            if np.linalg.norm(velocity, axis=1).max() > 40 or np.dot(velocity[0], velocity[-1]) <= 0:
+                continue
+            options.append(points)
+    return [a for a in options if not any(a is not b and a[0].frame <= b[-1].frame
+            and b[0].frame <= a[-1].frame for b in options)]
 
 
 def finalize(parts, fps, audit=None):
     """Join disjoint measurement chunks and solve trajectories once for the shot."""
-    pool, motion, rim = {}, {}, {}
-    for colors, moving, edges in parts:
+    pool, motion, rim, highlights = {}, {}, {}, {}
+    for colors, moving, edges, bright in parts:
         if not pool.keys().isdisjoint(colors):
             raise ValueError("overlapping ball measurement chunks")
         pool.update(colors)
         motion.update(moving)
         rim.update(edges)
+        highlights.update(bright)
     flights = link(pool, fps, audit=audit)
     # A short snap crosses less field than a pass. Demand more independent
     # sightings, nearly uninterrupted motion and a smooth path. The second
@@ -379,10 +462,16 @@ def finalize(parts, fps, audit=None):
         opening = _release_bursts(group[0].frame, motion, rim, fps, occupied_frames)
         extended.append(_extend(group, bursts + opening, approaches, fps))
     flights = extended
+    # Recover a flight broken by traffic or compression. Never create a
+    # measurement at the missing frames. A single highlight is not evidence.
+    occupied_frames = {p.frame for group in flights for p in group}
+    new_flights = _bridge_highlights(highlights, fps, occupied_frames)
     if audit is not None:
-        audit.update(confirmedFlights=len(flights), motionOnlyFlights=added,
+        audit.update(confirmedFlights=len(flights)+len(new_flights), motionOnlyFlights=added,
                      recoveredSightings=sum(map(len, flights))-original_count,
+                     highlightFlights=len(new_flights),
                      motionCandidates=sum(map(len,motion.values())))
+    flights.extend(new_flights)
     return sorted(flights, key=lambda group: group[0].frame)
 
 

@@ -52,6 +52,43 @@ def _fp16_options():
     return {"quantize": 16} if "quantize" in DEFAULT_CFG_DICT else {"half": True}
 
 
+def _cuda_predictor(predictor, blank):
+    """Reuse a batch's CUDA launch sequence; never reuse detections or video."""
+    import torch
+    # Ultralytics serializes preprocess/inference/postprocess on this predictor.
+    # Capture only the default fixed-shape detection path. A different shape,
+    # augmented call or custom model follows the original predictor.
+    with torch.inference_mode():
+        base = predictor.inference
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            static = predictor.preprocess([blank]*4)
+            for _ in range(3):
+                base(static)
+        torch.cuda.current_stream().wait_stream(stream)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=stream):
+            output = base(static)
+        fence = torch.cuda.Event()
+        stream.record_event(fence)
+        def infer(x, *args, **kwargs):
+            opts = predictor.args
+            if (x.size() != static.size() or x.device != static.device or x.dtype != static.dtype
+                    or args or kwargs or opts.augment or opts.visualize or opts.embed or opts.mode != "predict"):
+                return base(x, *args, **kwargs)
+            torch.cuda.current_stream().wait_event(fence)
+            static.copy_(x)
+            graph.replay()
+            # The caller can mutate predictions during NMS. Each dispatch
+            # overwrites the complete prediction tensor before the next read.
+            fence.record()
+            return output
+
+        predictor.inference = infer
+        print("CUDA detector graph ready", tuple(static.shape), flush=True)
+
+
 @lru_cache(maxsize=1)
 def _service_model(path, modified, warm_device):
     from ultralytics import YOLO
@@ -69,6 +106,11 @@ def _service_model(path, modified, warm_device):
         model.predict([blank] * 4, imgsz=1280, conf=.05, classes=[PERSON_CLASS],
                       device=warm_device, verbose=False, **_fp16_options())
         if warm_device == "cuda":
+            if os.name == "nt" and os.getenv("HINDSIGHT_CUDA_GRAPH","1") == "1":
+                try:
+                    _cuda_predictor(model.predictor, blank)
+                except (RuntimeError, AttributeError, TypeError, ValueError) as exc:
+                    print(f"Using standard CUDA execution: {exc}", flush=True)
             torch.cuda.synchronize()
             name = torch.cuda.get_device_name()
         else:

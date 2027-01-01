@@ -159,3 +159,72 @@ def test_quick_sideline_retries_low_contrast_candidate_at_full_resolution(monkey
     line = paint_auto.far_sideline(np.zeros((128, 256, 3), np.uint8), quick=True)
     assert line == (.08, 12.)
     assert angles == [np.pi / 900, np.pi / 1800]
+
+
+@pytest.mark.parametrize("weak", [2,3])
+def test_short_pan_checks_three_possible_recoveries(monkeypatch, weak):
+    reg = propagate.PropagatedRegistration(Homography(np.eye(3)), image_size=(320,180))
+    frames = dict(enumerate(range(8)))
+    for k in frames:
+        reg._H[k] = np.array([[1., 0., -10.*k], [0.,1.,0.], [0.,0.,1.]])
+    step = np.eye(3)
+    step[0,2] = .1
+    calls = []
+    def correction(k, h, spec):
+        calls.append(k)
+        return step
+    def score(k, h, spec):
+        if k == 7:
+            return float("nan")
+        if k <= weak and h.H[0,2] == -10.*k:
+            return 2.
+        return 9.
+    monkeypatch.setattr(vision, "_alignment_band", lambda frame: frame)
+    monkeypatch.setattr(vision, "_score_paint", score)
+    monkeypatch.setattr(propagate, "_stripe_correction", correction)
+    scores = reg._follow_pan(frames, sorted(frames), reg.spec, None)
+    assert sorted(scores) == list(range(1,8))
+    assert np.isnan(scores[7])
+    if weak == 2:
+        assert calls == [] and scores[1] == 2. and reg.at(1).H[0,2] == -10.
+    else:
+        assert calls == list(range(1,8)) and scores[1] == 9.
+        assert reg.at(1).H[0,2] == pytest.approx(-9.9)
+
+
+def test_camera_cursor_keeps_serial_mask_coordinates(monkeypatch):
+    from gridiron_tracking.detection_stream import MotionMasks
+    count = 18
+    class Source:
+        def frames(self, start, stop, step):
+            for i in range(start,stop,step):
+                yield i, np.zeros((50,60,3), np.uint8)
+    def fake_turf(image):
+        return np.full(image.shape[:2],255,np.uint8)
+    monkeypatch.setattr(lines,"turf_mask",fake_turf)
+    seen=[]
+    def collect(gray,mask,maximum):
+        seen.append(mask.copy())
+        return np.array([[[0.,0.]]],np.float32)
+    monkeypatch.setattr(propagate,"_field_corners",collect)
+    # Simulate a successful hop without needing features in a solid image.
+    import cv2
+    monkeypatch.setattr(cv2,"calcOpticalFlowPyrLK",lambda a,b,p,*args,**kw:
+                        (p.copy(),np.ones((len(p),1),np.uint8),None))
+    monkeypatch.setattr(cv2,"findHomography",lambda a,b,*args,**kw:
+                        (np.eye(3),np.ones((len(a),1),np.uint8)))
+    masks=MotionMasks({i:i for i in range(count)})
+    from types import SimpleNamespace
+    for i in range(count):
+        masks.queue.put((i,[SimpleNamespace(x1=i+1,y1=24,x2=i+3,y2=25)]))
+    masks.queue.put(None)
+    reg=propagate.PropagatedRegistration(Homography(np.eye(3)),min_inliers=1,mask_boxes=masks)
+    reg.build(Source(),0,count,parallel=True)
+    expected=[]
+    for i in range(count-1):
+        m=np.zeros((50,60),np.uint8)
+        m[17:40]=255
+        cv2.rectangle(m,(i-5,18),(i+9,31),0,-1)
+        expected.append(m.tobytes())
+    assert sorted(row.tobytes() for row in seen) == sorted(expected)
+    assert len(reg._H)==count

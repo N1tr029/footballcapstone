@@ -69,13 +69,16 @@ def test_player_payload_is_reused_only_until_a_clip_input_changes(client, source
     track.write_text("{}")
     calls = []
 
-    def build(name):
+    def build(name, *, summary=None):
         calls.append(name)
+        if summary is not None:
+            summary.update(analysisReady=True, rosterSize=22)
         return {"generation": len(calls), "analysisReady": True}
 
     monkeypatch.setattr(video, "_public_play", build)
     ready, encoded = video._player_payload("play")
     assert ready["analysisReady"]
+    assert video._review_summary("play") == {"analysisReady": True, "rosterSize": 22}
     response = client.get("/video/clips/play/tracking")
     assert response.content == encoded and response.json()["generation"] == 1
     spec = video.SPEC_DIR / "play.json"

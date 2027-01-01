@@ -178,12 +178,16 @@ def read_crop(crop, executable=None, native=None):
     if (not executable and not native) or crop.size==0:
         return []
     crop=cv2.resize(crop,None,fx=max(1.,160/crop.shape[0]),fy=max(1.,160/crop.shape[0]))
-    gray=cv2.cvtColor(crop,cv2.COLOR_BGR2GRAY)
-    hsv=cv2.cvtColor(crop,cv2.COLOR_BGR2HSV)
-    red=((hsv[:,:,0]<14)|(hsv[:,:,0]>166))&(hsv[:,:,1]>90)&(hsv[:,:,2]>65)
-    variants=[crop if native else gray]
-    if .015<red.mean()<.35:
-        variants.append(np.where(red,0,255).astype(np.uint8))
+    if native and crop.ndim==2:
+        # Rectified panels already have a single contrast channel.
+        variants=[crop]
+    else:
+        gray=cv2.cvtColor(crop,cv2.COLOR_BGR2GRAY)
+        hsv=cv2.cvtColor(crop,cv2.COLOR_BGR2HSV)
+        red=((hsv[:,:,0]<14)|(hsv[:,:,0]>166))&(hsv[:,:,1]>90)&(hsv[:,:,2]>65)
+        variants=[crop if native else gray]
+        if .015<red.mean()<.35:
+            variants.append(np.where(red,0,255).astype(np.uint8))
     readings=[]
     for variant in variants:
         if native:
@@ -219,6 +223,20 @@ def annotate(track,frames,boxes_by_frame,*,fps,max_crops=8,cache_dir=None,log=la
     merely because two OCR guesses happen to share a number.
     """
     native=native_binary(cache_dir) if cache_dir is not None else None
+    if (native and sys.platform=="win32" and os.getenv("HINDSIGHT_CUDA")=="1"
+            and os.getenv("HINDSIGHT_SERIAL_TRACKING")!="1" and len(boxes_by_frame)>=12
+            and os.getenv("HINDSIGHT_PRIME_OCR","1")=="1"):
+        # Overlap WinRT process startup with panel extraction. Each helper
+        # belongs to just this job. No synthetic read is ever used as a vote.
+        from contextlib import ExitStack
+        import numpy as np
+        blank = np.full((200,242),255,np.uint8)
+        with ExitStack() as stack:
+            readers = [stack.enter_context(native_session(native)) for _ in range(4)]
+            warm = stack.enter_context(ThreadPoolExecutor(4,thread_name_prefix="warm-ocr"))
+            pending = [warm.submit(read_crop,blank,None,reader) for reader in readers]
+            return _annotate(track,frames,boxes_by_frame,fps,max_crops,readers[0],log,prepared,
+                             primed=(readers,pending))
     with native_session(native) as engine:
         return _annotate(track,frames,boxes_by_frame,fps,max_crops,engine,log,prepared)
 
@@ -364,6 +382,184 @@ def _panel_crop(channel):
     return cv2.cvtColor(tile,cv2.COLOR_GRAY2BGR)
 
 
+def _leaning_back(torso, height):
+    """Recover saturated numbers on light fabric when the back is nearly horizontal."""
+    import cv2
+    import numpy as np
+
+    _,g,r = cv2.split(torso)
+    red = cv2.subtract(r,g)
+    if cv2.minMaxLoc(red)[1]<95:
+        return None
+    width = torso.shape[1]
+    _,labels,stats,_ = cv2.connectedComponentsWithStats((red>54).astype(np.uint8))
+    best = None
+    for index,(x,y,w,h,n) in enumerate(stats[1:].tolist(),1):
+        if (x<=2 or y<=1 or x+w>=width-2 or y+h>=len(torso)-1 or
+                not (.095*height<h<.245*height and .73*h<w<1.98*h and .14<n/(w*h)<.72
+                     and .115*height<y+.5*h<.38*height and abs(x+.5*w-.5*width)<.26*width)):
+            continue
+        ink = (labels[y:y+h,x:x+w]==index).astype(np.uint8)
+        points = cv2.findNonZero(ink).reshape(-1,2).astype(np.float32)
+        _,axes,energy = cv2.PCACompute2(points,mean=None)
+        theta = np.rad2deg(np.arctan2(axes[0,1],axes[0,0]))
+        # The principal axis follows the strokes on a foreshortened back.
+        # Thin stripes and broad, upright numbers use the regular paths.
+        ratio = energy[0,0]/max(.01,energy[1,0])
+        if not (18<abs(theta)<70 and 1.5<ratio<9):
+            continue
+        angle = -65 if theta>0 else 65
+        matrix = cv2.getRotationMatrix2D((0,0),angle,1.)
+        projected = points@matrix[:,:2].T
+        corner = projected.min(axis=0)
+        rw,rh = projected.max(axis=0)-corner
+        if not (.48*rh<rw<2.1*rh):
+            continue
+        matrix[:,2] = 5-corner-matrix[:,:2]@[x,y]
+        # Retain a faint adjacent digit, including ink below the segmentation
+        # threshold. Use green darkness to suppress warm white highlights.
+        channel = cv2.min(255-g,cv2.add(red,red))
+        crop = cv2.warpAffine(channel,matrix,(round(rw)+15,round(rh)+11),flags=cv2.INTER_CUBIC)
+        if not best or n>best[0]:
+            best = n,crop
+    return best
+
+
+def _nearby_torsos(pid, seeds, allowed, boxes, frames, fps):
+    """Read original pixels between adjacent detections, never synthesize pixels."""
+    if not isinstance(frames,dict):
+        return
+    ticks = sorted(allowed)
+    pairs = [(a,b) for a,b in zip(ticks,ticks[1:])
+             if 1<b-a<=min(6,max(3,round(.14*fps))) and (a in seeds or b in seeds)]
+    for a,b in pairs:
+        left = boxes.get(a,boxes.get(str(a),{})).get(pid)
+        right = boxes.get(b,boxes.get(str(b),{})).get(pid)
+        if left is None or right is None:
+            continue
+        height = min(left[3]-left[1],right[3]-right[1])
+        if max(abs(u-v) for u,v in zip(left,right))>.40*height:
+            continue
+        for f in range(a+1,b):
+            if f not in frames:
+                continue
+            x,y,r,bottom = (int(u+(v-u)*(f-a)/(b-a)) for u,v in zip(left,right))
+            h = bottom-y
+            torso = frames[f][y+int(.04*h):y+int(.56*h),x:r]
+            if torso.size:
+                yield f,torso,h
+
+
+def _adjacent_ink(seed, box, frames, ticks, bands, fps):
+    """Follow a high-contrast torso across unsampled exposures only.
+
+    A missing or rejected detector box is never an OCR vote. Stop at the
+    first cut, ambiguous match, overlay or existing detector tick.
+    """
+    import cv2
+    if not isinstance(frames, dict) or seed not in frames or fps < 14:
+        return
+    x,y,r,b = map(int,box)
+    h = b-y
+    top,end = y+int(.04*h), y+int(.56*h)
+    patch = frames[seed][top:end,x:r]
+    margin = round(.18*h)
+    if patch.size == 0 or cv2.meanStdDev(patch)[1].max() < 25:
+        return
+    for sign in (-1,1):
+        for gap in range(1, min(2,round(.08*fps))+1):
+            f = seed + sign*gap
+            if f in ticks or f not in frames:
+                break
+            image = frames[f]
+            rows,cols = image.shape[:2]
+            if x < margin or r+margin > cols or top < margin or end+margin > rows:
+                break
+            roi = image[top-margin:end+margin,x-margin:r+margin]
+            scores = cv2.matchTemplate(roi,patch,cv2.TM_CCOEFF_NORMED)
+            _,peak,_,(u,v) = cv2.minMaxLoc(scores)
+            if peak < .70 or max(abs(u-margin),abs(v-margin)) > .10*h:
+                break
+            pad = max(2,round(.055*h))
+            scores[max(0,v-pad):v+pad+1,max(0,u-pad):u+pad+1] = -1
+            if cv2.minMaxLoc(scores)[1] > peak-.06:
+                break
+            a = top+v-margin
+            if bands[int(90*a/rows):int(90*(a+end-top)/rows)+1].any():
+                break
+            torso = roi[v:v+end-top,u:u+r-x]
+            panel = _number_panel(torso,h)
+            if panel is None:
+                break
+            yield f,panel[1]
+
+
+def _extra_panels(pid, candidates, views, boxes, frames, fps, engine, executable, readings, bands):
+    """Use a small number of untouched neighboring exposures after a seed read."""
+    allowed = [entry[1] for entry in candidates]
+    def probe(f, channel):
+        try:
+            hits = read_crop(_panel_crop(channel)[:,:,0],executable,engine)
+        except (OSError,subprocess.TimeoutExpired,ValueError):
+            return
+        readings.extend({**hit,"frame":f} for hit in hits if int(hit["number"])>=10)
+
+    # Preserve the orientation of a successful upright read. A turned crop
+    # may clip one of two digits on the neighboring frame. A second crop of
+    # the same exposure never counts as an independent observation.
+    upright = (sys.platform=="win32" and bool(readings)
+               and any(row[-2] is not None and row[1] in {r["frame"] for r in readings}
+                       for row in candidates))
+    if sys.platform=="win32" and not readings:
+        # WinRT already retries several contrast transforms internally.
+        # A quiet margin on raw rectified ink preserves thin strokes.
+        turned = sorted(((entry[-1][0],entry[1],entry[-1][1]) for entry in candidates if entry[-1]),
+                        reverse=True)
+        for _,f,ch in turned[:2]:
+            if min(ch.shape)>=28:
+                probe(f,ch)
+            if readings:
+                break
+    leaning = False
+    if not readings:
+        tilted = []
+        for f in allowed:
+            if f not in views:
+                continue
+            _,torso,h = views[f]
+            panel = _leaning_back(torso,h)
+            if panel:
+                tilted.append((panel[0],f,panel[1]))
+        if len(tilted)<2:
+            return
+        leaning = True
+        for _,f,ch in sorted(tilted,reverse=True)[:2]:
+            probe(f,ch)
+            if readings:
+                break
+    if not readings or any(hit["number"]<10 for hit in readings):
+        return
+    seeds = {hit["frame"] for hit in readings}
+    if (upright and len(seeds)==1 and
+            all(hit.get("source")=="enclosed block digits" for hit in readings)):
+        seed = next(iter(seeds))
+        box = boxes.get(seed,{}).get(pid)
+        if box is not None:
+            for f,channel in _adjacent_ink(seed,box,frames,boxes,bands,fps):
+                probe(f,channel)
+            return
+    for index,(f,torso,h) in enumerate(_nearby_torsos(pid,seeds,allowed,boxes,frames,fps)):
+        if index>=6:
+            break
+        panel = _number_panel(torso,h) if upright else None
+        if panel is None:
+            panel = _leaning_back(torso,h) if leaning else _turned_panel(torso,h)
+        if panel:
+            probe(f,panel[1])
+            if consensus(readings) or len(readings)>=6:
+                return
+
+
 def _panels(image, rect):
     x1,y1,x2,y2 = rect
     height = int(y2)-int(y1)
@@ -393,7 +589,7 @@ def prepare_panels(image, bodies):
     return candidates
 
 
-def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None):
+def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None,*,primed=None):
     import cv2
     import numpy as np
     executable=shutil.which("tesseract")
@@ -459,7 +655,7 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None
         for quality,frame,channel in panels:
             # Give large, high-contrast marks a few more attempts. Lower
             # quality tracks still get the full budget once any digit is read.
-            if not result and len(selected)>=(4 if quality>=28 else 2):
+            if not result and len(selected)>=(4 if quality>=28 else 1):
                 break
             if quality<12 or len(selected)>=max_crops-2:
                 break
@@ -467,7 +663,7 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None
                 continue
             selected.append(frame)
             try:
-                readings=read_crop(_panel_crop(channel),executable,engine)
+                readings=read_crop(_panel_crop(channel)[:,:,0],executable,engine)
             except (OSError,subprocess.TimeoutExpired,ValueError):
                 continue
             result.extend({**r,"frame":frame} for r in readings)
@@ -485,7 +681,7 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None
                     if any(frame==r["frame"] for r in result):
                         continue
                     try:
-                        readings=read_crop(_even_light(channel,width,shadow),executable,engine)
+                        readings=read_crop(_even_light(channel,width,shadow)[:,:,0],executable,engine)
                     except (OSError,subprocess.TimeoutExpired,ValueError):
                         continue
                     result.extend({**r,"frame":frame} for r in readings)
@@ -493,7 +689,7 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None
                         return result
                 if not result:
                     break
-        if engine and not result and len(selected)>=2:
+        if engine and not result and selected:
             return []
         # A sharp but unreadable pre-snap pose must not consume every sample.
         # Reserve crops across the entire observed lifetime, including later backs.
@@ -506,6 +702,8 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None
         diverse=sorted(bins.values(),key=lambda r:r[0],reverse=True)
         remaining=sorted(choices,key=lambda r:r[0],reverse=True)
         for _,frame,crop,tight in diverse+remaining:
+            if panels and engine and len({r["frame"] for r in result})>=2 and len({r["number"] for r in result})==1:
+                break
             if any(abs(frame-f)<fps*.24 for f in selected):
                 continue
             selected.append(frame)
@@ -565,11 +763,19 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None
             from .single_numbers import observations as shape_reads
             allowed = (entry[1] for entry in candidates[pid])
             readings.extend(shape_reads(views[f] for f in allowed if f in views))
+        if engine and views and not consensus(readings):
+            _extra_panels(pid,candidates[pid],views,boxes_by_frame,frames,fps,engine,executable,readings,bands)
         return readings
 
     # A helper owns its pipes for its lifetime. Take the next unclaimed
     # player after each complete read, keeping all votes for one player
     # together. Start the longest tracks first and restore roster order.
+    if primed:
+        for task in primed[1]:
+            try:
+                task.result()
+            except (OSError,subprocess.TimeoutExpired,ValueError):
+                pass
     if isinstance(native,_VisionSession) and len(candidates) >= 6 and os.environ.get("HINDSIGHT_SERIAL_TRACKING") != "1":
         from collections import deque
         from concurrent.futures import ThreadPoolExecutor
@@ -585,7 +791,7 @@ def _annotate(track,frames,boxes_by_frame,fps,max_crops,native,log,prepared=None
                         return results
                     results[pid] = recognize(pid, engine)
         with ThreadPoolExecutor(max_workers=workers-1, thread_name_prefix="hindsight-jersey") as pool:
-            tasks = [pool.submit(drain,native.binary) for _ in range(workers-1)]
+            tasks = [pool.submit(drain,primed[0][i+1] if primed else native.binary) for i in range(workers-1)]
             seen = drain(native)
             for task in tasks:
                 seen.update(task.result())

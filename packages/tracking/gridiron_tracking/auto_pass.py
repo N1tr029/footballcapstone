@@ -267,6 +267,98 @@ def _bound_possession(frames, carriers, receiver, arrival, next_flight):
     return through
 
 
+def apply_snap(track, observations, fps, offset):
+    """Resolve an isolated backwards snap without assuming a pass or handoff.
+
+    A snap may travel diagonally in an unbalanced formation. Use visible
+    endpoints and the painted line rather than assuming a central lineman.
+    """
+    from .contract import Ball
+
+    origin = track.frame_at(0)
+    broadcast = track.meta.get("broadcast", {})
+    direction = {"left": 1, "right": -1}.get(broadcast.get("attacks"))
+    line = broadcast.get("lineOfScrimmage")
+    boxes = track.meta.get("identity", {}).get("sourceBoxes", {})
+    if (not direction or line is None or not boxes or len(observations) < 7
+            or "ball_snap" not in origin.events or track.meta.get("reviewed_pass")
+            or track.meta.get("automatic_pass")):
+        return False
+    points = sorted((int(i), p) for i, p in observations.items())
+    first, start = points[0]
+    last, end = points[-1]
+    if (start.get("flightId") is None or any(p.get("flightId") != start["flightId"] for _, p in points)
+            or not -.20 <= (first-offset)/fps <= .30 or not .12 <= (last-first)/fps <= .8
+            or not 1.5 <= direction*(end["field"][0]-start["field"][0]) <= 10):
+        return False
+
+    def endpoint(index, point, release):
+        x, y = point["pixel"]
+        matches = []
+        for pid, (l, t, r, b) in interpolate_boxes(boxes, index, fps).items():
+            if pid not in origin.players or r <= l or b <= t:
+                continue
+            depth = direction*(origin.players[pid].x-line)
+            if not (abs(depth) <= 2.5 if release else 2.5 < depth <= 11):
+                continue
+            reach = .32*(b-t)
+            if l-reach <= x <= r+reach and t-.1*(b-t) <= y <= b+reach:
+                matches.append(pid)
+        return matches[0] if len(matches) == 1 else None
+
+    center, back = endpoint(first, start, True), endpoint(last, end, False)
+    if not center or not back or center == back:
+        return False
+    team = track.roster[center].team
+    if not team or team == "unknown" or track.roster[back].team != team:
+        return False
+    release = track.frame_at(min(0., (first-offset)/fps))
+    arrival = track.frame_at((last+1-offset)/fps)
+    if center not in release.players or back not in arrival.players or arrival.t <= release.t:
+        return False
+    a, b = release.players[center], arrival.players[back]
+    if np.hypot(a.x-b.x, a.y-b.y) > 36*(arrival.t-release.t):
+        return False
+    # Stop at a possible exchange or loss of the identified holder. The
+    # unobserved remainder of a run cannot be assigned to the snap recipient.
+    raw = {str(i+1): f.ball.to_json() for i,f in enumerate(track.frames) if f.ball}
+    carriers, counts = {}, {}
+    through = arrival.t
+    stopped = False
+    for i, f in enumerate(track.frames):
+        f.ball = None
+        if release.t < f.t < arrival.t:
+            alpha = (f.t-release.t)/(arrival.t-release.t)
+            f.ball = Ball(a.x+alpha*(b.x-a.x), a.y+alpha*(b.y-a.y), source="interpolated")
+        else:
+            pid = center if f.t <= release.t else back
+            p = f.players.get(pid)
+            if f.t > arrival.t:
+                if (not p or f.t-arrival.t > .7 or f.events
+                        or any(k != back and np.hypot(q.x-p.x, q.y-p.y) < 1.7
+                               for k,q in f.players.items())):
+                    stopped = True
+                if stopped:
+                    continue
+                through = f.t
+            if p is not None:
+                f.ball = Ball(p.x, p.y, source="carrier")
+                carriers[str(i+1)] = pid
+        if f.ball:
+            counts[f.ball.source] = counts.get(f.ball.source, 0) + 1
+    track.meta["automatic_snap"] = {"centerId": center, "recipientId": back,
+        "estimatedArrivalTime": arrival.t, "estimatedRecipientThroughTime": through,
+        "visibleSourceFrames": [i for i,_ in points], "outcome": "unknown"}
+    track.meta["possessionTeam"] = team
+    original = track.meta.get("ball", {})
+    track.meta["ball"] = {**original, "by_source": counts, "carriers": carriers,
+        "raw_projected_observations": raw, "raw_measured_fraction": original.get("measured_fraction", 0),
+        "measured_fraction": 0., "frames_with_a_position": sum(counts.values()),
+        "coverage": sum(counts.values())/len(track.frames),
+        "ground_path_source": "estimated snap transfer and brief recipient continuity"}
+    return True
+
+
 def apply(track, hypothesis):
     """Publish automatically inferred events and an explicitly estimated path."""
     from .contract import Ball

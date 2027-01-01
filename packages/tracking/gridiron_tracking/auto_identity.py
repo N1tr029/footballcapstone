@@ -136,8 +136,26 @@ def _hidden_feet(boxes, fps):
                     dx = .5*(x+r - (1-t)*(a[0]+a[2]) - t*(b[0]+b[2]))
                     if abs(dx) > .18*height or abs(y - (1-t)*a[1] - t*b[1]) > .09*height:
                         return False
-                    if (1-t)*a[3] + t*b[3] - base < .14*height:
-                        return False
+                    lost = (1-t)*a[3] + t*b[3] - base
+                    if lost < .14*height:
+                        # A foreground player can gradually uncover the legs.
+                        # Only allow a shallower second cut when the same body
+                        # still crosses both lower boxes. Require a severe first
+                        # cut. Never reject a lone shallow overlap or a crouch.
+                        if count != 2 or f != middle[-1] or lost < .10*height:
+                            return False
+                        prior = boxes[middle[0]]
+                        l0, _, r0, foot = prior[pid]
+                        t0 = (middle[0]-left)/(right-left)
+                        if (1-t0)*a[3]+t0*b[3]-foot < .20*height:
+                            return False
+                        return any(other != pid and other in prior
+                                   and bottom > base+.25*height and top < base-.12*height
+                                   and min(r,end)-max(x,start) > .5*(r-x)
+                                   and prior[other][1] < foot-.12*height
+                                   and prior[other][3] > foot+.25*height
+                                   and min(r0,prior[other][2])-max(l0,prior[other][0]) > .5*(r0-l0)
+                                   for other,(start,top,end,bottom) in boxes[f].items())
                     return any(bottom > base+.25*height and top < base-.12*height and
                                min(r, end) - max(x, start) > .5*(r-x)
                                for start, top, end, bottom in boxes[f].values())
@@ -170,8 +188,8 @@ def resample(roster,boxes,registration,*,fps,snap,first,last,rate=10,hidden_feet
         if not observed:
             continue
         ts=np.array([t for t,_ in observed]);xy=np.array([p for _,p in observed]);indices=[];path=[]
-        for i,t in enumerate(times):
-            at=int(np.searchsorted(ts,t))
+        slots = np.searchsorted(ts, times).tolist()
+        for i,(t,at) in enumerate(zip(times,slots)):
             if at<len(ts) and abs(ts[at]-t)<1e-7:
                 indices.append(i);path.append(xy[at]);continue
             if at==0 or at==len(ts):

@@ -5,6 +5,8 @@ flow predicts the *next search location*, never a measured player position.
 """
 from __future__ import annotations
 
+from bisect import bisect_left
+from math import hypot
 import os
 
 import numpy as np
@@ -122,6 +124,48 @@ def _recover_gaps(tracked, observations, ids, teams, centers, fps, width=None):
     """A later detection can disambiguate a short gap. Never insert a prediction."""
     anchors = {pid: [f for f in sorted(tracked) if pid in tracked[f]] for pid in ids}
     points = {f: {b:xy for xy,b,_,_ in rows} for f,rows in observations.items()}
+    def edge_return(pid, team, frame, at, seen, available):
+        # One extra observation on re-entry during a pan. The track must
+        # already have been reacquired without this weak detection.
+        lo,hi = seen[at-1],seen[at]
+        if (not width or hi-lo > 3*fps or hi-frame > .12*fps or at+1 >= len(seen)
+                or seen[at+1]-hi > .12*fps or len(centers) != 2):
+            return []
+        later = seen[at+1]
+        before, after = tracked[lo][pid], tracked[hi][pid]
+        if before[0] > 2 and before[2] < width-2:
+            return []
+        support = [next((score for _,b,_,score in observations.get(k, ()) if b == tracked[k][pid]), 0.)
+                   for k in (lo,hi,later)]
+        if support[0] < .4 or support[1] < .25 or support[2] < .5:
+            return []
+        a,b,c = (points[k][tracked[k][pid]] for k in (lo,hi,later))
+        if np.linalg.norm(c-b) > 1.25:
+            return []
+        rival = next(value for label,value in centers.items() if label != team)
+        if rival is None or centers[team] is None:
+            return []
+        found = []
+        for xy,box,color,score in available:
+            if color is None or not .05 <= score < .4:
+                continue
+            h = box[3]-box[1]
+            if h < 48 or box[1] < 2 or not .78*h < after[3]-after[1] < 1.25*h:
+                continue
+            if not ((before[0] <= 2 and box[0] < .25*h and box[2] < after[0]) or
+                    (before[2] >= width-2 and box[2] > width-.25*h and box[0] > after[2])):
+                continue
+            if any(min(box[2],r)>max(box[0],x) and min(box[3],base)>max(box[1],y)
+                   for x,y,r,base in tracked[frame].values()):
+                continue
+            if np.linalg.norm(color-centers[team])+30 > np.linalg.norm(color-rival):
+                continue
+            distance = np.linalg.norm(xy-b)
+            if (distance < .75 and np.linalg.norm(xy-a) <= 1+11*(frame-lo)/fps
+                    and np.linalg.norm(xy - (b+(b-c)*(hi-frame)/(later-hi))) < .75):
+                found.append((distance,pid,box))
+        return found if len(found) == 1 else []
+
     count=0
     for frame, rows in observations.items():
         available=[row for row in rows if row[1] not in tracked[frame].values()]
@@ -132,11 +176,12 @@ def _recover_gaps(tracked, observations, ids, teams, centers, fps, width=None):
             if pid in tracked[frame] or team not in centers:
                 continue
             frames=anchors[pid]
-            at=np.searchsorted(frames,frame)
+            at=bisect_left(frames,frame)
             if at==0 or at>=len(frames):
                 continue
             lo,hi=frames[at-1],frames[at]
             if hi-lo>fps*1.25:
+                offers.extend(edge_return(pid,team,frame,at,frames,available))
                 continue
             a,b=points[lo][tracked[lo][pid]],points[hi][tracked[hi][pid]]
             if np.linalg.norm(b-a)>1+11*(hi-lo)/fps:
@@ -356,11 +401,32 @@ def _late_entries(tracked, observations, frames, roster, centers, anchor, fps, c
     return entries
 
 
+def _kit_band(image, box, top, bottom, own, rival):
+    """A cropped runner or fallen player can have the jersey outside the usual chest band."""
+    import cv2
+    x, y, r, b = box
+    width, height = r-x, b-y
+    stripe = image[max(0,int(y+top*height)):int(y+bottom*height),
+                   max(0,int(x+.25*width)):int(r-.25*width)]
+    if (min(stripe.shape[:2]) < 6 or own is None or rival is None
+            or len(own) < 3 or len(rival) < 3):
+        return False
+    axis = own[:3]-rival[:3]
+    separation = float(axis @ axis)
+    if separation < 40**2:
+        return False
+    lab = cv2.cvtColor(stripe, cv2.COLOR_BGR2LAB).astype(np.float32)
+    match = (lab-rival[:3]) @ axis / separation
+    return np.count_nonzero((match > .75) & (lab[:,:,1] > 115)) > .5*match.size
+
+
 def _recover_overlaps(tracked, frames, observations, boxes, registration, ids, teams, centers, fps):
     """Revisit nested crops only with independent support on both sides."""
     from .auto_identity import iou
     support = {pid: [f for f in sorted(tracked) if pid in tracked[f]] for pid in ids}
     points = {f: {box:xy for xy,box,_,_ in rows} for f,rows in observations.items()}
+    teams_by_id = dict(zip(ids, teams))
+    scores = {f: {b: score for _, b, _, score in rows} for f, rows in observations.items()}
     count = 0
     for f, active in tracked.items():
         if not active:
@@ -370,33 +436,91 @@ def _recover_overlaps(tracked, frames, observations, boxes, registration, ids, t
             if pid in active or team not in centers:
                 continue
             seen = support[pid]
-            i = np.searchsorted(seen,f)
+            i = bisect_left(seen,f)
             if i == 0 or i == len(seen):
                 continue
             lo,hi = seen[i-1],seen[i]
             if hi-lo > 1.5*fps or min(f-lo,hi-f) > .12*fps:
                 continue
-            possible.append((pid,team,lo,hi))
+            if (tracked[lo][pid] not in points.get(lo, {}) or
+                    tracked[hi][pid] not in points.get(hi, {})):
+                continue
+            t = (f-lo)/(hi-lo)
+            predicted = tuple((1-t)*x+t*y for x,y in zip(tracked[lo][pid],tracked[hi][pid]))
+            possible.append((pid,team,lo,hi,predicted))
         if not possible:
             continue
-        unused = [d for d in boxes[f] if d.score >= .12 and (d.x1,d.y1,d.x2,d.y2) not in active.values()]
-        rows = _observations(f,frames[f],unused,registration)
+        # Reuse the first pass for surviving crops. Only suppressed overlaps
+        # need another colour read or ground-plane projection.
+        taken = set(active.values())
+        rows = [row for row in observations.get(f, ()) if row[1] not in taken]
+        # Filter distant suppressed proposals before re-sampling pixels.
+        windows = [(.5*(x+r),max(24.,b-y)) for *_,(x,y,r,b) in possible]
+        unused = [d for d in boxes[f] if d.score >= .05 and d.y1 > 2 and
+                  (d.x1,d.y1,d.x2,d.y2) not in taken and
+                  (d.x1,d.y1,d.x2,d.y2) not in points.get(f, {}) and
+                  any(abs(.5*(d.x1+d.x2)-cx) <= .15*h and .65*h < d.height < 1.4*h
+                      for cx,h in windows)]
+        if unused:
+            rows.extend(_observations(f,frames[f],unused,registration))
         offers = []
-        for pid,team,lo,hi in possible:
+        for pid,team,lo,hi,expected in possible:
             a,b = points[lo][tracked[lo][pid]], points[hi][tracked[hi][pid]]
             if np.linalg.norm(b-a) > 1.0 + 11*(hi-lo)/fps:
                 continue
             t = (f-lo)/(hi-lo)
             projected = a+t*(b-a)
-            expected = (1-t)*np.asarray(tracked[lo][pid])+t*np.asarray(tracked[hi][pid])
             height = max(24.,expected[3]-expected[1])
             for xy,box,color,score in rows:
                 if color is None or box[1] <= 2:
                     continue
                 dx = .5*(box[0]+box[2]-expected[0]-expected[2])
-                top = np.hypot(dx,box[1]-expected[1])/height
+                if abs(dx) > .15*height:
+                    continue
+                top = hypot(dx,box[1]-expected[1])/height
                 size = (box[3]-box[1])/height
-                if top > .15 or not .65 < size < 1.4:
+                if not .65 < size < 1.4:
+                    continue
+                if top > .15 or score < .12:
+                    # A secondary match cannot displace an active track. Require
+                    # reliable support on both sides and actual foot agreement.
+                    if (hi-lo > .35*fps or len(centers) != 2 or height < 48
+                            or abs(box[3]-expected[3]) > .10*height
+                            or min(scores.get(k, {}).get(tracked[k][pid], 0.) for k in (lo,hi)) < .4
+                            or np.linalg.norm(xy-projected) > .75):
+                        continue
+                    own = centers[team]
+                    rival = next(c for label,c in centers.items() if label != team)
+                    if own is None or rival is None:
+                        continue
+                    neighbors = [p for p,r in active.items() if iou(box,r) > .04]
+                    if not neighbors:
+                        # An isolated head-truncated body can sample pants as
+                        # its kit. Check for the jersey at the top of the crop.
+                        if (score < .15 or abs(dx) > .10*height or not .65 < size < .85
+                                or not .15 < (box[1]-expected[1])/height < .35
+                                or not _kit_band(frames[f],box,0,.25,own,rival)):
+                            continue
+                    else:
+                        # A nested candidate is admissible only if two same-kit
+                        # trajectories cross, with both athletes independently
+                        # detected on either side and distinct centres now.
+                        if (len(neighbors) != 1 or top > .15 or not .85 < size < 1.15
+                                or np.linalg.norm(color-own)+25 > np.linalg.norm(color-rival)):
+                            continue
+                        q = neighbors[0]
+                        if (teams_by_id.get(q) != team or q not in tracked[lo] or q not in tracked[hi]
+                                or scores.get(f, {}).get(active[q], 0.) < .4 or iou(box,active[q]) > .55
+                                or any(scores.get(k, {}).get(tracked[k][q], 0.) < .25 for k in (lo,hi))):
+                            continue
+                        def side(left,right):
+                            return (left[0]+left[2]-right[0]-right[2])*.5
+                        before,after = (side(tracked[k][pid],tracked[k][q]) for k in (lo,hi))
+                        delta = side(box,active[q])
+                        if (before*after >= 0 or min(abs(before),abs(after)) < .25*height
+                                or abs(delta) < .15*height or delta*((1-t)*before+t*after) <= 0):
+                            continue
+                    offers.append((top+.10*np.linalg.norm(xy-projected)+.10*(1-score),pid,box))
                     continue
                 distance = np.linalg.norm(xy-projected)
                 if distance >= 2.:
@@ -753,6 +877,22 @@ def _kit_continuity(frames, samples, start, end, origin, target, own, rival):
     return True
 
 
+def _bracketed(tracked, samples, pair, origin, target):
+    """Both opponents must still overlap the search window on opposite sides."""
+    from .auto_identity import iou
+    for f in samples:
+        people = tracked[f]
+        if any(p not in people for p in pair):
+            return False
+        t = (f-samples[0])/(samples[-1]-samples[0])
+        window = tuple(a+t*(b-a) for a,b in zip(origin, target))
+        cx2 = window[0]+window[2]
+        sides = [people[p][0]+people[p][2]-cx2 for p in pair]
+        if sides[0]*sides[1] >= 0 or any(iou(window,people[p]) < .015 for p in pair):
+            return False
+    return True
+
+
 def _recover_contact(tracked, frames, boxes, roster, centers, anchor, fps):
     """Recover a distinct torso inside a pile. Never publish an estimated box."""
     from .auto_identity import iou
@@ -769,6 +909,7 @@ def _recover_contact(tracked, frames, boxes, roster, centers, anchor, fps):
         seen.update({pid:i for pid in people})
         if len(people)<2 or not missing:
             continue
+        origins = [(p, tracked[samples[seen[p]]][p]) for p in missing]
         offers = []
         for d in boxes[f]:
             if not .05 <= d.score < .12 or d.height < .08*frames[f].shape[0]:
@@ -776,19 +917,26 @@ def _recover_contact(tracked, frames, boxes, roster, centers, anchor, fps):
             box = (d.x1,d.y1,d.x2,d.y2)
             if not .5 < d.width/d.height < 1.5 or box in people.values():
                 continue
+            cx,cy = d.center
+            # A distant, unmatched crop cannot be in contact here. Apply
+            # the same displacement gate before computing any colour.
+            nearby = [p for p,(x,y,r,b) in origins if hypot(cx-.5*(x+r),cy-.5*(y+b)) <= b-y]
+            if not nearby:
+                continue
             overlap = [(iou(box,b),p) for p,b in people.items()]
-            if max(overlap)[0] > .65:
+            if not .12 < max(overlap)[0] <= .65:
                 continue
             color = kit_color(frames[f],d)
             if color is None:
                 continue
-            for pid in missing:
+            for pid in nearby:
                 team = roster[pid].team
                 if team not in centers:
                     continue
                 own,rival = centers[team],next(c for k,c in centers.items() if k!=team)
-                if np.linalg.norm(own-color)+15 > np.linalg.norm(rival-color):
+                if own is None or rival is None:
                     continue
+                mixed = np.linalg.norm(own-color)+15 > np.linalg.norm(rival-color)
                 # Require a visible opponent at contact and no plausible
                 # competing teammate. A weak crop alone is insufficient.
                 opponents = [people[p] for v,p in overlap if v>.12 and roster[p].team!=team]
@@ -811,10 +959,21 @@ def _recover_contact(tracked, frames, boxes, roster, centers, anchor, fps):
                                     for prior in boxes[start])):
                         continue
                 scale = origin[3]-origin[1]
-                if not .5*scale < d.height < 1.7*scale:
-                    continue
-                if np.linalg.norm(np.asarray(d.center) - [(origin[0]+origin[2])*.5,
-                                                           (origin[1]+origin[3])*.5]) > scale:
+                if mixed:
+                    # In a pile two defenders may occupy the upper half. Accept
+                    # a lower jersey only between the same two opponents along
+                    # the whole interval, with a supported prior detection and
+                    # the unbroken kit check below. Never fabricate a gap box.
+                    if (i-seen[pid] < 3 or len(opponents) != 2 or not .5*scale < d.height < 2*scale
+                            or not any(prior.score >= .3 and
+                                       (prior.x1,prior.y1,prior.x2,prior.y2) == origin
+                                       for prior in boxes[start])):
+                        continue
+                    pair = [p for v,p in overlap if v>.12 and roster[p].team != team]
+                    if (not _bracketed(tracked, samples[seen[pid]:i+1], pair, origin, box)
+                            or not _kit_band(frames[f],box,.45,.8,own,rival)):
+                        continue
+                elif not .5*scale < d.height < 1.7*scale:
                     continue
                 if _kit_continuity(frames, samples[seen[pid]:i+1], start, f, origin, box, own, rival):
                     offers.append((pid,box,d.score))

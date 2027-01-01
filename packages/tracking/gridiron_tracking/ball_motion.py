@@ -236,7 +236,8 @@ def _moving(image, boxes, h, frame, previous, ratio, rim, highlights=None):
     if previous is None or frame != previous[0]+1:
         return state, []
     try:
-        warp = np.linalg.inv(view) @ h.H @ previous[2].H_inv @ previous[3]
+        inverse = np.array([[1./ratio,0,0],[0,1./ratio,-top],[0,0,1.]])
+        warp = inverse @ h.H @ previous[2].H_inv @ previous[3]
     except np.linalg.LinAlgError:
         return state, []
     background = cv2.warpPerspective(previous[1], warp, gray.shape[::-1], flags=cv2.INTER_NEAREST)
@@ -353,8 +354,88 @@ def _release_bursts(first, motion, rim, fps, occupied):
     return openings
 
 
+def _preflight(arc, pixels, boxes, camera, fps):
+    """Confirm one extra release silhouette when a moving leg joined its mask.
+
+    Search only at the edge of a person box and only before a smooth flight.
+    A projected fit is never returned. The new center must be a compact dark
+    component against turf, absent in both camera-aligned neighbor frames.
+    """
+    import cv2
+
+    start = arc[:7]
+    if len(start) < 7 or start[-1].frame - start[0].frame != 6:
+        return None
+    f = start[0].frame - 1
+    if not boxes.get(f) or f-1 not in pixels or f not in pixels or f+1 not in pixels:
+        return None
+    model = camera.at(f)
+    if not hasattr(model, "to_image"):
+        return None
+    xy = np.array([p.field for p in start])
+    t = np.arange(7)
+    fit = np.polyfit(t, xy, 2)
+    if np.linalg.norm(np.polyval(fit, t[:,None])-xy, axis=1).max() > .12:
+        return None
+    expected = np.polyval(fit, -1.)
+    pixel = model.to_image([expected])[0]
+    if not np.isfinite(pixel).all():
+        return None
+    x, y = map(round, pixel)
+    touching = [(l,r) for l,u,r,b in boxes[f] if l<=x<=r and u<=y<=b]
+    if not touching or any(l+.25*(r-l)<x<r-.25*(r-l) for l,r in touching):
+        return None
+    size = np.median([p.area for p in start])
+    if not 36 <= size <= 1600:
+        return None
+    half = round(1.5*np.sqrt(size))
+    image = pixels[f]
+    height, width = image.shape[:2]
+    if not (half <= x < width-half and .1*height+half <= y < .77*height-half):
+        return None
+    patch = image[y-half:y+half+1,x-half:x+half+1]
+    gray = cv2.cvtColor(patch,cv2.COLOR_BGR2GRAY)
+    offset = np.array([[1.,0,half-x],[0,1.,half-y],[0,0,1.]])
+    neighbors = []
+    for j in (f-1,f+1):
+        other = camera.at(j)
+        if other is None:
+            return None
+        transform = offset @ model.H @ other.H_inv
+        tile = cv2.warpPerspective(pixels[j],transform,gray.shape[::-1])
+        neighbors.append(cv2.cvtColor(tile,cv2.COLOR_BGR2GRAY))
+    diff = cv2.subtract(cv2.min(*neighbors), gray)
+    mask = cv2.inRange(diff,18,255) & cv2.inRange(gray,8,97)
+    _, _, stats, centers = cv2.connectedComponentsWithStats(mask)
+    matches = []
+    for (u,v,w,h,n), (cx,cy) in zip(stats[1:].tolist(),centers[1:].tolist()):
+        if (not .40*size <= w*h <= 2*size or n < .48*w*h or not .55*h <= w <= 2.5*h
+                or (cx-half)**2+(cy-half)**2 > .16*size or not mask[round(cy),round(cx)]
+                or cv2.minMaxLoc(diff[v:v+h,u:u+w])[1]<32):
+            continue
+        pad = round(.5*np.sqrt(size))
+        if min(u,v,2*half-u-w,2*half-v-h)<pad:
+            continue
+        b,g,r = cv2.split(patch[v-pad:v+h+pad,u-pad:u+w+pad].astype(np.int16))
+        turf = float(((g>b+10) & (g>r-12) & (g>60)).mean())
+        if turf < .80:
+            continue
+        center = (x+cx-half,y+cy-half)
+        field = model.to_field([center])[0]
+        if (not 0 <= field[0] <= 120 or not 0 <= field[1] <= 53.4
+                or np.linalg.norm(field-expected) > .16
+                or not 6 <= np.linalg.norm(field-xy[0])*fps <= 40):
+            continue
+        left, top = x+u-half,y+v-half
+        matches.append(Sighting(f, center, tuple(map(float,field)),(left,top,left+w,top+h),turf))
+    return matches[0] if len(matches)==1 else None
+
+
 def detect(frames, boxes_by_frame, registration, fps, audit=None):
-    return finalize([measure(frames, boxes_by_frame, registration)], fps, audit)
+    parts = measure(frames, boxes_by_frame, registration)
+    # Only revisit already-decoded pixels. Never seek a streaming reader.
+    context = (frames, boxes_by_frame, registration) if isinstance(frames,dict) else None
+    return finalize([parts], fps, audit, context=context)
 
 
 def measure(frames, boxes_by_frame, registration, *, start=None):
@@ -375,7 +456,17 @@ def measure(frames, boxes_by_frame, registration, *, start=None):
             height, width = image.shape[:2]
             ratio = width / 960 if width >= 320 and height <= 3*width else 1.
             if ratio != 1.:
-                image = cv2.resize(image, (960, max(1, round(height/ratio))))
+                if ratio == 2. and not height % 2 and height >= 128:
+                    # For exact 2:1 scaling each output pixel reads only its
+                    # own 2x2 source tile. Skip unused rows, including margins
+                    # for both silhouette detection and the colour turf ring.
+                    rows = height//2
+                    lo, hi = int(rows*.1)-4, int(rows*.77)+4
+                    small = np.empty((rows,960,3), dtype=image.dtype)
+                    cv2.resize(image[2*lo:2*hi],(960,hi-lo),dst=small[lo:hi])
+                    image = small
+                else:
+                    image = cv2.resize(image, (960, max(1, round(height/ratio))))
             boxes = (np.asarray(boxes_by_frame.get(frame, [])) / ratio).tolist()
             if start is not None and frame < start:
                 previous, _ = _moving(image, boxes, homography, frame, None, ratio, [])
@@ -420,7 +511,7 @@ def _bridge_highlights(highlights, fps, occupied):
             and b[0].frame <= a[-1].frame for b in options)]
 
 
-def finalize(parts, fps, audit=None):
+def finalize(parts, fps, audit=None, *, context=None):
     """Join disjoint measurement chunks and solve trajectories once for the shot."""
     pool, motion, rim, highlights = {}, {}, {}, {}
     for colors, moving, edges, bright in parts:
@@ -462,6 +553,13 @@ def finalize(parts, fps, audit=None):
         opening = _release_bursts(group[0].frame, motion, rim, fps, occupied_frames)
         extended.append(_extend(group, bursts + opening, approaches, fps))
     flights = extended
+    if context is not None:
+        occupied = {p.frame for flight in flights for p in flight}
+        for arc in flights:
+            if arc[0].frame-1 not in occupied:
+                point = _preflight(arc, *context, fps)
+                if point is not None:
+                    arc.insert(0,point)
     # Recover a flight broken by traffic or compression. Never create a
     # measurement at the missing frames. A single highlight is not evidence.
     occupied_frames = {p.frame for group in flights for p in group}

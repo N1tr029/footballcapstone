@@ -116,9 +116,21 @@ def test_every_player_frame_field_the_client_reads_is_present():
     # silent zero — a player at (0, 0) facing downfield, drawn with total confidence.
     # Old NGS exports omit video-only observation metadata. The client treats an
     # absent trackingStatus as measured, preserving those recorded replays.
-    optional_video_fields = {"observed", "trackingStatus", "positionAgeSeconds"}
+    optional_video_fields = {"observed", "trackingStatus", "positionAgeSeconds", "observation"}
     missing = classes["PlayerState"] - set(sample) - optional_video_fields
     assert not missing, f"PlayerState declares {sorted(missing)} and the file has none"
+
+
+def test_video_player_preserves_the_raw_position_for_unity():
+    from gridiron_tracking.replay_stability import stabilize_document
+
+    source = {"nflId": 42, "x": 32.5, "y": 11.75}
+    play = {"frameRate": 10, "players": [{"nflId": 42, "club": "A", "side": "offense"}],
+            "frames": [{"players": [source]} for _ in range(4)]}
+    state = stabilize_document(play)["frames"][1]["players"][0]
+    assert state["observed"] and state["observation"] == source
+    assert "observation" in declared_fields()["PlayerState"]
+    assert re.search(r"public\s+SourceSample\s+observation\s*;", PLAY_DATA_CS.read_text())
 
 
 def test_frames_carry_the_fields_the_timeline_needs():

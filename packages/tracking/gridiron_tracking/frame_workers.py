@@ -92,7 +92,8 @@ def flight(source, indices, masks, camera, fps):
             keys = indices[max(0,i-1):i+chunk]
             jobs.append(submit(source, "flight", keys, {k: masks.get(k, []) for k in keys},
                                {k: camera.at(k) for k in keys}, indices[i]))
-        return finalize([job.result() for job in jobs], fps, audit=audit), audit
+        parts = [job.result() for job in jobs]
+        return finalize(parts, fps, audit=audit, context=(source, masks, camera)), audit
     except (BrokenProcessPool, OSError):
         from .ball_motion import detect
         return detect({k:source[k] for k in indices}, masks, camera, fps, audit=audit), audit

@@ -103,11 +103,21 @@ namespace Hindsight.Data
                     player.y = fieldWidth - player.y;
                     player.o = Rotate180(player.o);
                     player.dir = Rotate180(player.dir);
+                    if(player.observation!=null)
+                    {
+                        player.observation.x=fieldLength-player.observation.x;
+                        player.observation.y=fieldWidth-player.observation.y;
+                    }
                 }
                 if (frame.ball != null)
                 {
                     frame.ball.x = fieldLength - frame.ball.x;
                     frame.ball.y = fieldWidth - frame.ball.y;
+                    if(frame.ball.observation!=null)
+                    {
+                        frame.ball.observation.x=fieldLength-frame.ball.observation.x;
+                        frame.ball.observation.y=fieldWidth-frame.ball.observation.y;
+                    }
                 }
             }
             if (lineOfScrimmage > 0f) lineOfScrimmage = fieldLength - lineOfScrimmage;
@@ -288,9 +298,20 @@ namespace Hindsight.Data
         public PlayerState[] players;
     }
 
+    // Optional source sample accompanying a smoothed video state. A legacy
+    // empty object has neither an ID nor an origin, and supplies no evidence.
+    [Serializable]
+    public sealed class SourceSample
+    {
+        public long nflId, carrierNflId;
+        public float x,y;
+        public string dataOrigin;
+    }
+
     [Serializable]
     public class PlayerState
     {
+        public SourceSample observation;
         public long nflId;
         public float x;
         public float y;
@@ -321,6 +342,7 @@ namespace Hindsight.Data
     [Serializable]
     public class BallState
     {
+        public SourceSample observation;
         public float x;
         public float y;
         public float s;

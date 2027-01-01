@@ -35,7 +35,7 @@ namespace Hindsight.Playback
             for(int p=0;p<n;p++)
             {
                 int k=p*Shapes;
-                bool heavy=AthleteTrack.IsLine(play.Players[p].position);
+                bool heavy=AthleteTrack.IsLine(play.Players[p].position) || play.AlignedAtLine(p);
                 scale[p]=builds?[p] ?? (heavy ? AthleteMotion.LineBuild : Vector3.One);
                 // Relative effective mass. Linemen resist displacement more.
                 mobility[p]=heavy ? .72f:1f;
@@ -171,15 +171,19 @@ namespace Hindsight.Playback
                 if (!active[p]) continue;
                 float strongest=0;
                 Vector3 target=Vector3.Zero;
+                int partner=players[p].PressPartner;
                 for(int i=0;i<used;i+=2)
                 {
                     int j=pairs[i]==p ? pairs[i+1] : pairs[i+1]==p ? pairs[i] : -1;
                     if(j<0 || play.Players[j].club==play.Players[p].club) continue;
+                    if(partner>=0 && j!=partner) continue;
                     var delta=shape[j*Shapes+1]+offset[j]-shape[p*Shapes+1]-offset[p];
                     var front=Local(p,delta);
                     float distance=delta.Length();
-                    if(distance<.001f || distance>1.01f || front.Z<=0) continue;
-                    float weight=Math.Min(1,(1.01f-distance)/.32f)*Math.Min(1,front.Z/distance*1.6f);
+                    if(distance<.001f || distance>1.23f || front.Z<=0) continue;
+                    float pressure=Math.Min(1,(1.01f-distance)/.32f);
+                    if(j==partner) pressure=Math.Max(pressure,players[p].CurrentMove.Press);
+                    float weight=pressure*Math.Min(1,front.Z/distance*1.6f);
                     if(weight<=strongest) continue;
                     strongest=weight;
                     var surface=shape[j*Shapes+1]+offset[j]-delta*((radius[j*Shapes+1]+.095f)/distance);

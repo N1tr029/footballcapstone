@@ -51,12 +51,15 @@ namespace Hindsight
                 while((loader.IsLoading || player.Timeline?.Play.clipName!=inspect) &&
                       Time.realtimeSinceStartup<deadline)
                     yield return null;
-                if(!loader.IsLoading && player.Timeline?.Play.clipName==inspect && player.Timeline.Throw.IsValid)
+                string motion=Environment.GetEnvironmentVariable("HINDSIGHT_INSPECT_MOVEMENT");
+                if(!loader.IsLoading && player.Timeline?.Play.clipName==inspect &&
+                   (player.Timeline.Throw.IsValid || !string.IsNullOrEmpty(motion)))
                 {
                     workspace.Preview.SetLayout(SourcePreview.Layout.Replay);
                     if(!workspace.Focused) workspace.ToggleFocus();
                     yield return null;
-                    yield return RecordThrow(player,checksRoot);
+                    if(!string.IsNullOrEmpty(motion)) yield return RecordMovement(player,checksRoot,motion);
+                    else yield return RecordThrow(player,checksRoot);
                 }
                 Debug.Log("[Throw check] Finished");
                 yield break;
@@ -173,6 +176,59 @@ namespace Hindsight
         // the original source clock, checking decoded pixels, not only JSON.
         // Sample the actual skinned player at sub-tick times, with the
         // football in world coordinates. This also exercises random seeking.
+        // A fixed orientation and an explicit play clock make captures from
+        // two builds comparable even if their rendering rates differ.
+        static IEnumerator RecordMovement(PlaybackController player,string directory,string subject)
+        {
+            var t=player.Timeline;
+            var rig=player.GetComponent<Hindsight.Cameras.CameraRig>();
+            int focus=long.TryParse(subject,out long id)
+                ? Array.FindIndex(t.Players,p=>p.nflId==id) : t.FilmSnapper;
+            if(!rig || focus<0 || player.PlayerViews[focus].Athlete==null) yield break;
+            var log=new System.Text.StringBuilder("frame,id,yaw,x,z,observed,jog,sprint,shuffle,pedal,set,press,partner,leftY,rightY,ballX,ballY,ballZ\n");
+            Debug.Log($"[Movement check] Snap {t.SnapIndex} received {t.FilmSnapReceived}");
+            rig.enabled=false;
+            bool wide=subject=="line";
+            var view=rig.ActiveCamera;
+            var subjectView=player.PlayerViews[focus];
+            player.Scrub(t.SnapIndex);
+            yield return null;
+            var origin=subjectView.transform.position;
+            Vector3 eye=new Vector3(wide ? 2.4f : 1.8f,wide ? 3.65f : 1.97f,wide ? -7.8f : -5.4f);
+            view.fieldOfView=wide ? 48 : 42;
+            int w=Mathf.Min(960,Screen.width), h=Mathf.Min(540,Screen.height);
+            var shot=new Texture2D(w,h,TextureFormat.RGB24,false);
+            int end=Mathf.Min(216,Mathf.FloorToInt((t.LastFrame-t.SnapIndex)*60/t.FrameRate));
+            for(int n=0;n<=end;n++)
+            {
+                float f=t.SnapIndex+n*t.FrameRate/60;
+                player.Scrub(f);
+                Vector3 target=Vector3.Lerp(origin,subjectView.transform.position,wide ? .34f : 1f);
+                target.y=1.0f;
+                view.transform.SetPositionAndRotation(target+eye,Quaternion.LookRotation(-eye));
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                if(player.Timeline!=t || Mathf.Abs(player.CurrentFrame-f)>.001f)
+                    throw new InvalidDataException("The replay changed during movement capture.");
+                Vector3 football=player.Ball.transform.position;
+                for(int p=0;p<t.Players.Length;p++)
+                {
+                    var v=player.PlayerViews[p];
+                    if(!v.gameObject.activeInHierarchy || v.Athlete==null) continue;
+                    var m=v.Athlete.CurrentMove;
+                    var root=v.transform.position;
+                    var pose=v.Athlete.Pose;
+                    int q=t.Contact.BlockPartner(p,f);
+                    log.AppendLine(FormattableString.Invariant($"{n},{t.Players[p].nflId},{v.transform.eulerAngles.y:F2},{root.x:F4},{root.z:F4},{t.PlayerObserved(p,f)},{m.Jog:F3},{m.Fast:F3},{m.Side:F3},{m.Back:F3},{m.Guard:F3},{m.Press:F3},{(q<0 ? -1 : t.Players[q].nflId)},{pose[5].Point.Y:F4},{pose[11].Point.Y:F4},{football.x:F4},{football.y:F4},{football.z:F4}"));
+                }
+                shot.ReadPixels(new Rect((Screen.width-w)/2,(Screen.height-h)/2,w,h),0,0,false);
+                File.WriteAllBytes(Path.Combine(directory,$"step-{n:000}.jpg"),shot.EncodeToJPG(95));
+            }
+            UnityEngine.Object.Destroy(shot);
+            File.WriteAllText(Path.Combine(directory,"movement.csv"),log.ToString());
+            rig.enabled=true;
+        }
+
         static IEnumerator RecordThrow(PlaybackController player,string directory)
         {
             var t=player.Timeline;

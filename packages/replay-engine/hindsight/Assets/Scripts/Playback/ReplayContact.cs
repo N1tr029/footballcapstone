@@ -410,7 +410,8 @@ namespace Hindsight.Playback
                     best[p] = 0;
                     facing[p] = Vector2.zero;
                     if (!Free(p, f) || !Free(p, f - span)) continue;
-                    float yaw = timeline.PlayerOrientation(p, f) * Mathf.Deg2Rad;
+                    float yaw = (timeline.Play.IsFilm ? timeline.PoseFacing(p,f)
+                                                       : timeline.PlayerOrientation(p,f)) * Mathf.Deg2Rad;
                     facing[p] = new Vector2(Mathf.Sin(yaw), Mathf.Cos(yaw));
                     Vector2 xy = timeline.PlayerPosition(p, f);
                     for (int q = 0; q < p; q++)

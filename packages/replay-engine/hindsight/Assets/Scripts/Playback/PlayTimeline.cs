@@ -22,6 +22,7 @@ namespace Hindsight.Playback
         // A visual cue only. A film carrier placed on the line at a known
         // snap can take the center stance without changing the roster.
         public readonly int FilmSnapper = -1;
+        public readonly int FilmSnapReceived = -1;
         // Video exports use frame 1 as a clock origin when the snap is
         // unidentified. Only an event is evidence of a snap on film.
         public bool HasSnap => Play.frames[SnapIndex].frameId == Play.snapFrameId &&
@@ -138,6 +139,8 @@ namespace Hindsight.Playback
                 }
             }
 
+            if(play.IsFilm && !play.simulated && FrameCount>0)
+                BridgeBadExits(explicitCarrier);
             FillGaps();
             if (play.IsFilm && FrameCount>0 && HasSnap && ballSeen[SnapIndex] &&
                 slot.TryGetValue(explicitCarrier[SnapIndex], out int center) &&
@@ -149,6 +152,8 @@ namespace Hindsight.Playback
                 if (behind>=-.55f && behind<=1.45f && Vector2.Distance(xy,ballPositions[SnapIndex])<1.1f)
                     FilmSnapper=center;
             }
+            if(FilmSnapper>=0 && !play.simulated)
+                FilmSnapReceived=ResolveSnap(explicitCarrier,slot);
             travel = new float[playerCount * FrameCount];
             cycles = new float[travel.Length];
             strideVelocity = new Vector2[travel.Length];
@@ -222,6 +227,156 @@ namespace Hindsight.Playback
             Contact = new ReplayContact(this);
         }
 
+        // The outer carrier may be a prediction filled all the way back to
+        // the snap. A contiguous transfer in the source takes precedence.
+        // Require the same receiver on both sides of the evidence check.
+        int ResolveSnap(long[] owners,Dictionary<long,int> slot)
+        {
+            int start=SnapIndex;
+            if(start+2>=FrameCount || Play.frames[start].ball?.observation?.carrierNflId!=owners[start])
+                return -1;
+            long qb=owners[start+1];
+            if(qb==0 || qb==owners[start] || !slot.TryGetValue(qb,out int q) ||
+               Players[q].side!="offense") return -1;
+            for(int f=start+1;f<FrameCount && f-start<=.7f*FrameRate;f++)
+            {
+                var ball=Play.frames[f].ball;
+                var raw=ball?.observation;
+                if(raw==null || owners[f]!=qb || ball.dataOrigin!="carrier") break;
+                if(raw.carrierNflId==qb && raw.dataOrigin=="carrier")
+                {
+                    if(f==start+1 || !PlayerObserved(q,f)) break;
+                    var end=ballPositions[f];
+                    float span=Vector2.Distance(end,ballPositions[start]);
+                    if(span<2 || span>9 || span*FrameRate/(f-start)>24 ||
+                       Vector2.Distance(end,new Vector2(raw.x,raw.y))>1.1f) break;
+                    for(int k=start+1;k<f;k++)
+                    {
+                        var point=Play.frames[k].ball.observation;
+                        var expected=Vector2.Lerp(ballPositions[start],end,(float)(k-start)/(f-start));
+                        if(!(Vector2.Distance(expected,new Vector2(point.x,point.y))<.75f)) return -1;
+                    }
+                    for(int k=start+1;k<f;k++)
+                    {
+                        var point=Play.frames[k].ball.observation;
+                        ballPositions[k]=new Vector2(point.x,point.y);
+                        owners[k]=0;
+                    }
+                    return f;
+                }
+                if(raw.dataOrigin!="interpolated" || raw.carrierNflId!=0) break;
+            }
+            return -1;
+        }
+
+        // An ID can briefly jump onto a teammate immediately before a long
+        // occlusion. A filter spreads the error into adjacent estimates.
+        // Require a physically impossible raw step, stable samples on each
+        // side and a nearby return. Keep the DTO and stored evidence intact.
+        void BridgeBadExits(long[] owners)
+        {
+            for(int p=0;p<Players.Length;p++)
+            {
+                int row=p*FrameCount;
+                long id=Players[p].nflId;
+                bool Read(int f,out Vector2 xy)
+                {
+                    xy=default;
+                    if(!observed[row+f] || owners[f]==id) return false;
+                    foreach(var state in Play.frames[f].players)
+                    {
+                        if(state.nflId!=id || state.trackingStatus!="tracked" || state.observation?.nflId!=id) continue;
+                        xy=new Vector2(state.observation.x,state.observation.y);
+                        return xy.x>=0 && xy.x<=120 && xy.y>=0 && xy.y<=54;
+                    }
+                    return false;
+                }
+                for(int f=SnapIndex+3;f+2<FrameCount;f++)
+                {
+                    if(!observed[row+f] || observed[row+f+1] || !seen[row+f+1] ||
+                       !Read(f,out var bad) || !Read(f-1,out var left) || !Read(f-2,out var before)) continue;
+                    float jump=Vector2.Distance(left,bad);
+                    // If upstream smoothing already absorbed the bad sample,
+                    // leave that path alone. Only intervene when the replay
+                    // still bursts into a sprint from a much slower approach.
+                    float shown=Vector2.Distance(positions[row+f],positions[row+f-1])*FrameRate;
+                    if(jump<1.25f || jump*FrameRate<18 || shown<9 ||
+                       Vector2.Distance(before,left)*FrameRate>6) continue;
+                    int end=f+1;
+                    while(end<FrameCount && !observed[row+end] && seen[row+end] && owners[end]!=id) end++;
+                    if(end+1>=FrameCount || end-f<.45f*FrameRate || end-f>2.15f*FrameRate ||
+                       !Read(end,out var right) || !Read(end+1,out var next) ||
+                       Vector2.Distance(right,next)*FrameRate>8 ||
+                       Vector2.Distance(left,right)*FrameRate>6*(end-f+1)) continue;
+                    // Roll back the two contaminated smoothing taps to
+                    // their actual sightings. Only the gap is interpolated.
+                    positions[row+f-2]=before;
+                    positions[row+f-1]=left;
+                    observed[row+f]=false;
+                    for(int k=f;k<end;k++)
+                        positions[row+k]=Vector2.Lerp(left,positions[row+end],(float)(k-f+1)/(end-f+1));
+                }
+            }
+        }
+
+        internal bool AlignedAtLine(int p)
+        {
+            if(!Play.IsFilm || !HasSnap || !ballSeen[SnapIndex] || p==Passer ||
+               !observed[p*FrameCount+SnapIndex]) return false;
+            var offset=positions[p*FrameCount+SnapIndex]-ballPositions[SnapIndex];
+            return Mathf.Abs(offset.x)<=1.85f && Mathf.Abs(offset.y)<=5.1f;
+        }
+
+        // Pocket depth can increase while two opponents still face each
+        // other. Read the approach from the field, independently of the
+        // animation's later decision to actually make contact.
+        float FrontFacing(int p,int f,float attack,float travel,bool line,bool defense)
+        {
+            int k=p*FrameCount+f;
+            var velocity=strideVelocity[k];
+            float speed=velocity.magnitude;
+            if(speed>=6.7f || p==carriers[f] || p==Receiver) return travel;
+            float sign=defense ? -Play.DisplayAttackSign : Play.DisplayAttackSign;
+            float square=defense ? -attack : attack;
+            float seconds=(f-SnapIndex)/FrameRate;
+            if(line)
+            {
+                float best=2.84f, angle=square;
+                Vector2 opponents=Vector2.zero;
+                for(int q=0;q<Players.Length;q++)
+                {
+                    int j=q*FrameCount+f;
+                    if(!observed[j] || Players[p].club==Players[q].club || carriers[f]==q) continue;
+                    var delta=positions[j]-positions[k];
+                    if(delta.x*sign<.08f || delta.sqrMagnitude>=2.84f*2.84f) continue;
+                    float d=delta.magnitude;
+                    best=Mathf.Min(best,d);
+                    opponents+=delta.normalized*(2.84f-d)*(2.84f-d)*Mathf.Clamp01(delta.x*sign/.48f);
+                }
+                if(opponents.sqrMagnitude>.001f)
+                {
+                    float bearing=Mathf.Atan2(opponents.x,opponents.y)*Mathf.Rad2Deg;
+                    angle=square+Mathf.Clamp(Mathf.DeltaAngle(square,bearing),-59f,59f);
+                }
+                float set=1-Mathf.SmoothStep(0,1,(seconds-.72f)/.58f);
+                float engage=Mathf.SmoothStep(0,1,(2.84f-best)/1.42f);
+                if(Throw.IsValid && f<Throw.Start && !defense)
+                    set=Mathf.Max(set,1-Mathf.SmoothStep(0,1,(velocity.x*sign-.65f)/1.85f));
+                float weight=Mathf.Max(set,engage)*(1-Mathf.SmoothStep(0,1,(speed-3.9f)/2.8f));
+                return Mathf.LerpAngle(travel,Mathf.LerpAngle(square,angle,engage),weight);
+            }
+            // A defender reading the backfield pedals or shuffles. Open
+            // the hips into pursuit when he accelerates or the pass leaves.
+            if(!defense || !ballSeen[f] || !ballSeen[SnapIndex]) return travel;
+            Vector2 look=ballPositions[f]-positions[k];
+            if(look.x*sign<=.3f) return travel;
+            float open=Mathf.SmoothStep(0,1,(speed-3.15f)/2.35f);
+            float until=Throw.IsValid ? Throw.Start : SnapIndex+1.65f*FrameRate;
+            open=Mathf.Max(open,Mathf.SmoothStep(0,1,(f-until)/(.42f*FrameRate)));
+            float read=Mathf.Atan2(look.x,look.y)*Mathf.Rad2Deg;
+            return Mathf.LerpAngle(travel,square+Mathf.Clamp(Mathf.DeltaAngle(square,read),-38,38),1-open);
+        }
+
         // Velocity is not a body measurement. A QB drops back, hitches and
         // steps across the pocket while watching the field. Aim the delivery
         // down the initial pass segment, before a possible tip.
@@ -237,6 +392,8 @@ namespace Hindsight.Playback
             for(int p=0;p<Players.Length;p++)
             {
                 int row=p*FrameCount;
+                bool line=AlignedAtLine(p) || AthleteTrack.IsLine(Players[p].position);
+                bool defense=Players[p].side=="defense";
                 for(int f=0;f<FrameCount;f++)
                 {
                     int k=row+f;
@@ -251,11 +408,33 @@ namespace Hindsight.Playback
                         float aimWeight=(1f-exit)*(1f-scramble*(1f-turn));
                         desired=Mathf.LerpAngle(desired,Mathf.LerpAngle(upfield,aim,turn),aimWeight);
                     }
+                    else if(HasSnap && f>SnapIndex)
+                    {
+                        if(!observed[k] && seen[k-1]) desired=facing[k-1];
+                        else if(observed[k] && (line || defense))
+                            desired=FrontFacing(p,f,upfield,desired,line,defense);
+                        else if(observed[k] && observed[k-1])
+                        {
+                            // Route runners can plant and turn quickly. A
+                            // low-speed reversal from a box wobble is weak
+                            // evidence for opening all the way to the sideline.
+                            float turn=Mathf.SmoothStep(.16f,1,Mathf.InverseLerp(.8f,3.6f,strideVelocity[k].magnitude));
+                            desired=Mathf.LerpAngle(facing[k-1],desired,turn);
+                        }
+                    }
+                    float rate=365;
+                    if(f>SnapIndex && p!=Passer && HasSnap)
+                        rate=Mathf.Lerp(line ? 126f : defense ? 166f : 204f,335f,Mathf.InverseLerp(3.8f,7f,strideVelocity[k].magnitude));
                     // Never snap through 180 degrees on the first estimated
                     // or reacquired tick. A missing player still breaks a run.
                     facing[k]=f>0 && seen[k-1] && derived[k-1]
-                        ? Mathf.MoveTowardsAngle(facing[k-1],desired,365f/FrameRate) : desired;
+                        ? Mathf.MoveTowardsAngle(facing[k-1],desired,rate/FrameRate) : desired;
                 }
+                // A short symmetric filter suppresses a single bad velocity
+                // reading or a tie between two closing defenders. Do not
+                // smooth across a gap, an actual heading or the release.
+                if(p!=Passer && HasSnap)
+                    SmoothBodyTurns(row,derived,line || defense ? .23f : .14f);
                 // Remove single-tick reversals before interpolating yaw.
                 // Leave actual orientation readings and the source intact.
                 float previous=facing[row];
@@ -268,6 +447,29 @@ namespace Hindsight.Playback
                     previous=here;
                 }
             }
+        }
+
+        void SmoothBodyTurns(int row,bool[] derived,float seconds)
+        {
+            int radius=Mathf.CeilToInt(seconds*FrameRate);
+            var filtered=new float[FrameCount];
+            for(int f=SnapIndex+1;f<FrameCount;f++)
+            {
+                int k=row+f;
+                float sum=0, mass=1;
+                if(seen[k] && derived[k])
+                    for(int dir=-1;dir<=1;dir+=2)
+                    for(int n=1;n<=radius;n++)
+                    {
+                        int i=f+dir*n;
+                        if(i<SnapIndex || i>=FrameCount || !seen[row+i] || !derived[row+i]) break;
+                        float w=1-(float)n/(radius+1);
+                        mass+=w;
+                        sum+=w*Mathf.DeltaAngle(facing[k],facing[row+i]);
+                    }
+                filtered[f]=facing[k]+sum/mass;
+            }
+            for(int f=SnapIndex+1;f<FrameCount;f++) facing[row+f]=filtered[f];
         }
 
         int EventIndex(string name, int from)
@@ -732,6 +934,7 @@ namespace Hindsight.Playback
         {
             weight = 0f;
             if (frame < SnapIndex || FrameCount == 0 || IsBallDead(frame) || IsLoose(frame) || !BallVisible(frame)) return -1;
+            if(frame>SnapIndex && frame<FilmSnapReceived) return -1;
             if (InThrow(frame)) return -1;
             int f = Mathf.Clamp(Mathf.FloorToInt(frame), 0, FrameCount - 1);
             int since = carrierSince[f];
@@ -740,7 +943,7 @@ namespace Hindsight.Playback
             {
                 if (TackledPlayer == carriers[f] && TackleIndex >= since)
                     blend = Mathf.Min(blend, Mathf.Max(.01f, TackleIndex - since));
-                weight = (Receiver >= 0 && since == Throw.End) || (TackledPlayer == carriers[f] && frame >= TackleIndex)
+                weight = since==FilmSnapReceived || (Receiver >= 0 && since == Throw.End) || (TackledPlayer == carriers[f] && frame >= TackleIndex)
                     ? 1f : Mathf.SmoothStep(0f, 1f, (frame - since) / blend);
                 // Release progressively into a handoff or a fumble. A pass stays
                 // secured all the way through its exact release frame.

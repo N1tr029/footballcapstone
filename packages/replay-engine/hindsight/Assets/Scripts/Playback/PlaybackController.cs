@@ -362,7 +362,7 @@ namespace Hindsight.Playback
         static float Pulse(float seconds, float before, float after) =>
             Mathf.SmoothStep(1f, 0f, Mathf.Abs(seconds) / (seconds < 0f ? before : after));
 
-        Vector3 releaseOffset, arrivalOffset;
+        Vector3 releaseOffset, arrivalOffset, snapOffset;
         bool releasedFromHand, caughtInHands;
 
         // Capture the endpoints once in field space. Re-sampling the moving
@@ -431,6 +431,18 @@ namespace Hindsight.Playback
             {
                 var hand=views[center].transform.TransformPoint(new Vector3(.085f,ballGroundHeight,.68f));
                 position=Vector3.Lerp(hand,position,Mathf.Clamp01(frame-Timeline.SnapIndex));
+            }
+            int receive=Timeline.FilmSnapReceived;
+            if(receive>=0 && frame>=Timeline.SnapIndex && frame<receive)
+            {
+                // Offset the source transfer at its two endpoints only.
+                // The ball passes below the pads, then rises to the gloves.
+                float u=Mathf.InverseLerp(Timeline.SnapIndex,receive,frame);
+                var spot=Timeline.PlayerPosition(center,Timeline.SnapIndex);
+                var forward=Quaternion.Euler(0,Timeline.PoseFacing(center,Timeline.SnapIndex),0);
+                var start=new Vector3(spot.x,0,spot.y)+forward*new Vector3(.085f,ballGroundHeight,.68f);
+                position=TrackedBall(frame)+(start-TrackedBall(Timeline.SnapIndex))*(1-u)+snapOffset*u;
+                position.y=Mathf.Lerp(start.y,TrackedBall(receive).y+snapOffset.y,u)+.16f*u*(1-u);
             }
             // Derive the tangent from adjacent tracking samples instead of whichever
             // render happened last. Playback direction cannot reverse a spiral.
@@ -542,13 +554,7 @@ namespace Hindsight.Playback
             {
                 // A tight alignment around the snap calls for a low stance. This
                 // visual cue never writes a position or assignment to the roster.
-                int snap = Timeline.SnapIndex;
-                bool lowStance = false;
-                if (play.IsFilm && snap >= 0 && Timeline.BallVisible(snap) && Timeline.PlayerObserved(p, snap))
-                {
-                    var offset = Timeline.PlayerPosition(p, snap) - Timeline.BallPosition(snap);
-                    lowStance = Mathf.Abs(offset.x) <= 1.85f && Mathf.Abs(offset.y) <= 5.1f && p != Timeline.Passer;
-                }
+                bool lowStance = Timeline.AlignedAtLine(p);
                 views[p].Setup(players[p], TeamColors.ForPlayer(players[p], play), lowStance, p == Timeline.Passer,
                     useRig ? Timeline : null, p);
                 views[p].SetRecommended(recommended != 0 && players[p].nflId == recommended);
@@ -558,6 +564,9 @@ namespace Hindsight.Playback
             var pass=Timeline.Throw;
             releasedFromHand=pass.IsValid && GripAt(Timeline.Passer,pass.Start,out releaseOffset);
             caughtInHands=pass.IsValid && GripAt(Timeline.Receiver,pass.End,out arrivalOffset);
+            int receive=Timeline.FilmSnapReceived;
+            if(receive<0 || !GripAt(Timeline.CarrierAt(receive),receive,out snapOffset))
+                snapOffset=Vector3.zero;
         }
     }
 }

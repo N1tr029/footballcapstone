@@ -23,6 +23,33 @@ The app estimates the grip and the point of release from the passer and
 pass timing. It does not determine handedness or measure the elbow and
 wrist from video. Use the original for technique review.
 
+## Read the footwork
+
+In **3D replay**, use **Behind offense** to watch the pocket form. Slow
+to half speed and follow a tackle from his first step into contact. For
+coverage, follow a defender from the snap until he turns to run.
+
+The detailed player rig blends walk, run, sprint, lateral shuffle,
+backpedal, kick set and power steps. A player can give ground while
+facing the rush. An extended block needs a pair of observed opponents
+facing each other across several samples. The two players share a contact
+time and have different foot and hand actions. A recorded `qb_slide`
+event on an observed carrier enables a separate feet-first slide.
+
+Stance, hand placement and leverage are illustrations. The tracking
+data does not tell us which foot planted or who won a block. Check the
+original film before coaching a player's technique.
+
+During a shotgun snap, the replay checks for a continuous series of
+interpolated ball positions from the snapper to the quarterback. When
+the endpoints agree with the recorded carriers, the ball travels between
+them until the exchange completes. This is an estimated flight.
+
+Occasionally a player track jumps to another body just before a long
+obstruction. If the source step is too large for a runner and the same
+player reappears nearby, the replay can mark that point as estimated and
+bridge to the next sighting. The original observations stay in the upload.
+
 ## Review the game situation
 
 Look for the down and distance in the top bar. Click it or **Situation** to

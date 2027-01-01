@@ -52,6 +52,9 @@ namespace Hindsight.Playback
                 }
             }
             snapper |= play.FilmSnapper==p;
+            int partner=-1, started=0;
+            float impact=0;
+            int slide=-1;
             for(int f=0;f<track.Length;f++)
             {
                 V pos=Ground(play.PlayerPosition(p,f));
@@ -77,7 +80,11 @@ namespace Hindsight.Playback
                 }
                 var ball=play.BallVisible(f) ? Ground(play.BallPosition(f)) : pos;
                 float carry=play.BallHolderAt(f,3,out float grip)==p ? grip : 0;
+                if(slide<0 && measured && play.CarrierAt(f)==p && ThrowArc.Has(play.Play.frames[f],"qb_slide"))
+                    slide=f;
                 float reach=0;
+                if(play.FilmSnapReceived>=0 && play.CarrierAt(play.FilmSnapReceived)==p)
+                    reach=1-Mathf.SmoothStep(0,1,Mathf.Abs(play.FilmSnapReceived-f)*tick/.19f);
                 if (pass.IsValid)
                 {
                     float arrival=(pass.End-f)*tick;
@@ -87,7 +94,26 @@ namespace Hindsight.Playback
                 ball.Y=1.2f+ThrowArc.HeightAt(pass,f);
                 if(pass.IsValid && p==play.Receiver) ball.Y+=.5f;
                 ball.Y-=play.Contact.JumpHeight(p,f);
+                // Both linemen use the same contact clock and closing speed.
+                // Loss of observation or a new partner ends that drive.
+                int q=play.Contact.BlockPartner(p,f);
+                if(q>=0 && q!=partner)
+                {
+                    started=f;
+                    int past=Mathf.Max(0,f-Mathf.RoundToInt(.2f*play.FrameRate));
+                    float gap=V.Distance(pos,Ground(play.PlayerPosition(q,f)));
+                    float before=Vector2.Distance(play.PlayerPosition(p,past),play.PlayerPosition(q,past));
+                    float closing=(before-gap)/Mathf.Max(tick,(f-past)*tick);
+                    impact=play.PlayerObserved(p,past) && play.PlayerObserved(q,past)
+                        ? Mathf.Lerp(.38f,1,Mathf.Clamp01(closing/4)) : .38f;
+                }
+                partner=q;
+                float age=(f-started)*tick;
+                float press=q<0 ? 0 : play.Contact.Block(p,f);
                 track[f]=new AthleteMotion.Sample {
+                    Press=press,PartnerPlusOne=q+1,
+                    Strike=impact*press*Mathf.SmoothStep(1,0,Mathf.Abs(age-.095f)/.14f),
+                    Impact=impact*press*Mathf.SmoothStep(1,0,Mathf.Abs(age-.225f)/.155f),
                     Center=pos,Heading=play.PoseFacing(p,f)*Mathf.Deg2Rad, Unobserved=!measured,
                     Pressure=pressure,Ball=ball,Carry=carry,Reach=reach,
                     Defense=info.side=="defense",
@@ -115,7 +141,7 @@ namespace Hindsight.Playback
                 play.PlayerObserved(p,pass.Start) && play.BallVisible(pass.Start) &&
                 V.Distance(track[pass.Start].Center,Ground(play.BallPosition(pass.Start)))<3
                 ? pass.Start : -1;
-            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line,(int)(info.nflId%997),build,delivery);
+            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line,(int)(info.nflId%997),build,delivery,slide);
         }
     }
 }

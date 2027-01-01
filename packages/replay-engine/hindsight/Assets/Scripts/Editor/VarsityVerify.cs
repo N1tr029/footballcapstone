@@ -14,6 +14,7 @@ namespace Hindsight.EditorTools
         public static void Run()
         {
             VerifyGait();
+            VerifyMoves();
             VerifyDelivery();
             var root = new GameObject("Varsity verification");
             var playback = root.AddComponent<PlaybackController>();
@@ -145,6 +146,90 @@ namespace Hindsight.EditorTools
                 {
                     qb.Solve(release+hz*((i-60)/60f),i<=60 ? 1 : 0);
                     Require((positions[i]-qb.Pocket).Length()<1e-5f,"Pass depended on seek direction.");
+                }
+            }
+        }
+
+        static void VerifyMoves()
+        {
+            foreach(int rate in new[]{10,24,30,48,60})
+            {
+                AthleteMotion Make(float x,float z,bool defense=false,bool line=false,
+                    int slide=-1,int seed=3)
+                {
+                    var track=new AthleteMotion.Sample[4*rate];
+                    for(int i=0;i<track.Length;i++)
+                    {
+                        float t=(float)i/rate;
+                        track[i].Center=new System.Numerics.Vector3(x*t,0,z*t);
+                        track[i].Defense=defense;
+                        if(!line || t<.7f || t>2.6f) continue;
+                        track[i].Press=1;
+                        track[i].PartnerPlusOne=7;
+                    }
+                    return new AthleteMotion(track,rate,0,line,seed,slide:slide);
+                }
+                var walk=Make(0,1.25f);
+                var run=Make(0,4.25f);
+                var pedal=Make(0,-2.6f,true);
+                var shuffle=Make(2.6f,0,true);
+                var rush=Make(0,0,true,true);
+                var set=Make(0,0,false,true);
+                var other=Make(0,0,true,true,seed:9);
+                float lift=0, min=1, variation=0, walkHeight=0, runHeight=0;
+                float drift=0;
+                int planted=0;
+                var previous=System.Numerics.Vector3.Zero;
+                int footContacts=0;
+                for(int i=0;i<120;i++)
+                {
+                    float f=(1+i/120f)*rate;
+                    shuffle.Solve(f);
+                    pedal.Solve(f);
+                    walk.Solve(f);
+                    run.Solve(f);
+                    rush.Solve(f);
+                    set.Solve(f);
+                    other.Solve(f);
+                    var feet=shuffle.Pose;
+                    Require(pedal.Pose[5].Point.X<0 && pedal.Pose[11].Point.X>0 &&
+                        Math.Max(pedal.Pose[5].Point.Y,pedal.Pose[11].Point.Y)<.25f,
+                        "Retreat should use low alternating steps.");
+                    Require(feet[5].Point.X<-.063f && feet[11].Point.X>.063f &&
+                        Math.Max(feet[5].Point.Y,feet[11].Point.Y)<.22f,"Shuffle crossed or hopped.");
+                    var boot=feet[5].Point+System.Numerics.Vector3.UnitX*(2.6f*f/rate);
+                    if(i>0 && previous.Y<.098f && boot.Y<.098f)
+                    {
+                        drift+=(boot-previous).Length()*120;
+                        planted++;
+                    }
+                    previous=boot;
+                    if(Math.Min(feet[5].Point.Y,feet[11].Point.Y)<.105f) footContacts++;
+                    walkHeight=Math.Max(walkHeight,walk.Pose[5].Point.Y);
+                    runHeight=Math.Max(runHeight,run.Pose[5].Point.Y);
+                    Require(rush.Pose[2].Point.Z>set.Pose[2].Point.Z+.08f,"Rusher lost forward pad leverage.");
+                    lift=Math.Max(lift,rush.Pose[5].Point.Y);
+                    min=Math.Min(min,rush.Pose[5].Point.Y);
+                    variation=Math.Max(variation,Math.Abs(rush.Pose[5].Point.Y-other.Pose[5].Point.Y));
+                    Require(rush.Pose[8].Point.Z>rush.Pose[6].Point.Z+.33f,"Lost a sustained two-hand drive.");
+                }
+                Require(runHeight>walkHeight+.1f && footContacts>92,"Stride selection lost gait or ground support.");
+                Require(planted>30 && drift/planted<.09f,"The hip pulled the planted cleat across the turf.");
+                Require(lift-min>.052f && variation>.021f,"Drive feet stopped or marched in unison.");
+                rush.Solve(3*rate);
+                Require(rush.Pose[8].Point.Z<rush.Pose[6].Point.Z+.25f,"Held a released opponent.");
+                var slide=Make(0,2,slide:2*rate);
+                slide.Solve(2*rate);
+                Require(slide.Pose[0].Point.Y<.26f && slide.Pose[5].Point.Z>.72f &&
+                    slide.Pose[2].Point.Z<0 && slide.Pose[4].Point.Y>.11f,"Slide did not land feet first.");
+                for(int i=0;i<80;i++)
+                {
+                    float f=rate*(1+i/60f);
+                    shuffle.Solve(f);
+                    var saved=shuffle.Pose[5].Point;
+                    shuffle.Solve(0);
+                    shuffle.Solve(f);
+                    Require((shuffle.Pose[5].Point-saved).Length()<1e-5f,"Shuffle drifted when seeking.");
                 }
             }
         }

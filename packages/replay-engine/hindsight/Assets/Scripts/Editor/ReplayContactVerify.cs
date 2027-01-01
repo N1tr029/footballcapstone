@@ -113,6 +113,7 @@ namespace Hindsight.EditorTools
                 throw new Exception($"Unexpected 2022090800 coverage ({count} plays, {tackles} tackles, {catches} receptions)");
             if (pairs < 100) throw new Exception("Expected sustained reciprocal line contact");
             VerifyFootwork();
+            VerifySnapAndOcclusion();
             VerifyBlocks();
             VerifySparseContact();
             VerifyFilmContact();
@@ -327,6 +328,43 @@ namespace Hindsight.EditorTools
             play.frames[1].events = new[] { "pass_forward" };
             play.frames[4].events = new[] { "pass_arrived" };
             return play;
+        }
+
+        static void VerifySnapAndOcclusion()
+        {
+            var play=FilmPass();
+            play.lineOfScrimmage=40;
+            play.firstDownLine=50;
+            for(int i=0;i<play.frames.Length;i++)
+            {
+                var frame=play.frames[i];
+                frame.events=i==0 ? new[]{"ball_snap"} : null;
+                frame.players[1].x=35;
+                var end=frame.players[2];
+                end.x=42;
+                end.y=i<4 ? 24 : 25;
+                end.observed=i<=4 || i>=20;
+                end.trackingStatus=end.observed ? "tracked" : "estimated";
+                end.observation=new SourceSample {nflId=3,x=42,y=i==4 ? 27.2f : end.y};
+                long owner=i==0 ? 1 : 2;
+                frame.ball=new BallState {x=i==0 ? 40 : 35,y=20,carrierNflId=owner,dataOrigin="carrier",
+                    observation=new SourceSample {x=40-Mathf.Min(i,4)*1.25f,y=20,
+                        carrierNflId=i>0 && i<4 ? 0 : owner,dataOrigin=i>0 && i<4 ? "interpolated" : "carrier"}};
+            }
+            var t=new PlayTimeline(play);
+            Require(t.FilmSnapReceived==4 && t.BallPosition(2).x==37.5f &&
+                t.CarrierAt(2)==-1 && t.BallHolderAt(1,3,out _)==-1 &&
+                t.BallHolderAt(4,3,out float grip)==1 && grip==1,
+                play,"The outer prediction swallowed the snap.");
+            Require(!t.PlayerObserved(2,4) && t.PlayerObserved(2,3) && t.PlayerObserved(2,20) &&
+                t.PlayerPosition(2,4).y<24.1f && play.frames[4].players[2].observed &&
+                play.frames[4].players[2].observation.y==27.2f && play.frames[2].ball.x==35,
+                play,"Occlusion correction changed source evidence or kept a teleport.");
+            play.frames[2].ball.observation.dataOrigin="detected";
+            play.frames[4].players[2].observation.y=24.9f;
+            t=new PlayTimeline(play);
+            Require(t.FilmSnapReceived==-1 && t.PlayerObserved(2,4) && t.PlayerPosition(2,4).y==25,
+                play,"Motion cleanup overrode a plausible step or an optical ball.");
         }
 
         static void VerifyFootwork()

@@ -12,6 +12,7 @@ namespace Hindsight.Playback
         {
             float lift=Ease(height/.32f);
             float fall=seconds<0 ? 0 : Clamp(seconds/duration);
+            if(Falling) return; // Already in a recorded feet-first slide.
             Falling=fall>0;
             float collapse=Ease(fall);
             float down=Ease((fall-.18f)/.82f);

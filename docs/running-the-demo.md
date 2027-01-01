@@ -59,6 +59,15 @@ the throwing side. This check reopens the clip and samples 91 poses at 60 Hz,
 including release at sample 60. Clear the inspection variables before timing
 a fresh upload. The sample rate describes the capture, not rendering speed.
 
+For a movement check use the same saved-clip setup and add
+`HINDSIGHT_INSPECT_MOVEMENT=line` for a wide view centered near the
+snapper. A numeric roster `nflId` selects a closer view of one athlete.
+Use the detailed rig. The capture starts at the snap and lasts up to
+3.6 seconds, sampling at 60 Hz. Compare the numbered pictures with
+`movement.csv` to inspect heading changes, estimated samples, shoe height
+and which players are paired. The movement columns are blend controls
+that may overlap. Player IDs and blocking pairs can differ by upload.
+
 The earlier build at `runs/demo/Hindsight Desktop.app` is described in the
 [instant review report](instant-review.md). The archive
 `runs/demo/Hindsight-Review-Mac-AppleSilicon.zip` is an earlier build. The

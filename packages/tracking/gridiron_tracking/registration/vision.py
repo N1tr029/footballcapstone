@@ -374,8 +374,8 @@ def check_fit(img_with_overlay, client=None, **extra) -> VisionResult:
 
 def spec_for(level: str) -> fieldmod.FieldSpec:
     """The reading's level to a field spec. Unclear falls back to NFL, loudly."""
-    return {"nfl": fieldmod.NFL, "college": fieldmod.NCAA,
-            "high_school": fieldmod.HIGH_SCHOOL}.get(level, fieldmod.NFL)
+    return {"college": fieldmod.NCAA, "high_school": fieldmod.HIGH_SCHOOL}.get(
+        level, fieldmod.SPECS.get(level, fieldmod.NFL))
 
 
 def infer_halves(reading) -> list[str]:

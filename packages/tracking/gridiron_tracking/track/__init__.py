@@ -49,6 +49,7 @@ class KalmanTrack:
     observations: dict[int, np.ndarray] = dc_field(default_factory=dict)
     label_votes: dict[str, int] = dc_field(default_factory=dict)
     team_votes: dict[str, int] = dc_field(default_factory=dict)
+    top_ray: np.ndarray | None = None
 
     @property
     def position(self) -> np.ndarray:
@@ -93,6 +94,7 @@ class FieldTracker:
         measurement_noise: float = 0.35,
         oracle_association: bool = False,
         team_cost: float = 0.0,
+        full_field: bool = False,
     ) -> None:
         self.dt = dt
         # When on, detections that carry a ground-truth label are matched to the
@@ -102,6 +104,7 @@ class FieldTracker:
         # no other way to separate those two.
         self.oracle_association = oracle_association
         self.team_cost = team_cost
+        self.full_field = full_field
         self.gate = gate_yards
         self.max_age = max_age
         self.min_hits = min_hits
@@ -141,6 +144,8 @@ class FieldTracker:
         labels: list[str | None] | None = None,
         teams: list[str | None] | None = None,
         scores: np.ndarray | None = None,
+        *,
+        body_evidence: tuple[np.ndarray, np.ndarray] | None = None,
     ) -> None:
         """One frame's worth of field positions."""
         points = np.atleast_2d(np.asarray(points, dtype=float))
@@ -151,6 +156,15 @@ class FieldTracker:
         points = points[good]
         labels = [labels[i] for i in keep] if labels else [None] * len(points)
         teams = [teams[i] for i in keep] if teams else [None] * len(points)
+        covariances = tops = None
+        if body_evidence is not None and self.r > 0:
+            errors, tops = (arr[keep] for arr in body_evidence)
+            # Along the camera ray, use the larger of the projected jitter
+            # and the existing noise floor. The latter already accounts for
+            # normal detector error. Adding it twice over-smooths close shots.
+            variance = np.sum(errors**2, axis=1)
+            excess = 1. - self.r**2 / np.maximum(variance, self.r**2)
+            covariances = self.R + excess[:, None, None] * errors[:, :, None] * errors[:, None, :]
 
         for t in self.tracks:
             t.x = self.F @ t.x
@@ -161,16 +175,19 @@ class FieldTracker:
             if v > MAX_SPEED_YPS:
                 t.x[2:] *= MAX_SPEED_YPS / v
 
-        matched_tracks, matched_dets = self._associate(points, labels, teams)
+        matched_tracks, matched_dets = self._associate(
+            points, labels, teams, frame=frame, covariances=covariances, tops=tops)
 
         for ti, di in zip(matched_tracks, matched_dets):
             t = self.tracks[ti]
             z = points[di]
-            S = self.H @ t.P @ self.H.T + self.R
+            R = self.R if covariances is None else covariances[di]
+            S = self.H @ t.P @ self.H.T + R
             K = t.P @ self.H.T @ np.linalg.inv(S)
             t.x = t.x + K @ (z - self.H @ t.x)
             t.P = (np.eye(4) - K @ self.H) @ t.P
             t.last_seen = frame
+            t.top_ray = None if tops is None else tops[di]
             t.hits += 1
             t.observations[frame] = t.position.copy()
             if labels[di]:
@@ -180,21 +197,83 @@ class FieldTracker:
 
         unmatched = set(range(len(points))) - set(matched_dets)
         for di in sorted(unmatched):
-            self._birth(frame, points[di], labels[di], teams[di])
+            t = self._birth(frame, points[di], labels[di], teams[di])
+            if covariances is not None:
+                t.P[:2, :2] = covariances[di]
+                t.top_ray = tops[di]
 
         self.tracks = [t for t in self.tracks if frame - t.last_seen <= self.max_age]
+
+    def _body_cost(self, frame, delta, covariances, tops, teams):
+        """Score matches by Gaussian innovation and check uncertain feet.
+
+        The log determinant penalizes a diffuse prediction. Otherwise an old
+        track can win by having the largest covariance. Restore the scale in
+        yards so the kit penalty retains its units.
+        """
+        distance = np.linalg.norm(delta, axis=-1)
+        prior = np.array([t.P[:2, :2] for t in self.tracks])
+        innovation = prior[:, None] + covariances[None, :]
+
+        def squared_distance(cov):
+            return np.einsum("...i,...ij,...j->...", delta, np.linalg.inv(cov), delta)
+
+        relative_volume = np.linalg.det(innovation) / self.r**4
+        cost = self.r * np.sqrt(squared_distance(innovation) + np.log(np.maximum(relative_volume, 1.)))
+        missed = np.array([frame - t.last_seen - 1 for t in self.tracks])[:, None]
+        # Prefer a fresh observation when costs are near equal, at one yard
+        # per second of missing evidence. This also works across camera rates.
+        cost += missed * self.dt
+
+        ordinary = distance <= self.gate
+        previous = np.array([t.top_ray if t.top_ray is not None else [np.nan, np.nan]
+                             for t in self.tracks])
+        top_shift = np.linalg.norm(previous[:, None] - tops[None, :], axis=-1)
+        if self.full_field:
+            # A partly occluded lineman's apparent feet often jump up into a
+            # teammate's box. Use the shift of the top ray as a second cue
+            # in close contests without projecting the head onto the turf
+            # as a measurement of the player's position.
+            velocity = np.array([t.velocity for t in self.tracks])
+            expected = previous + velocity * (missed + 1) * self.dt
+            miss = np.linalg.norm(expected[:, None] - tops[None, :], axis=-1)
+            cost += np.where(np.isfinite(miss), .6 * np.minimum(miss, 2.), 0.)
+        established = np.array([t.hits >= self.min_hits for t in self.tracks])[:, None]
+        # Only extend a confirmed track across at most one missed frame.
+        # Both ends must be without a normal candidate and have exactly one
+        # extra candidate. Use measurement uncertainty alone for this test so
+        # accumulated prediction uncertainty cannot open an ever-wider gate.
+        directional = np.trace(covariances, axis1=1, axis2=2) > 2 * self.r**2
+        extra = (directional[None, :] & (distance <= 2 * self.gate)
+                 & (squared_distance(covariances) <= 9.)
+                 & (top_shift <= self.gate) & established & (missed <= 1)
+                 & ~ordinary.any(axis=0)[None, :] & ~ordinary.any(axis=1)[:, None])
+        extra &= (extra.sum(axis=0)[None, :] == 1) & (extra.sum(axis=1)[:, None] == 1)
+        for row, col in zip(*np.nonzero(extra)):
+            team = self.tracks[row].team()
+            if team and teams[col] and team != teams[col]:
+                extra[row, col] = False
+        return np.where(ordinary | extra, cost, 1e6)
 
     def _associate(
         self,
         points: np.ndarray,
         labels: list[str | None] | None = None,
         teams: list[str | None] | None = None,
+        *,
+        frame: int,
+        covariances: np.ndarray | None,
+        tops: np.ndarray | None,
     ) -> tuple[list[int], list[int]]:
         if not self.tracks or not len(points):
             return [], []
         pred = np.array([t.position for t in self.tracks])
-        cost = np.linalg.norm(pred[:, None, :] - points[None, :, :], axis=-1)
-        gated = np.where(cost <= self.gate, cost, 1e6)
+        delta = pred[:, None, :] - points[None, :, :]
+        cost = np.linalg.norm(delta, axis=-1)
+        if covariances is None:
+            gated = np.where(cost <= self.gate, cost, 1e6)
+        else:
+            gated = self._body_cost(frame, delta, covariances, tops, teams)
 
         # A kit is evidence about identity, and distance alone throws it away. Two players
         # crossing are a coin toss for a position-only tracker and are not remotely
@@ -224,15 +303,21 @@ class FieldTracker:
             claimed = np.array([[t.label() is not None] for t in self.tracks])
             both_named = claimed & named[None, :]
             gated = np.where(both_named, np.where(agrees, cost, 1e6), gated)
+        if self.full_field and not self.oracle_association:
+            # Give each track a no-observation option. Otherwise Hungarian
+            # can steal a neighboring player's ID simply to fill every row.
+            miss_cost = 2.
+            slots = np.full((len(self.tracks), len(self.tracks)), miss_cost)
+            gated = np.hstack((np.where(gated < miss_cost, gated, 1e6), slots))
         ri, ci = linear_sum_assignment(gated)
         out_t, out_d = [], []
         for r, c in zip(ri, ci):
-            if gated[r, c] < 1e6:
+            if c < len(points) and gated[r, c] < 1e6:
                 out_t.append(int(r))
                 out_d.append(int(c))
         return out_t, out_d
 
-    def _birth(self, frame: int, z: np.ndarray, label: str | None, team: str | None) -> None:
+    def _birth(self, frame: int, z: np.ndarray, label: str | None, team: str | None) -> KalmanTrack:
         x = np.array([z[0], z[1], 0.0, 0.0])
         P = np.diag([self.r ** 2, self.r ** 2, MAX_SPEED_YPS ** 2, MAX_SPEED_YPS ** 2])
         t = KalmanTrack(id=self._next_id, x=x, P=P, born=frame, last_seen=frame)
@@ -244,6 +329,7 @@ class FieldTracker:
         self.tracks.append(t)
         self._next_id += 1
         self._all.append(t)
+        return t
 
     # ------------------------------------------------------------------ output
 

@@ -1,0 +1,457 @@
+using System;
+using System.Numerics;
+
+namespace Hindsight.Playback
+{
+    // Pure play-time solver. All distances in yards. Rotations and pivots are
+    // absolute in the player's local frame, so seeking needs no warm-up.
+    public sealed class AthleteMotion
+    {
+        public struct Sample
+        {
+            public Vector3 Center, Pressure, Ball;
+            public float Heading, Carry, Reach, Release, SnapHand;
+        }
+
+        public struct Joint
+        {
+            public Vector3 Point;
+            public Quaternion Rotation;
+            public Joint(Vector3 p, Quaternion q) { Point = p; Rotation = q; }
+            public Vector3 At(Vector3 v) => Point + Vector3.Transform(v, Rotation);
+        }
+
+        const float Tau = 6.28318531f;
+        static readonly Vector3 Up = Vector3.UnitY;
+        readonly Sample[] samples;
+        readonly float[] cycles;
+
+        // Signed side = lateral direction in the athlete's own frame. Cut is
+        // signed the same way and grows when travel bends across the stance.
+        struct Dynamics
+        {
+            public float Side, Back, Cut, Brake, Drive, Bank, Pitch, Lead;
+        }
+        readonly Dynamics[] dynamics;
+        static Dynamics Blend(Dynamics a,Dynamics b,float t) => new Dynamics {
+            Side=a.Side+(b.Side-a.Side)*t, Back=a.Back+(b.Back-a.Back)*t,
+            Cut=a.Cut+(b.Cut-a.Cut)*t, Brake=a.Brake+(b.Brake-a.Brake)*t,
+            Drive=a.Drive+(b.Drive-a.Drive)*t, Bank=a.Bank+(b.Bank-a.Bank)*t,
+            Pitch=a.Pitch+(b.Pitch-a.Pitch)*t, Lead=a.Lead+(b.Lead-a.Lead)*t
+        };
+        readonly float hz, snap;
+        readonly bool line;
+        public readonly Joint[] Pose = new Joint[15];
+        internal struct PushOff
+        {
+            public float Frame;
+            public Vector3 Toe, Backward;
+        }
+        readonly System.Collections.Generic.List<PushOff> pushes = new();
+        internal PushOff Launch { get; private set; }
+        internal float SprayAge { get; private set; } = -1;
+
+        static float Clamp(float x, float lo = 0, float hi = 1) => Math.Min(Math.Max(x, lo), hi);
+        static float Sin(float a) => (float)Math.Sin(a);
+        static float Sq(float x) => x*x;
+        static float Ease(float u) { u=Clamp(u); return u*u*(3-2*u); }
+        static float Angle(float a) => (float)Math.Atan2(Math.Sin(a),Math.Cos(a));
+        static Quaternion Turn(float yaw, float pitch = 0, float roll = 0)
+            => Quaternion.CreateFromYawPitchRoll(yaw,pitch,roll);
+        static Vector3 Rotate(Vector3 v, float yaw) => Vector3.Transform(v,Turn(yaw));
+        static Vector3 Unit(Vector3 v) => v / Math.Max(.00001f,v.Length());
+        static Quaternion Align(Vector3 a, Vector3 b)
+        {
+            a = Unit(a); b = Unit(b);
+            float w = 1 + Vector3.Dot(a,b);
+            if (w < .00001f) return Turn(0,Tau/2);
+            return Quaternion.Normalize(new Quaternion(Vector3.Cross(a,b),w));
+        }
+
+        public AthleteMotion(Sample[] track, float fps, int snapFrame, bool lineman, int seed)
+        {
+            // A few forecast tracks teleport. Limit only the internal stride
+            // reference, never the view's recorded world position or ball offset.
+            samples = (Sample[])track.Clone();
+            Vector3 velocity=Vector3.Zero;
+            for (int i=1;i<track.Length;i++)
+            {
+                var v=(track[i].Center-track[i-1].Center)*fps;
+                v/=Math.Max(1,v.Length()/10.9f);
+                var change=v-velocity;
+                velocity=i==1 ? v : velocity+change/Math.Max(1,change.Length()*fps/23);
+                samples[i].Center=samples[i-1].Center+velocity/fps;
+                samples[i].Ball+=samples[i].Center-track[i].Center;
+                samples[i].Heading=samples[i-1].Heading+Clamp(Angle(track[i].Heading-samples[i-1].Heading),-10/fps,10/fps);
+            }
+            hz = fps;
+            snap = snapFrame;
+            line = lineman;
+            // Estimate approach and exit velocities over the same duration at
+            // every tracking frequency. The player's heading need not match
+            // travel direction, especially for a defender in coverage.
+            dynamics = new Dynamics[track.Length];
+            cycles = new float[track.Length];
+            cycles[0] = (seed%13)/13f;
+            for (int i=0; i<track.Length; i++)
+            {
+                var mid=samples[i];
+                float past=Math.Min(i,hz*.16f), future=Math.Min(track.Length-1-i,hz*.16f);
+                var vin=(mid.Center-At(i-past).Center)*(hz/Math.Max(.001f,past));
+                var vout=(At(i+future).Center-mid.Center)*(hz/Math.Max(.001f,future));
+                if(past==0) vin=vout;
+                if(future==0) vout=vin;
+                float approach=vin.Length(), exit=vout.Length();
+                var local=Rotate((vin+vout)*.5f,-mid.Heading);
+                var lateral=Rotate(vout-vin,-mid.Heading).X;
+                float speedChange=(exit-approach)/(.5f*(past+future)+.0001f)*hz;
+                float bend=Vector3.Distance(Unit(vin),Unit(vout));
+                float cut=Clamp((bend-.18f)/.43f)*Clamp((Math.Min(approach,exit)-1.45f)/1.95f);
+                dynamics[i]=new Dynamics {
+                    Side=Clamp(local.X/Math.Max(2,local.Length()),-1,1),
+                    Back=Clamp(-local.Z/Math.Max(2,local.Length())),
+                    Cut=cut*Clamp(lateral/1.65f,-1,1),
+                    Brake=Clamp((-speedChange-1)/9), Drive=Clamp((speedChange-1)/9)
+                };
+                if(i==0) continue;
+                float step=Vector3.Distance(mid.Center,samples[i-1].Center);
+                float pivot=Math.Abs(Angle(mid.Heading-samples[i-1].Heading));
+                float speed=Math.Max(step,.24f*pivot)*fps;
+                // Short, quick steps for shuffling or retreating.
+                float cadence=speed/(.86f+.32f*speed);
+                cadence*=1+.22f*Math.Abs(dynamics[i].Side)+.12f*dynamics[i].Back;
+                cycles[i]=cycles[i-1]+Math.Min(2.55f,cadence)/fps;
+            }
+            LoadTorso();
+            AlignPlants();
+            LocatePushOffs(track);
+        }
+
+        // Integrate a critically damped pitch and roll response in play time.
+        // Substeps sample a moving target even on 10 Hz tracking. Saving the
+        // resulting angles with the gait keeps reverse scrubs deterministic.
+        void LoadTorso()
+        {
+            int steps=Math.Max(1,(int)Math.Ceiling(96/hz));
+            float dt=1/(hz*steps), omega=line?22:29;
+            float decay=(float)Math.Exp(-omega*dt);
+            Vector2 angle=default, rate=default;
+            for(int i=0;i<samples.Length;i++)
+            {
+                for(int j=1;j<=steps;j++)
+                {
+                    // A small anticipation of the upcoming load lets the
+                    // runner set the shoulders before the outside plant.
+                    float f=Clamp(i-1+(j-.5f)/steps+hz*.042f,0,samples.Length-1);
+                    float span=Math.Min(.15f*hz,Math.Min(f,samples.Length-1-f));
+                    Vector2 target=default;
+                    if(span>.025f*hz)
+                    {
+                        var mid=At(f);
+                        var accel=Rotate(At(f-span).Center+At(f+span).Center-2*mid.Center,-mid.Heading)*Sq(hz/span);
+                        target=new Vector2(Clamp(-.036f*accel.X,-.395f,.395f),Clamp(.027f*accel.Z,-.32f,.36f));
+                    }
+                    var error=angle-target;
+                    var impulse=rate+omega*error;
+                    angle=target+(error+dt*impulse)*decay;
+                    rate=(rate-dt*omega*impulse)*decay;
+                }
+                dynamics[i].Bank=angle.X;
+                dynamics[i].Pitch=angle.Y;
+                // Look through the turn. A wrapped heading delta avoids a
+                // head snap when a player rotates through north.
+                float delta=Angle(At(i+.145f*hz).Heading-samples[i].Heading);
+                dynamics[i].Lead=Clamp(.67f*delta,-.44f,.44f);
+            }
+        }
+
+        static readonly Vector3 FrontStud=new(0,-.091f,.19f);
+
+        // At the apex of a cut the OUTSIDE foot has to take the load. Move
+        // the whole rhythm to the first plant, then distribute any subsequent
+        // adjustment over the intervening strides so cadence stays continuous.
+        void AlignPlants()
+        {
+            int previous=-1;
+            float offset=0;
+            for(int i=1;i<cycles.Length-1;i++)
+            {
+                float force=Math.Abs(dynamics[i].Cut);
+                if(force<.54f || force<Math.Abs(dynamics[i-1].Cut)
+                    || force<=Math.Abs(dynamics[i+1].Cut)) continue;
+                if(previous>=0 && cycles[i]-cycles[previous]<1.65f) continue;
+                if(force>.65f && i>snap) pushes.Add(new PushOff { Frame=i });
+                float foot=dynamics[i].Cut<0?.5f:0;
+                float corrected=(float)Math.Round(cycles[i]+offset-foot)+foot-cycles[i];
+                for(int f=previous+1;f<i;f++)
+                {
+                    float u=previous<0?1:Clamp((cycles[f]-cycles[previous])/(cycles[i]-cycles[previous]));
+                    cycles[f]+=offset+(corrected-offset)*u;
+                }
+                if(previous>=0) cycles[previous]+=offset;
+                previous=i;
+                offset=corrected;
+            }
+            if(previous>=0)
+                for(int i=previous;i<cycles.Length;i++) cycles[i]+=offset;
+        }
+
+        // Sample only strong cuts when preparing a track. Keep the release
+        // in the original field coordinates, even if the stride reference
+        // was smoothed. Seeking back to an instant reproduces the same spray.
+        void LocatePushOffs(Sample[] track)
+        {
+            int count=0;
+            for(int k=0;k<pushes.Count;k++)
+            {
+                int apex=(int)pushes[k].Frame;
+                int foot=dynamics[apex].Cut<0 ? 11 : 5;
+                float step=hz/96;
+                PoseAt(apex);
+                if(Pose[foot].At(FrontStud).Y>.009f) continue;
+                for(int j=1;j<=17;j++)
+                {
+                    float frame=apex+j*step;
+                    if(frame>=track.Length-1) break;
+                    var boot=Pose[foot];
+                    PoseAt(frame);
+                    if(Pose[foot].At(FrontStud).Y<=.009f) continue;
+                    frame-=step;
+                    int i=(int)frame;
+                    float t=frame-i;
+                    var center=Vector3.Lerp(track[i].Center,track[i+1].Center,t);
+                    float yaw=track[i].Heading+t*Angle(track[i+1].Heading-track[i].Heading);
+                    var toe=boot.At(FrontStud);
+                    if(line) toe*=new Vector3(1.165f,1,1.13f);
+                    toe=center+Rotate(toe,yaw);
+                    toe.Y=.018f;
+                    var exit=At(frame+.08f*hz).Center-At(frame).Center;
+                    if(exit.LengthSquared()>.0064f)
+                        pushes[count++]=new PushOff {Frame=frame,Toe=toe,Backward=-Unit(exit)};
+                    break;
+                }
+            }
+            pushes.RemoveRange(count,pushes.Count-count);
+            SprayAge=-1;
+        }
+
+        Sample At(float f)
+        {
+            f = Clamp(f,0,samples.Length-1);
+            int i=(int)f;
+            var a=samples[i]; var b=samples[Math.Min(i+1,samples.Length-1)];
+            float u=f-i;
+            return new Sample {
+                Center=Vector3.Lerp(a.Center,b.Center,u),
+                Heading=a.Heading+Angle(b.Heading-a.Heading)*u,
+                Pressure=Vector3.Lerp(a.Pressure,b.Pressure,u),
+                Ball=Vector3.Lerp(a.Ball,b.Ball,u),
+                Carry=a.Carry+(b.Carry-a.Carry)*u,
+                Reach=a.Reach+(b.Reach-a.Reach)*u,
+                Release=a.Release+(b.Release-a.Release)*u,
+                SnapHand=a.SnapHand+(b.SnapHand-a.SnapHand)*u
+            };
+        }
+
+        // Find the world-space mid-stance anchor by inverting accumulated cadence.
+        Vector3 Anchor(float phase,int s,out float footYaw)
+        {
+            int a=0, b=cycles.Length-1;
+            while (b-a>1)
+            {
+                int m=(a+b)/2;
+                if (cycles[m]<phase) a=m; else b=m;
+            }
+            float t=Clamp((phase-cycles[a])/Math.Max(.00001f,cycles[b]-cycles[a]));
+            var stance=At(a+t);
+            var move=Blend(dynamics[a],dynamics[b],t);
+            float lateral=Math.Abs(move.Side);
+            float outside=Clamp(-s*move.Cut);
+            float width=(line?.17f:.128f)+.094f*lateral+.157f*outside+.036f*move.Back;
+            footYaw=stance.Heading+.11f*s+.26f*move.Side+.15f*move.Cut;
+            var offset=new Vector3(s*width,0,.11f*move.Brake+.046f*outside+.086f*s*lateral);
+            return stance.Center+Rotate(offset,stance.Heading);
+        }
+
+        Vector3 Foot(float phase,int s,Sample now,Dynamics move,float speed,float crouch,
+                     out float pitch,out float yaw)
+        {
+            float u=phase-(float)Math.Floor(phase);
+            float lateral=Math.Abs(move.Side);
+            float hold=Clamp(.285f-.026f*speed-.125f*lateral,.082f,.285f);
+            float swing=Clamp((u-hold)/(1-2*hold));
+            float recovery=Clamp(swing/.79f);
+            float arc=Sq(Sin(recovery*Tau/2));
+            float plant=phase-u-(s>0?.5f:0);
+            Vector3 start=Anchor(plant,s,out float fromYaw);
+            Vector3 end=Anchor(plant+1,s,out float toYaw);
+            Vector3 delta=end-start;
+            float stride=Clamp(delta.Length()/.85f)*Clamp(speed/.72f);
+            float ease=swing*swing*(3-2*swing);
+            var target=Vector3.Lerp(start,end,ease)-Unit(delta)*(.09f*arc*stride);
+            var local=Rotate(target-now.Center,-now.Heading);
+            local.X=s*Clamp(s*local.X,.056f,.47f);
+            float extension=local.Z;
+            local.Z=Clamp(extension,-.48f-.16f*arc,.46f);
+            float toeOff=Clamp((-extension-.32f)*3);
+            float landing=Clamp((extension-.36f)*2);
+            float lift=arc*stride*(1-.54f*lateral-.58f*move.Back);
+            float moving=Clamp(speed/.72f);
+            yaw=s*.11f+Clamp(Angle(fromYaw+Angle(toYaw-fromYaw)*ease-now.Heading-s*.11f),-.73f,.73f)*moving;
+            // Transfer load onto the front studs before swinging the leg.
+            // Rotate around the contact point, not the ankle joint. Blend
+            // back to a free ankle as the shoe clears the turf.
+            float forward=Clamp((1-move.Back)*(1-lateral)*speed/4);
+            float roll=Ease((u-.62f*hold)/(.38f*hold))*(1-Ease(swing/.24f))*forward;
+            float free=Ease(swing/.23f);
+            pitch=(lift*(.24f+.75f*Clamp(speed/8))+.34f*toeOff*free+.33f*roll)*moving;
+            var pivot=Rotate(FrontStud,yaw)-Vector3.Transform(FrontStud,Turn(yaw,pitch));
+            local+=pivot*(1-free);
+            float clearance=lift*(.112f+.33f*Clamp(speed/8))+.075f*toeOff*free+.055f*landing;
+            local.Y=.092f+Math.Max(pivot.Y,local.Y+clearance);
+            var rest=new Vector3(s*(.128f+.091f*crouch),.092f,s*.075f*crouch);
+            return Vector3.Lerp(rest,local,moving);
+        }
+
+        void Chain(int i, Vector3 start, Vector3 target, Vector3 bend, Vector3 rest, float length)
+        {
+            float l=rest.Length();
+            var axis=Unit(target-start);
+            float d=Clamp((target-start).Length(),Math.Abs(l-length)+.001f,l+length-.0002f);
+            float x=(l*l-length*length+d*d)/(2*d);
+            var normal=Unit(bend-axis*Vector3.Dot(bend,axis));
+            var mid=start+axis*x+normal*(float)Math.Sqrt(Math.Max(0,l*l-x*x));
+            var end=start+axis*d;
+            Pose[i]=new Joint(start,Align(rest,mid-start));
+            Pose[i+1]=new Joint(mid,Align(-Up,end-mid));
+            Pose[i+2]=new Joint(end,Pose[i+1].Rotation);
+        }
+
+        float handFreedom;
+        public float Grip { get; private set; }
+        float windup;
+        // Ball rests over the inside of the carrying forearm. Bring it
+        // toward the fingers as the throwing arm cocks back.
+        public Vector3 Pocket => Vector3.Lerp(
+            Vector3.Lerp(Pose[13].Point,Pose[14].Point,.64f)+Pose[1].At(new Vector3(-.061f,.097f,.005f))-Pose[1].Point,
+            Pose[14].At(new Vector3(-.074f,-.092f,.015f)),windup);
+        public Vector3 BallAxis => Unit(Vector3.Lerp(Pose[14].Point-Pose[13].Point,
+            Pose[1].At(Vector3.UnitZ)-Pose[1].Point,windup));
+        // Translate only the body. Re-solve legs to the original shoe anchors,
+        // then bring free hands toward the opposing shoulder pads.
+        internal void Brace(Vector3 shift,Vector3 target,float weight,bool inside)
+        {
+            float freeArm=weight*Grip*(1-windup)*Clamp(.75f-target.X*2);
+            weight*=handFreedom;
+            if (shift.LengthSquared()<1e-10f && weight<=0 && freeArm<=0) return;
+            for(int i=0;i<3;i++) Pose[i].Point+=shift;
+            for(int s=-1;s<=1;s+=2)
+            {
+                int i=s<0?3:9;
+                var boot=Pose[i+2];
+                var forward=Vector3.Transform(Vector3.UnitZ,boot.Rotation);
+                forward.Y=0;
+                Chain(i,Pose[i].Point+shift,boot.Point,forward,-Up*.462f,.456f);
+                Pose[i+2].Rotation=boot.Rotation;
+                var shoulder=Pose[i+3].Point+shift;
+                // An inside punch meets the chest. The other player's arms
+                // work outside the elbows to reach the shoulder pads.
+                float lane=inside ? .088f:.276f;
+                var palm=target+new Vector3(s*lane,inside ? -.039f:.041f,inside ? -.013f:.036f);
+                palm.X=s*Clamp(s*palm.X,.061f,.46f);
+                float guard=s<0 ? Math.Max(weight,freeArm):weight;
+                var wrist=Vector3.Lerp(Pose[i+5].Point+shift,palm,guard);
+                float flare=.53f+guard*(inside ? -.9f:1.12f);
+                Chain(i+3,shoulder,wrist,new Vector3(flare*s,-.68f,-1),
+                    new Vector3(.052f*s,-.34f,0),.293f);
+                Pose[i+5].Rotation=Quaternion.Slerp(Pose[i+5].Rotation,Turn(-.19f*s,-2.56f,.14f*s),guard);
+                if(s>0) Pose[i+5].Rotation=Quaternion.Slerp(Pose[i+5].Rotation,
+                    Pose[1].Rotation*Turn(-.31f,-2.36f,.38f),Grip*(1-windup));
+            }
+        }
+
+        public void Solve(float frame)
+        {
+            frame=Clamp(frame,0,samples.Length-1);
+            SprayAge=-1;
+            foreach(var push in pushes)
+            {
+                float age=(frame-push.Frame)/hz;
+                if(age>=0 && age<.5f) { Launch=push; SprayAge=age; break; }
+            }
+            PoseAt(frame);
+        }
+
+        void PoseAt(float frame)
+        {
+            int index=(int)frame;
+            float phase=cycles[index]+(cycles[Math.Min(index+1,cycles.Length-1)]-cycles[index])*(frame-index);
+            var now=At(frame);
+            var move=Blend(dynamics[index],dynamics[Math.Min(index+1,dynamics.Length-1)],frame-index);
+            float cut=Math.Abs(move.Cut), lateral=Math.Abs(move.Side);
+            Grip=now.Carry;
+            windup=now.Release;
+            handFreedom=1-Clamp(now.SnapHand+now.Reach+now.Release+now.Carry);
+            float dt=hz*.14f;
+            var before=At(frame-dt); var after=At(frame+dt);
+            float left=Math.Max(.001f,Math.Min(frame,dt)/hz);
+            float right=Math.Max(.001f,Math.Min(samples.Length-1-frame,dt)/hz);
+            var v=Rotate(after.Center-before.Center,-now.Heading)/(left+right);
+            float speed=v.Length(), run=Clamp(speed/7), active=Clamp(speed/1.65f);
+            float wave=Sin(Tau*phase)*active;
+            var pressure=Rotate(now.Pressure,-now.Heading);
+            float contact=Clamp(pressure.Length());
+            float ready=Clamp(1-(frame-snap)/(.42f*hz));
+            float crouch=Clamp((line? .82f:.32f)*ready+.17f*(1-active)+.53f*contact);
+            // Lower the center of mass on entry, then extend the loaded knee
+            // on exit. Braking and backpedaling remain different postures.
+            float sink=.115f*cut+.071f*move.Brake+.055f*move.Back+.052f*lateral;
+            float dip=Math.Min(.153f,sink)*(1-crouch)+.068f+.205f*crouch+.085f*now.SnapHand+.043f*active*(1-Sq(wave));
+            float bank=Clamp(move.Bank+.18f*pressure.X,-.39f,.39f);
+            float lean=Clamp(.105f-.195f*move.Back-.09f*lateral+.075f*move.Drive+.24f*now.SnapHand+.67f*crouch+.24f*run+move.Pitch-.2f*pressure.Z,-.19f,.97f);
+            float yaw=Clamp((float)Math.Atan2(v.X,Math.Abs(v.Z)+.6f)*.43f,-.52f,.52f);
+            var hips=new Joint(new Vector3(.018f*wave+.044f*move.Cut,1.01f-dip,-.103f*crouch-.052f*move.Brake)-pressure*.044f,
+                Turn(yaw+.12f*wave,.08f*crouch,bank*.22f));
+            Pose[0]=hips;
+            float lead=move.Lead*active*(1-contact)*(1-now.Release);
+            Pose[1]=new Joint(hips.At(Up*.09f),Turn(-wave*.19f-.5f*now.Release+.16f*move.Cut+.23f*lead,lean,bank));
+            var ball=Rotate(now.Ball-now.Center,-now.Heading);
+            // Fade the gaze at the rear blind spot to avoid a +/-180 flip.
+            float look=Clamp((float)Math.Atan2(ball.X,ball.Z),-1.04f,1.04f)
+                *Clamp(2.4f*(1+Unit(new Vector3(ball.X,0,ball.Z)).Z));
+            Pose[2]=new Joint(Pose[1].At(new Vector3(0,.602f,.025f)),
+                Turn(look*.59f*(1-now.Carry)+.15f*move.Cut+lead,lean*.23f,bank*.27f));
+
+            for(int s=-1;s<=1;s+=2)
+            {
+                int i=s<0?3:9;
+                var ankle=Foot(phase+(s<0?0:.5f),s,now,move,speed,crouch,out float pitch,out float footYaw);
+                var knee=Rotate(new Vector3(.095f*s,0,1),.5f*(footYaw+yaw));
+                Chain(i,hips.At(new Vector3(.117f*s,0,0)),ankle,knee,-Up*.462f,.456f);
+                Pose[i+2].Rotation=Turn(footYaw,pitch);
+                var shoulder=Pose[1].At(new Vector3(.263f*s,.468f,0));
+                float pump=-s*wave*(1-1.82f*move.Back-.46f*lateral);
+                // Extend the inside arm as a counterweight. The outside
+                // elbow tucks in and drives forward on the exit stride.
+                float inside=s*move.Cut;
+                var wrist=shoulder+new Vector3(s*(.092f-.052f*pump+.177f*cut+.098f*lateral+.094f*inside),
+                    -.531f+.293f*run+.18f*pump+.079f*inside,.15f+.28f*pump-.084f*inside);
+                var guard=shoulder+new Vector3(-s*.055f,-.075f,.52f);
+                wrist=Vector3.Lerp(wrist,guard,contact);
+                // High and tight, with the right elbow pulled back to the ribs.
+                if(s>0) wrist=Vector3.Lerp(wrist,Pose[1].At(new Vector3(.198f,.266f,.271f)),now.Carry);
+                else wrist=Vector3.Lerp(wrist,shoulder+new Vector3(.159f,-.17f,.294f),now.Carry*contact*.54f);
+                wrist=Vector3.Lerp(wrist,ball+new Vector3(.094f*s,-.04f,0),now.Reach);
+                if (s>0)
+                {
+                    wrist=Vector3.Lerp(wrist,shoulder+new Vector3(.145f,.327f,-.182f),now.Release);
+                    wrist=Vector3.Lerp(wrist,new Vector3(.085f,.22f,.68f),now.SnapHand);
+                }
+                Chain(i+3,shoulder,wrist,new Vector3(.53f*s,-.68f,-1),
+                    new Vector3(.052f*s,-.34f,0),.293f);
+                if(s>0) Pose[i+5].Rotation=Quaternion.Slerp(Pose[i+5].Rotation,
+                    Pose[1].Rotation*Turn(-.31f,-2.36f,.38f),Grip*(1-windup));
+            }
+        }
+    }
+}

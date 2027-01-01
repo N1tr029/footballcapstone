@@ -7,9 +7,9 @@ position drawn back onto it, above the top-down recreation of the same instant.
 
 Three properties matter more than what it does.
 
-**It always renders.** A stage that fails degrades rather than aborting: no registration
-means no top-down panel, but the detections still draw, and a video you can look at beats
-a traceback every time. The report says what was missing.
+**Tracking can run without a video export.** Analysis clients can request just the
+coordinates and verification report. An unusable registration or empty roster is
+reported as a failed run, so downstream clients can reject stale results.
 
 **It caches by stage, not by run.** Each stage's key covers exactly its own inputs, so
 re-tracking after a tuning change is seconds and re-detecting is minutes, and the two do
@@ -111,16 +111,26 @@ class RenderResult:
 # --------------------------------------------------------------------- stages
 
 
-def _decode(spec: ClipSpec, log) -> tuple[dict[int, np.ndarray], float, int]:
-    src = VideoSource(spec.video)
-    fps = spec.fps or src.info.fps
-    start, stop = spec.window(src.info.n_frames)
+def _decode(spec: ClipSpec, log, max_decoded_pixels: int | None = None):
     frames: dict[int, np.ndarray] = {}
-    for i, img in src.frames(start, stop, spec.step):
-        frames[i] = img
-    src.close()
+    with VideoSource(spec.video) as src:
+        fps = src.info.fps if spec.fps is None else spec.fps
+        if not np.isfinite(fps) or fps <= 0:
+            raise ValueError("video frame rate must be positive and finite")
+        start, stop = spec.window(src.info.n_frames)
+        if spec.stop is None and not src.info.n_frames:
+            stop = None
+        pixels = 0
+        for i, img in src.frames(start, stop, spec.step):
+            h, w = img.shape[:2]
+            pixels += h * w
+            if max_decoded_pixels is not None and pixels > max_decoded_pixels:
+                raise ValueError("decoded video exceeds the pixel budget")
+            if (w, h) != src.info.size:
+                raise ValueError(f"video dimensions changed at frame {i}")
+            frames[i] = img
     log(f"    decoded {len(frames)} frames [{start}:{stop}:{spec.step}] at {fps:.2f} fps")
-    return frames, fps, src.info.n_frames
+    return frames, fps, src.info.n_frames or start + len(frames)
 
 
 def _detect(spec: ClipSpec, frames: dict[int, np.ndarray], out_dir: Path, force: set, log):
@@ -143,7 +153,10 @@ def _detect(spec: ClipSpec, frames: dict[int, np.ndarray], out_dir: Path, force:
         tiles=spec.detect.tiles,
         tile_overlap=spec.detect.tile_overlap,
         merge_iou=spec.detect.merge_iou,
+        backend=spec.detect.backend,
     )
+    if spec.track.full_field:
+        det.trim_tile_edges = True
     boxes: dict[int, list[Detection]] = {}
     t0 = time.time()
     for n, (i, img) in enumerate(sorted(frames.items())):
@@ -174,18 +187,13 @@ def _register(spec: ClipSpec, frames: dict[int, np.ndarray], n_src: int,
     a stationary field under a moving camera, so a player standing still travels several
     yards a second, the tracker's gate breaks, and one man leaves six tracks behind him.
     """
-    from .registration.homography import Homography
-    from .registration import vision
-
-    base, field_spec, stage, problems = _anchor(spec, frames, n_src, out_dir, force, log)
+    base, field_spec, stage, problems, anchor = _anchor(spec, frames, n_src, out_dir, force, log)
     if base is None or not spec.register.propagate:
         return base, field_spec, stage, problems, None
 
     from .registration.propagate import PropagatedRegistration
 
     ordered = sorted(frames)
-    anchor = spec.read_frame(n_src)
-    anchor = min(ordered, key=lambda k: abs(k - anchor))
     any_frame = frames[ordered[0]]
     size = (any_frame.shape[1], any_frame.shape[0])
 
@@ -228,11 +236,19 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log):
     from .registration.homography import Homography
     from .registration import vision
 
-    if spec.register.mode == "pinned" and spec.register.homography:
-        H = Homography(np.array(spec.register.homography, dtype=float))
+    if spec.register.mode == "pinned":
+        matrix = np.asarray(spec.register.homography, dtype=float)
+        if matrix.shape != (3, 3) or not np.isfinite(matrix).all() or np.linalg.matrix_rank(matrix) != 3:
+            raise ValueError("pinned registration needs a finite invertible 3 × 3 homography")
+        anchor = spec.read_frame(n_src)
+        if anchor not in frames:
+            raise ValueError(f"registration frame {anchor} was not decoded")
+        H = Homography(matrix)
         sp = vision.spec_for(spec.register.level or "unclear")
-        log(f"    anchor: pinned ({sp.name}, frame {spec.read_frame(n_src)})")
-        return H, sp, "pinned", []
+        log(f"    anchor: pinned ({sp.name}, frame {anchor})")
+        return H, sp, "pinned", [], anchor
+    if spec.register.mode != "auto":
+        raise ValueError(f"unknown registration mode {spec.register.mode!r}")
 
     cache = out_dir / f"registration-{spec.key('register')}.json"
     if cache.exists() and "register" not in force:
@@ -240,7 +256,7 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log):
         H = Homography(np.array(d["H"], dtype=float))
         sp = vision.spec_for(d.get("level", "unclear"))
         log(f"    anchor: cached ({sp.name}, frame {d.get('frame')})")
-        return H, sp, "cached", list(d.get("problems", []))
+        return H, sp, "cached", list(d.get("problems", [])), d["frame"]
 
     # Several frames, and the best one wins on a number rather than on the first that
     # does not obviously fail. A reading varies run to run — the same frame gave 14, 19
@@ -281,7 +297,7 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log):
         if best is not None:
             tried.append(f"best attempt (frame {best[2]}) aligned to the paint at only "
                          f"{best[0]:.2f}x; {spec.register.min_paint:.2f} is the bar")
-        return None, fieldmod.NFL, "failed", tried
+        return None, fieldmod.NFL, "failed", tried, None
 
     score, auto, fi = best
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -291,7 +307,7 @@ def _anchor(spec: ClipSpec, frames, n_src: int, out_dir: Path, force: set, log):
         "correspondences": len(auto.correspondences),
     }))
     log(f"    anchor: fitted on frame {fi} — {auto.summary()}")
-    return auto.homography, auto.spec, "computed", list(auto.problems)
+    return auto.homography, auto.spec, "computed", list(auto.problems), fi
 
 
 class _FrameBag:
@@ -337,7 +353,7 @@ def _label_kits(spec: ClipSpec, frames, boxes, log) -> float:
         return 0.0
     assign, centres = cluster_teams(samples, k=spec.track.team_clusters)
     sizes = {c: sum(1 for v in assign.values() if v == c) for c in set(assign.values())}
-    ranked = sorted(sizes, key=lambda c: -sizes[c])
+    ranked = sorted(sizes, key=lambda c: (-sizes[c], tuple(centres[c])))
     naming = {c: n for c, n in zip(ranked, ["kitA", "kitB", "kitC"])}
     for fi, k, key in index:
         boxes[fi][k].team = naming.get(assign.get(key))
@@ -380,28 +396,29 @@ def _teams(spec: ClipSpec, track: PlayTrack, frames, rects, reg, fps: float,
             continue
         ids = list(f.players)
         px = np.atleast_2d(h.to_image([[f.players[i].x, f.players[i].y] for i in ids]))
-        for pid, p in zip(ids, px):
-            if not np.isfinite(p).all():
-                continue
-            # The box this player is standing in, if any. A position that reprojects onto
-            # nobody has no kit to read, and guessing from the grass underneath is worse
-            # than not voting.
-            hit = next((b for b in boxes if b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3]), None)
-            if hit is None:
-                continue
+        # At a crossing, each visible jersey may cast a vote for one track.
+        # The first containing box could otherwise recolor both players.
+        matched, _, _ = verifymod.assign(px, boxes, pad=0.)
+        for i, j in matched.items():
+            pid, hit = ids[i], boxes[j]
             d = Detection(frame=src, x1=hit[0], y1=hit[1], x2=hit[2], y2=hit[3])
             c = torso_color(img, d)
             if c is None:
                 continue
             samples.setdefault(pid, []).append(c[1:] if spec.track.chroma_only else c)
 
+    # Pre-association kit names are local cluster ids. They must not leak
+    # through as a third team for a track without a visible torso sample.
+    for entry in track.roster.values():
+        if entry.team in ("kitA", "kitB", "kitC"):
+            entry.team = "unknown"
     if len(samples) < 2:
         log("    teams: not enough torso samples to split")
         return 0.0
 
     assign, centres = cluster_teams(samples, k=spec.track.team_clusters)
     sizes = {c: sum(1 for v in assign.values() if v == c) for c in set(assign.values())}
-    ranked = sorted(sizes, key=lambda c: -sizes[c])
+    ranked = sorted(sizes, key=lambda c: (-sizes[c], tuple(centres[c])))
     naming = {c: n for c, n in zip(ranked, ["teamA", "teamB", "other"])}
     for pid, cl in assign.items():
         if pid in track.roster:
@@ -434,6 +451,10 @@ def _ball_boxes(model, image, spec: ClipSpec):
     out = []
 
     def run(crop, dx, dy):
+        if spec.detect.backend == "yolox" and not spec.track.ball_weights:
+            for x1, y1, x2, y2, c in model.boxes(crop, spec.track.ball_class, spec.track.ball_conf):
+                out.append(((x1 + dx, y1 + dy, x2 + dx, y2 + dy), c))
+            return
         res = model.predict(crop, **kw)[0]
         if res.boxes is None or not len(res.boxes):
             return
@@ -603,11 +624,12 @@ def _merge_ball(track: PlayTrack, ball, log) -> None:
 
 def _ball(spec: ClipSpec, track: PlayTrack, frames, reg, fps, offset: int, log):
     """The ball, from the sports-ball class, gated to the field and to a player."""
-    try:
+    if spec.detect.backend == "yolox" and not spec.track.ball_weights:
+        from .detect.yolox import OpenCVYoloX
+        model = OpenCVYoloX(spec.detect.weights)
+    else:
         from ultralytics import YOLO
-    except ImportError:
-        return None
-    model = YOLO(spec.track.ball_weights or spec.detect.weights)
+        model = YOLO(spec.track.ball_weights or spec.detect.weights)
     cand: dict[float, list] = {}
     players: dict[float, np.ndarray] = {}
     seen = 0
@@ -710,12 +732,31 @@ class _ByTime:
         return self._r.to_field(src, pts, height_yards=height_yards)
 
 
-def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderResult:
-    """Run one clip all the way to the two-panel video."""
-    t0 = time.time()
-    force = set(force)
+def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print, *,
+           emit_video: bool = True, max_decoded_pixels: int | None = None) -> RenderResult:
+    """Track one clip. The optional budget bounds decoded pixels held in memory."""
+    if not spec.name or Path(spec.name).name != spec.name or spec.name in (".", ".."):
+        raise ValueError("clip name must be a single directory name")
     out_dir = spec.run_dir(root)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Preserve the previous output on failure. An incomplete status prevents
+    # the export CLI from treating that older track as the result of this run.
+    status = out_dir / "status.json"
+    status.write_text(json.dumps({"state": "running"}))
+    try:
+        result = _render(spec, out_dir, set(force), log, emit_video, max_decoded_pixels)
+    except Exception as e:
+        status.write_text(json.dumps({"state": "failed", "error": str(e)}))
+        raise
+    status.write_text(json.dumps({
+        "state": "ready" if result.track is not None else "failed",
+        "problems": result.problems, "video": result.video is not None,
+    }))
+    return result
+
+
+def _render(spec, out_dir, force, log, emit_video, max_decoded_pixels):
+    t0 = time.time()
     res = RenderResult(spec=spec, out_dir=out_dir)
     log(f"  {spec.name}: {spec.title or Path(spec.video).name}")
 
@@ -726,12 +767,16 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
         res.problems.append(f"step={spec.step} is not supported by the renderer; use step 1")
         return res
 
-    frames, fps, n_src = _decode(spec, log)
+    if spec.start < 0 or (spec.stop is not None and spec.stop <= spec.start):
+        raise ValueError("invalid frame window, expected 0 <= start < stop")
+    frames, fps, n_src = _decode(spec, log, max_decoded_pixels)
     res.n_frames = len(frames)
     if not frames:
         res.problems.append("no frames decoded — check the window")
         return res
     ordered = sorted(frames)
+    if spec.snap_frame is not None and spec.snap_frame not in frames:
+        raise ValueError(f"snap frame {spec.snap_frame} was not decoded")
     any_frame = frames[ordered[0]]
     size = (any_frame.shape[1], any_frame.shape[0])
 
@@ -769,9 +814,14 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
         cuts = (-spec.detect.field_margin, field_spec.width + spec.detect.field_margin)
     boxes = {k: _on_field(v, src_reg, k, field_spec, spec.detect.field_margin, cuts)
              for k, v in boxes.items()}
+    if spec.track.full_field:
+        from .wide import suppress_nested, label_kits
+        boxes = {k: suppress_nested(v) for k, v in boxes.items()}
     res.n_boxes = sum(len(v) for v in boxes.values())
 
-    if spec.track.pre_teams:
+    if spec.track.full_field and spec.track.teams:
+        res.team_separation = label_kits(frames, boxes)
+    elif spec.track.pre_teams:
         _label_kits(spec, frames, boxes, log)
 
     by_index = {i: boxes.get(f, []) for i, f in enumerate(ordered)}
@@ -791,12 +841,17 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
         image_size=size,
         gate_yards=spec.track.gate_yards,
         max_age=spec.track.max_age,
-        min_hits=spec.track.min_hits,
+        # Require about a quarter second of independent evidence in wide
+        # shots. Short-lived pile and shadow fragments otherwise become IDs.
+        min_hits=(max(spec.track.min_hits, min(8, round(fps * .25)))
+                  if spec.track.full_field else spec.track.min_hits),
         process_noise=spec.track.process_noise,
         measurement_noise=spec.track.measurement_noise,
         smooth_window=spec.track.smooth_window,
         keep_unlabelled=spec.track.keep_unlabelled,
         team_cost=spec.track.team_cost,
+        perspective_tracking=spec.track.perspective_tracking,
+        full_field=spec.track.full_field,
     )
     out = run_pipeline(_Seq(), _ByWindowIndex(src_reg, ordered), len(ordered), cfg)
     if spec.track.stitch:
@@ -810,6 +865,10 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
                             spec.track.sideline_band)
         if n:
             log(f"    dropped {n} tracks that never moved off a sideline")
+    if not out.track.roster or not any(f.players for f in out.track.frames):
+        res.problems.append("no confirmed player tracks in the calibrated field")
+        res.seconds = time.time() - t0
+        return res
     res.track = out.track
     res.stages["track"] = "computed"
     log(f"    tracked: {len(out.track.roster)} players over {len(out.track.frames)} frames "
@@ -824,10 +883,13 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
     rects = {k: [(d.x1, d.y1, d.x2, d.y2) for d in v] for k, v in boxes.items()}
     timed = _ByTime(src_reg, fps, offset)
 
-    if spec.track.teams:
+    if spec.track.teams and not spec.track.full_field:
         res.team_separation = _teams(spec, out.track, frames, rects, src_reg, fps, offset, log)
 
     res.report = verifymod.verify(out.track, timed, rects, fps=fps, frame_offset=offset)
+    if spec.track.full_field and spec.track.teams:
+        from .wide import apply_groups
+        res.team_separation = apply_groups(out.track, res.report, boxes, res.team_separation)
 
     if spec.distance_yards:
         from .broadcast import check_markers
@@ -854,14 +916,15 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
         if res.ball is not None:
             _merge_ball(out.track, res.ball, log)
 
-    res.video = verifymod.side_by_side(
-        out_dir / "sidebyside.mp4", out.track, timed, frames, rects, field_spec,
-        fps=fps, frame_offset=offset, out_fps=spec.out_fps,
-        team_colors=TEAM_COLORS,
-        ball_seen_at=(lambda t: (res.ball.at(t) or ballmod.BallSample(t, 0, 0, "none")).measured)
-        if res.ball else None,
-    )
-    res.stages["render"] = "computed"
+    if emit_video:
+        res.video = verifymod.side_by_side(
+            out_dir / "sidebyside.mp4", out.track, timed, frames, rects, field_spec,
+            fps=fps, frame_offset=offset, out_fps=spec.out_fps,
+            team_colors=TEAM_COLORS,
+            ball_seen_at=(lambda t: (res.ball.at(t) or ballmod.BallSample(t, 0, 0, "none")).measured)
+            if res.ball else None,
+        )
+        res.stages["render"] = "computed"
 
     # Everything the render wants to complain about, written into the file rather
     # than only onto the console. devin_td registered with a fit the checks called
@@ -873,6 +936,17 @@ def render(spec: ClipSpec, root: Path = RUN_DIR, force=(), log=print) -> RenderR
     out.track.meta["render_problems"] = list(res.problems)
     out.track.meta["registration"] = registration_verdict(
         res.problems, res.stages.get("register"))
+    out.track.meta["video"] = {
+        "source_frame_start": ordered[0], "source_frame_stop": ordered[-1] + 1,
+        "source_snap_frame": offset, "snap_provided": spec.snap_frame is not None,
+        "detector": spec.detect.backend, "confidence_threshold": spec.detect.conf,
+        "perspective_tracking": spec.track.perspective_tracking,
+        "frames_checked": len(res.report.frames),
+        "reprojection_agreement": res.agreement,
+    }
+    if prop is not None:
+        out.track.meta["registration"]["anchor_frame"] = prop.anchor_frame
+        out.track.meta["registration"]["coverage"] = prop.report.coverage
     (out_dir / "track.json").write_text(json.dumps(out.track.to_json()))
     report_txt = res.report.table()
     if res.markers is not None and res.markers.samples:
@@ -932,9 +1006,10 @@ def sideline_cuts(pos_by_frame: dict[int, np.ndarray], spec: fieldmod.FieldSpec,
     the touchline keeps the plain margin, because there the gap means nothing.
     """
     n = len(pos_by_frame) or 1
-    ys = np.concatenate([p[:, 1] for p in pos_by_frame.values() if len(p)]) if pos_by_frame else np.zeros(0)
-    if not len(ys):
+    values = [p[:, 1] for p in pos_by_frame.values() if len(p)]
+    if not values:
         return (-margin, spec.width + margin)
+    ys = np.concatenate(values)
 
     def cut(edge: float, outward: int) -> float:
         # Candidate lines from well inside the paint to a little beyond it. The crowd

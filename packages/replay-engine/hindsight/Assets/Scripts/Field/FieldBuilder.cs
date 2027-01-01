@@ -7,8 +7,7 @@ namespace Hindsight.Field
     /// <summary>
     /// Builds a flat, low-poly field in code. 1 unit = 1 yard. The field spans
     /// x 0..120 (end zones 0..10 and 110..120) and z 0..53.33 (data y).
-    /// All flat geometry is batched into a few meshes; colors come from instances of
-    /// one URP Unlit material so the shader is always included in builds.
+    /// Turf and paint receive the scene's sunlight. Tracking overlays stay unlit.
     /// </summary>
     public class FieldBuilder : MonoBehaviour
     {
@@ -40,13 +39,19 @@ namespace Hindsight.Field
         [SerializeField] Color firstDownColor = new Color32(0xFF, 0xD4, 0x1F, 0xFF);
         [SerializeField] float numberFontSize = 22f;
 
+        enum Surface { Turf, Mown, Paint, Overlay }
         Material baseMaterial;
+        Shader turfShader;
+        Texture2D grain;
         Transform scrimmageLine;
         Transform firstDownLine;
 
         public void Build(Material unlit)
         {
             baseMaterial = unlit;
+            turfShader = Resources.Load<Shader>("Hindsight/Turf");
+            if (turfShader && turfShader.isSupported && !grain)
+                grain = BuildGrain();
 
             var surround = new QuadMeshBuilder();
             surround.Rect(-6f, -6f, Length + 6f, Width + 6f, SurroundY);
@@ -54,18 +59,18 @@ namespace Hindsight.Field
 
             var grass = new QuadMeshBuilder();
             grass.Rect(0f, 0f, Length, Width, GrassY);
-            AddMesh("Grass", grass, grassColor);
+            AddMesh("Grass", grass, grassColor, Surface.Mown);
 
             var endZones = new QuadMeshBuilder();
             endZones.Rect(0f, 0f, GoalLineLeft, Width, EndZoneY);
             endZones.Rect(GoalLineRight, 0f, Length, Width, EndZoneY);
             AddMesh("EndZones", endZones, endZoneColor);
 
-            AddMesh("Lines", BuildLines(), lineColor);
+            AddMesh("Lines", BuildLines(), lineColor, Surface.Paint);
             BuildNumbers();
 
-            scrimmageLine = AddMesh("LineOfScrimmage", VerticalStripe(0.25f), scrimmageColor).transform;
-            firstDownLine = AddMesh("FirstDownLine", VerticalStripe(0.25f), firstDownColor).transform;
+            scrimmageLine = AddMesh("LineOfScrimmage", VerticalStripe(0.25f), scrimmageColor, Surface.Overlay).transform;
+            firstDownLine = AddMesh("FirstDownLine", VerticalStripe(0.25f), firstDownColor, Surface.Overlay).transform;
             SetMarkers(-1f, -1f);
         }
 
@@ -152,31 +157,59 @@ namespace Hindsight.Field
             return b;
         }
 
-        GameObject AddMesh(string meshName, QuadMeshBuilder builder, Color color)
+        // Repeat one deterministic linear tile at several scales. Mipmaps average
+        // away the blades as the camera pulls back, without hashing every pixel.
+        static Texture2D BuildGrain()
+        {
+            const int size = 256;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true, true)
+            {
+                name = "Turf grain", wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear, anisoLevel = 4
+            };
+            var samples = new byte[size * size * 4];
+            new System.Random(732).NextBytes(samples);
+            texture.SetPixelData(samples, 0);
+            texture.Apply(true, true);
+            return texture;
+        }
+
+        GameObject AddMesh(string meshName, QuadMeshBuilder builder, Color color, Surface surface = Surface.Turf)
         {
             var go = new GameObject(meshName);
             go.transform.SetParent(transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = builder.ToMesh(meshName);
             var renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = MaterialFor(color);
+            renderer.sharedMaterial = MaterialFor(color, surface);
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
+            renderer.receiveShadows = grain && surface != Surface.Overlay;
             return go;
         }
 
-        readonly Dictionary<Color, Material> materials = new();
+        readonly Dictionary<(Color, Surface), Material> materials = new();
 
-        Material MaterialFor(Color color)
+        Material MaterialFor(Color color, Surface surface)
         {
-            if (materials.TryGetValue(color, out var m)) return m;
-            m = new Material(baseMaterial) { name = $"Field {ColorUtility.ToHtmlStringRGB(color)}", color = color };
-            materials[color] = m;
+            var key = (color, surface);
+            if (materials.TryGetValue(key, out var m)) return m;
+            if (grain && surface != Surface.Overlay)
+            {
+                m = new Material(turfShader);
+                m.SetTexture("_Grain", grain);
+                m.SetFloat("_Paint", surface == Surface.Paint ? 1f : 0f);
+                m.SetFloat("_Mown", surface == Surface.Mown ? 1f : 0f);
+            }
+            else m = new Material(baseMaterial);
+            m.name = $"Field {surface} {ColorUtility.ToHtmlStringRGB(color)}";
+            m.color = color;
+            materials[key] = m;
             return m;
         }
 
         void OnDestroy()
         {
             foreach (var m in materials.Values) Destroy(m);
+            if (grain) Destroy(grain);
         }
 
         /// <summary>Accumulates flat, upward-facing rectangles into one mesh.</summary>

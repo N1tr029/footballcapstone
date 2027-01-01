@@ -45,6 +45,29 @@ def test_a_perfect_recreation_agrees_completely():
     assert all(f.stray == 0 for f in rep.frames)
 
 
+def test_decoded_frame_with_zero_boxes_counts_against_agreement():
+    cam = sideline_camera(image_size=(1280, 720), height=30.0, y=-40.0)
+    track = _track(n=2, players=4)
+    boxes = _boxes_from(track, cam)
+    boxes[1] = []
+    rep = VER.verify(track, _Reg(cam), boxes, fps=10.)
+    assert rep.agreement == pytest.approx(.5)
+    assert rep.frames[1].stray == 4
+    assert rep.frames[1].matched_ids == ()
+
+
+def test_report_retains_ids_for_partial_frames_after_field_filtering():
+    cam = sideline_camera(image_size=(1280, 720), height=30.0, y=-40.0)
+    track = _track(n=2, players=4)
+    boxes = _boxes_from(track, cam)
+    del boxes[0][2]
+    del boxes[1][0]
+    report = VER.verify(track, _Reg(cam), boxes, fps=10.)
+    assert set(report.frames[0].matched_ids) == {"p0", "p1", "p3"}
+    assert set(report.frames[1].matched_ids) == {"p1", "p2", "p3"}
+    assert all(len(fc.matched_ids) == fc.on_player for fc in report.frames)
+
+
 def test_positions_shifted_off_the_players_are_caught():
     """Five yards of error puts a dot on grass, and the check must say so."""
     cam = sideline_camera(image_size=(1280, 720), height=30.0, y=-40.0)

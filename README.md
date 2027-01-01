@@ -1,73 +1,79 @@
-# Football Capstone
+# Hindsight · Football Capstone
 
-**See the play. Understand the mistake. Relive the alternative.**
+This branch contains the Windows web workspace and the original player studio.
+For the current desktop app, including tackle review and RTX support, see
+[`codex/varsity-desktop`](https://github.com/N1tr029/footballcapstone/tree/codex/varsity-desktop).
 
-Football Capstone ingests American football game data, finds the plays that
-decided the outcome, explains what went wrong in the numbers that were actually
-on the field — and then simulates what would have happened if the call had been
-different.
+Hindsight turns a short football clip into field tracks and uses recorded
+passes to compare how much space receivers could have after the throw.
 
-The flagship feature is **WHAT IF?**
+[Watch the 24-second demo](packages/replay-engine/hindsight/Studio/Hindsight.mp4) · [Inspect the player models](packages/replay-engine/hindsight/Studio/README.md) · [Read the realism notes](packages/replay-engine/hindsight/Studio/Realism.md)
 
-> 3rd & 4 on your own 38, 2:11 left, one timeout. You ran inside zone into a
-> six-man box that rotated late; the backside end crashed and you were tackled a
-> yard short. The punt gave them the ball on their 41.
->
-> *Generate What If* → Football Capstone reconstructs the game state at the
-> snap, runs the alternative call through a play-outcome model against three
-> plausible defensive responses, and shows you what the drive looks like on the
-> other side.
->
-> **+0.11 win probability. 64% chance the conversion sticks.** Labelled, every
-> frame, as a simulation.
+## Try Hindsight
 
-This is the football sibling of APEX, which does the same thing for Formula 1
-and sim racing: same pipeline shape, different sport.
+On Windows, install [uv](https://docs.astral.sh/uv/) and run this from the repository root in PowerShell.
 
----
+```powershell
+.\scripts\start-hindsight.ps1
+```
 
-## Status
+Open [Hindsight](http://127.0.0.1:8765/). The launcher prepares Python 3.11
+and the dependencies in `%LOCALAPPDATA%\Hindsight`. On first run it fetches
+the [OpenCV YOLOX-S detector](https://huggingface.co/opencv/object_detection_yolox)
+and verifies the download. Clips are processed on this PC. Press Ctrl+C
+in the server window to stop it. See [the API guide](apps/api/README.md)
+for other platforms.
 
-Four streams of five are in one tree and the data flows between them. `python -m
-pytest` at the root is **150 tests**, green.
+1. **Film analysis.** Choose **Open clip** for a continuous MP4 or MOV.
+   Hindsight starts tracking on upload. Try **11 vs 11** to run the same
+   automatic detector on a wide synthetic shot, or **Analyze clip** for
+   a six-player drill with known landmarks. Scrub the video, tap a marker
+   and jump to the fastest half-second or closest observed opponent.
+   A dashed extension shows a half-second projection for runners with
+   reliable tracking through the end of the clip. Use **Save diagram** to
+   keep a [PNG of the field](packages/replay-engine/hindsight/Studio/Movement.png)
+   or **Save JSON** for the measurements. Track IDs only apply to that clip.
+   If the field scale is uncertain, the app keeps the tracks on the video
+   and withholds yardage. Use **Mark field manually** to supply at least
+   four known field positions on the first frame.
+2. **[Pass forecast](http://127.0.0.1:8765/#forecast).** Select a recorded
+   pass, a time after release and a receiver. The model uses tracking
+   through release to estimate distance to the closest defender. The
+   bundled game was used in training. This example cannot establish
+   accuracy on a new game or estimate completion odds.
+3. **[Player studio](http://127.0.0.1:8765/studio/Player.html).**
+   Orbit the player in 3D, compare the low sun to the afternoon light
+   and scrub through the cut from the cleat camera. The browser loads
+   the original Unity mesh and motion solver output. Select **Compare
+   renders** for Blender views of the same athlete.
 
-| stream | state |
+**In view** counts tracks matched to separate detections at the current
+sample. Crowds, missed detections and cropped camera angles can hide
+players. Officials can appear, and one person may have multiple track IDs.
+The automatic [field fit](packages/tracking/AUTO_FIELD.md) can measure
+relative yards without identifying the exact yard line or direction of
+attack. The separate pass forecast needs positions for all
+22 players, their roles and recorded snap and release events. Neither
+team colors nor track IDs alone provide that information.
+
+## Implementation
+
+| Component | What it provides |
 |---|---|
-| 1 — replay & visualization | [`packages/replay-engine/hindsight`](packages/replay-engine/hindsight) — Unity 6.6 app: field, 22 players, playback, play navigator, 115 real plays. Plus the original three.js [`prototype`](packages/replay-engine/prototype) |
-| 2 — footage → tracking | [`packages/tracking`](packages/tracking) — layer 2 built and validated against real tracking; layer 1's back half built and measured in yards. A real detector on real pixels is next |
-| 3 — play model | [`packages/counterfactual`](packages/counterfactual) — outcome forecast and typed decision review, bridged to the contract in all three directions |
-| 4 — data platform | `packages/shared`, `apps/api` — **not started.** `PlayState` is unwritten, and the contracts live in the packages that produce them until it is |
-| 5 — app & product | [`apps/desktop`](apps/desktop) — **not started**, and possibly unnecessary: the Unity app may simply be the app |
+| [Workspace and API](apps/api) | Browser controls, local clip analysis, forecasts, play files and model reviews |
+| [Tracking](packages/tracking) | Detection, field calibration, camera registration and paths in yards |
+| [Counterfactual model](packages/counterfactual) | Projected positions at a chosen horizon and comparisons for eligible receivers |
+| [Anonymous movement model](packages/counterfactual/MOTION.md) | Half-second projections for sufficiently visible tracks without player labels |
+| [Hindsight in Unity](packages/replay-engine/hindsight) | Tracked movement, original skinned players, equipment, field and cameras |
 
-The join is data flow, not co-location. On a real play out of the Unity app:
-
-```
-hindsight play JSON ─▶ PlayTrack ─▶ layer 2 derives possession, blocks, tackles
-                                 ─▶ feature rows in the model's own frame
-                                 ─▶ the committed regressors
-                                 ─▶ simulated PlayTrack
-                                 ─▶ back to hindsight play JSON, labelled SIMULATED
-```
-
-Every arrow is a test, and they run against the real artefacts — Jeremy's 115
-committed plays and Landon's fitted `coordinate_model.joblib` — not against fixtures
-built to agree with them.
-
-The two conversions that can fail silently are both pinned by round-trip tests, and
-both were mutation-checked: drop the coordinate mirror and the feature round trip
-reports a 57-yard error; drop the angle reflection and five real plays fail. Neither
-is cosmetic — the Unity app's angles are compass bearings (0 = +y, clockwise) and the
-contract's are mathematical (0 = +x), so a careless rename rotates every player while
-the play still animates perfectly smoothly.
-
-**Not done, and worth saying plainly:** there is no win-probability model, so the
-headline "+0.11 win probability" below is an aspiration, not an output. The play
-model reports a distribution over calls; `expected_value` and `win_prob_delta` are
-`null` with an assumption attached saying why.
+Tests run against exported plays and the fitted model. They cover coordinate
+conversions, release timing, the input to the predictor and the API.
+Win probability remains a research goal. The corresponding model fields
+are currently null.
 
 ---
 
-## The pipeline
+## Longer-term pipeline
 
 1. **Ingest** — play-by-play and (where available) player tracking for a game.
 2. **Game engine** — derive drives, series, personnel, field position and a
@@ -123,14 +129,21 @@ tests/
 
 ---
 
-## Run it
+## Tests
 
 ```bash
+python -m pip install -r apps/api/requirements-workspace.txt
 python -m pytest
 ```
 
-Both Python packages, from a bare checkout — `pytest.ini` puts them on the path, so
-nothing needs installing first. Each also runs on its own.
+Run from the repo root. The package directories are on the test path via
+`pytest.ini`. Some tests need local footage, detector weights or a generated
+[drill reference](packages/replay-engine/hindsight/Studio/README.md#pursuit-drill-and-demo).
+Use `python -m pytest -rs` to see which optional inputs are missing.
+With Chrome, Node.js and Playwright installed, start the workspace.
+Run `node scripts/check-workspace.cjs` to exercise the film, export,
+pass and 3D workflows at desktop and phone widths. This check needs WebGL 2.
+Set `HINDSIGHT_SCREENSHOTS` to an output directory for screenshots.
 
 ### Watch a game, and what the model would have done instead
 

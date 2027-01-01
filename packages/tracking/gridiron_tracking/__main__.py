@@ -38,7 +38,8 @@ def _render(args) -> int:
     results = []
     for spec in specs:
         try:
-            results.append(render(spec, root=args.out, force=args.force or ()))
+            results.append(render(spec, root=args.out, force=args.force or (),
+                                  emit_video=not args.no_video))
         except Exception as e:  # noqa: BLE001 - one bad clip must not stop the sweep
             print(f"  {spec.name}: FAILED — {type(e).__name__}: {e}", file=sys.stderr)
             if args.raise_errors:
@@ -60,7 +61,7 @@ def _render(args) -> int:
                   f"{(len(r.track.roster) if r.track else 0):>6}"
                   f"{(r.n_boxes / r.n_frames if r.n_frames else 0):>9.1f}"
                   f"  {'; '.join(r.problems)[:60]}")
-    return 0
+    return int(len(results) != len(specs) or any(r.track is None for r in results))
 
 
 def _clips(args) -> int:
@@ -82,6 +83,14 @@ def _add(args) -> int:
         name=args.name, video=args.video, start=args.start, stop=args.stop,
         snap_frame=args.snap_frame, title=args.title or "",
     )
+    if args.yolox is not None:
+        if not args.yolox.is_file():
+            print(f"missing local YOLOX-S weights at {args.yolox}", file=sys.stderr)
+            return 1
+        spec.detect.backend = "yolox"
+        spec.detect.weights = str(args.yolox.resolve())
+    if args.players_only:
+        spec.track.ball = False
     p = spec.save(args.spec_dir)
     print(f"wrote {p} — edit it, then `render {args.name}`")
     return 0
@@ -128,8 +137,13 @@ def _unity(args) -> int:
             except Exception as e:  # noqa: BLE001
                 skipped.append((path.name, f"{type(e).__name__}: {e}"))
 
+    exported = 0
     for i, name in enumerate(names):
         track_path = args.runs / name / "track.json"
+        status = track_path.with_name("status.json")
+        if status.is_file() and json.loads(status.read_text()).get("state") != "ready":
+            skipped.append((name, f"latest analysis is incomplete — run `render {name}` first"))
+            continue
         if not track_path.exists():
             skipped.append((name, f"no track.json — run `render {name}` first"))
             continue
@@ -167,12 +181,13 @@ def _unity(args) -> int:
         track.meta.setdefault("gameClock", "--:--")
 
         path = hindsight.write_play(out, track)
+        exported += 1
         tracks.append(track)
         flag = "" if v.ok else f"  [contract: {'; '.join(v.problems)}]"
         print(f"  {' ':<18} {len(track.frames):>4} frames  {len(track.roster):>3} players"
               f"  -> {path.name}{flag}")
 
-    if not tracks:
+    if not exported:
         print("nothing written", file=sys.stderr)
         for name, why in skipped:
             print(f"  {name}: {why}", file=sys.stderr)
@@ -213,7 +228,7 @@ def _calframe(args) -> int:
 
     spec = ClipSpec.load(args.clip, args.spec_dir)
     frame = args.frame if args.frame is not None else (spec.snap_frame or spec.start)
-    if not (spec.start <= frame <= (spec.stop or frame)):
+    if frame < spec.start or (spec.stop is not None and frame >= spec.stop):
         print(f"frame {frame} is outside {args.clip}'s window "
               f"[{spec.start}:{spec.stop}] — the registration has to come from a "
               f"frame that gets decoded", file=sys.stderr)
@@ -267,21 +282,65 @@ def _pin(args) -> int:
 
     spec = ClipSpec.load(args.clip, args.spec_dir)
     payload = json.loads(Path(args.points).read_text())
-    points = payload.get("points") or []
+    points = payload.get("points") if isinstance(payload, dict) else None
+    if not isinstance(points, list):
+        print("expected a calibration JSON object with a points list", file=sys.stderr)
+        return 1
     if len(points) < 4:
         print(f"{args.points} has {len(points)} points; a homography needs at least "
               f"4, and 6 well-spread ones is the number that behaves", file=sys.stderr)
         return 1
 
-    field_xy = np.array([p["field"] for p in points], dtype=float)
-    image_xy = np.array([p["pixel"] for p in points], dtype=float)
+    # Studio and the upload API use frame fractions. The original browser
+    # calibrator stores image pixels. Both are top-left origin.
+    normalized = all(isinstance(p, dict) and {"x", "y", "u", "v"} <= p.keys()
+                     for p in points)
+    try:
+        if normalized:
+            field_xy = np.array([[p["x"], p["y"]] for p in points], dtype=float)
+            image_xy = np.array([[p["u"], p["v"]] for p in points], dtype=float)
+        else:
+            field_xy = np.array([p["field"] for p in points], dtype=float)
+            image_xy = np.array([p["pixel"] for p in points], dtype=float)
+    except (ValueError, TypeError, KeyError):
+        print("expected field/pixel pairs or normalized x, y, u, v points", file=sys.stderr)
+        return 1
+    for xy in (field_xy, image_xy):
+        if xy.shape != (len(points), 2) or not np.isfinite(xy).all():
+            print("each landmark needs two finite field and image coordinates", file=sys.stderr)
+            return 1
+    if normalized and ((image_xy < 0) | (image_xy > 1)).any():
+        print("normalized image coordinates must be between 0 and 1", file=sys.stderr)
+        return 1
     if len(set(map(tuple, field_xy))) != len(field_xy):
         print("two points name the same place on the field", file=sys.stderr)
         return 1
 
-    h = Homography.fit(field_xy, image_xy, threshold_px=args.threshold)
+    if len(set(map(tuple, image_xy))) != len(image_xy) or any(
+            np.linalg.matrix_rank(xy - xy.mean(axis=0)) < 2 for xy in (field_xy, image_xy)):
+        print("landmarks must span distinct positions in two dimensions", file=sys.stderr)
+        return 1
 
-    frame = args.frame if args.frame is not None else (spec.snap_frame or spec.start)
+    if normalized:
+        spec.snap_frame = payload.get("snap_frame", spec.snap_frame)
+        spec.register.propagate = payload.get("propagate", spec.register.propagate)
+        spec.register.level = payload.get("level", spec.register.level)
+        if not isinstance(spec.register.propagate, bool) or spec.register.level not in (
+                None, "nfl", "college", "high_school", "ncaa", "hs", "nfhs"):
+            print("invalid calibration level or propagation setting", file=sys.stderr)
+            return 1
+
+    def in_window(n):
+        return type(n) is int and n >= spec.start and (spec.stop is None or n < spec.stop)
+
+    if spec.snap_frame is not None and not in_window(spec.snap_frame):
+        print(f"snap frame {spec.snap_frame} is outside {args.clip}'s window", file=sys.stderr)
+        return 1
+    frame = args.frame if args.frame is not None else payload.get(
+        "frame", spec.snap_frame or spec.start)
+    if not in_window(frame):
+        print(f"frame {frame} is outside {args.clip}'s window", file=sys.stderr)
+        return 1
     cap = cv2.VideoCapture(spec.video)
     img, i = None, 0
     while i <= frame:
@@ -296,6 +355,12 @@ def _pin(args) -> int:
         print(f"could not read frame {frame} to check the fit against", file=sys.stderr)
         return 1
 
+    if normalized:
+        image_xy *= [img.shape[1], img.shape[0]]
+    h = Homography.fit(field_xy, image_xy, threshold_px=args.threshold)
+    if not np.isfinite(h.H).all() or np.linalg.matrix_rank(h.H) != 3:
+        print("landmarks did not determine an invertible field map", file=sys.stderr)
+        return 1
     level = spec.register.level or "nfl"
     field_spec = SPECS.get({"college": "ncaa", "high_school": "hs"}.get(level, level),
                            SPECS["nfl"])
@@ -408,6 +473,7 @@ def main(argv=None) -> int:
     r.add_argument("--force", nargs="*", choices=["detect", "register"],
                    help="re-run a cached stage")
     r.add_argument("--raise-errors", action="store_true")
+    r.add_argument("--no-video", action="store_true", help="write only tracking data and quality reports")
     r.set_defaults(fn=_render)
 
     c = sub.add_parser("clips", help="list the registered clips")
@@ -420,6 +486,8 @@ def main(argv=None) -> int:
     a.add_argument("--stop", type=int, default=None)
     a.add_argument("--snap-frame", type=int, default=None)
     a.add_argument("--title", default="")
+    a.add_argument("--yolox", type=Path, help="use a local OpenCV Zoo YOLOX-S ONNX file")
+    a.add_argument("--players-only", action="store_true", help="skip sports-ball detection")
     a.set_defaults(fn=_add)
 
     u = sub.add_parser("unity", help="write rendered clips where the Unity app reads them")
@@ -445,7 +513,7 @@ def main(argv=None) -> int:
 
     pn = sub.add_parser("pin", help="turn calibrator clicks into a checked registration")
     pn.add_argument("clip")
-    pn.add_argument("points", help="the JSON the calibrator's Copy button gives you")
+    pn.add_argument("points", help="calibrator pixel pairs or normalized Studio calibration JSON")
     pn.add_argument("--frame", type=int, default=None)
     pn.add_argument("--threshold", type=float, default=3.0)
     pn.add_argument("--force", action="store_true",

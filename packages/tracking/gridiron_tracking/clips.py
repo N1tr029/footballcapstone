@@ -67,6 +67,9 @@ class DetectSpec:
     inference finds the same player twice wherever crops overlap; this is what removes
     the duplicate rather than letting it become a second track."""
 
+    backend: str = "ultralytics"
+    """Select 'yolox' to run local OpenCV Zoo YOLOX-S weights on the CPU."""
+
 
 @dataclass
 class RegisterSpec:
@@ -158,6 +161,12 @@ class TrackSpec:
     """Cluster jersey colour before tracking as well as after, so the tracker can use it
     to tell two crossing players apart."""
 
+    perspective_tracking: bool = True
+    """Account for detector foot jitter along the camera's viewing direction.
+
+    Set false to compare against the fixed field-space measurement model.
+    """
+
     stitch: bool = True
     """Rejoin tracks that are one player, after the play. See
     :mod:`~gridiron_tracking.stitch`; the online tracker cannot do this and parameter
@@ -205,6 +214,9 @@ class TrackSpec:
     ball_class: int = 32
     """Class index to keep. 32 is COCO's sports ball; a detector fine-tuned by
     ``train-ball`` has one class and it is 0."""
+
+    full_field: bool = False
+    """Wide-shot person tracking with guarded jersey votes and no roster padding."""
 
 
 @dataclass
@@ -301,7 +313,18 @@ class ClipSpec:
         names its own inputs and inherits the ones before it, so editing the tracker
         re-tracks without re-detecting, and editing the detector re-does both.
         """
-        parts: list[Any] = [self.video, self.start, self.stop, self.step]
+        def fingerprint(filename):
+            path = Path(filename)
+            if not path.is_file():
+                return str(filename)
+            stat = path.stat()
+            return str(path.resolve()), stat.st_size, stat.st_mtime_ns
+
+        parts: list[Any] = [fingerprint(self.video), self.start, self.stop, self.step]
+        if stage in ("detect", "track", "verify"):
+            parts.append(fingerprint(self.detect.weights))
+            if self.track.full_field:
+                parts.append("wide-dense-crop-v1")
         if stage in ("detect", "register", "track", "verify"):
             parts.append(asdict(self.detect) if stage != "register" else None)
         if stage in ("register", "track", "verify"):

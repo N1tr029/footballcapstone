@@ -72,3 +72,30 @@ def test_chains_three_fragments_into_one():
     })
     rep = stitch(t)
     assert rep.merged == 2 and len(t.roster) == 1, "a chain must collapse to one player"
+    np.testing.assert_allclose([gap for _, _, gap, _ in rep.joins], [.5, .5])
+
+
+def test_ambiguous_fragments_are_left_separate():
+    t = _track({
+        "a": _line(0., 6, 10., 20., 5., 0.),
+        "b": _line(1., 6, 15., 20., 5., 0.),
+        "c": _line(1., 6, 15., 20.5, 5., 0.),
+    })
+    assert stitch(t).merged == 0
+
+
+def test_matching_positions_with_a_different_kit_are_left_separate():
+    t = _track({
+        "a": _line(0., 6, 10., 20., 5., 0.),
+        "b": _line(1., 6, 15., 20., 5., 0.),
+    })
+    t.roster["b"].team = "teamB"
+    assert stitch(t).merged == 0
+
+
+def test_reverse_motion_rejects_an_unrelated_runner_at_the_predicted_position():
+    t = _track({
+        "a": _line(0., 6, 10., 20., 8., 0.),
+        "b": _line(.7, 6, 15.6, 20., -8., 0.),
+    })
+    assert stitch(t).merged == 0

@@ -6,29 +6,100 @@ coordinates out, plus an honest account of how much of it to believe.
 Output is the shared `PlayTrack` that `packages/replay-engine` already draws, so
 anything this produces animates without translation.
 
-## Two layers, and only one of them needs video
+## Local video analysis
 
-**Layer 1 — coordinates.** Video in, x/y/s/a/dir/o per player per frame. Hard,
-uncertain, and blocked on real footage.
+For a file upload without camera settings use **Open clip** in the
+[Hindsight workspace](../../README.md#try-hindsight). Its [local field
+estimator](AUTO_FIELD.md) reads yard lines and hash marks. If it cannot
+recover a reliable scale, the workspace shows tracks on the video only.
+The commands below cover the separate command-line workflow.
 
-**Layer 2 — what happened.** Who had the ball, who hit whom, who blocked whom, who
-went around whom, when each player could plausibly see the ball. Once you have
-twenty-two trajectories this is *geometry over the coordinates*, not computer vision —
-so it is built, validated against real public tracking, and will inherit layer 1's
-output for free when it lands.
+Run these commands from `packages/tracking` with Python 3.11 or newer. This path
+uses OpenCV on CPU and a calibrated camera. After installing the dependencies and
+model it runs offline without API credentials. Ultralytics and automatic vision
+registration remain separate options for existing specs.
 
-Getting these the wrong way round — trying to spot a tackle in pixels — is how this
-kind of project runs out of semester.
+Download the [Apache-2.0 OpenCV Zoo YOLOX-S model](https://huggingface.co/opencv/object_detection_yolox)
+outside the repository. In PowerShell, verify the November 2022 ONNX export before
+using it.
 
-## Status
+```powershell
+python -m pip install -e ".[video]"
+$model = Join-Path $env:TEMP "object_detection_yolox_2022nov.onnx"
+$url = "https://huggingface.co/opencv/object_detection_yolox/resolve/main/object_detection_yolox_2022nov.onnx"
+Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $model
+if ((Get-FileHash -Algorithm SHA256 $model).Hash -ne "C5C2D13E59AE883E6AF3B45DAEA64AF4833A4951C92D116EC270D9DDBE998063") {
+    throw "Unexpected YOLOX-S model checksum"
+}
+```
 
-Layer 2 is built and validated against real tracking. Layer 1's back half is built
-and measured: registration, field-space tracking, resampling, kinematics, orientation,
-export, and the benchmark that scores it in yards. Layer 1's front half — a real
-detector on real pixels — is next, and nothing here has yet seen a photograph.
+The Studio drill is a synthetic six-player test. Its fixed camera has a supplied
+calibration, and the close crop shows too few yard lines for the paint check.
+The `--force` flag below applies only to this known camera.
 
-Everything here runs on `numpy scipy pandas pyarrow` alone. OpenCV and ultralytics
-are optional extras, needed only once real video is involved.
+```powershell
+python -m gridiron_tracking add drill ../replay-engine/hindsight/Studio/Drill.mp4 --yolox $model --players-only
+python -m gridiron_tracking pin drill ../replay-engine/hindsight/Studio/Calibration.json --force
+python -m gridiron_tracking render drill --no-video
+```
+
+For game footage, use a short continuous shot. Set `--start`, `--stop` (exclusive)
+and `--snap-frame` in source frames when adding the clip. Use `calframe` to extract
+the frame to mark, then `pin` with the same `--frame` and omit `--force`. Mark at
+least four well-spread field landmarks. The original calibrator stores field and
+pixel pairs. Studio accepts `x,y` in field yards and `u,v` as fractions of image
+width and height measured from the top left. Keep `propagate` enabled for pans.
+
+The analysis writes `data/runs/<name>/track.json`, `report.txt`, `spec.json` and
+`status.json`. Read results only when the latest status is `ready`. A failed
+rerun can leave the previous successful track on disk. The CLI returns a nonzero
+status when analysis fails or no players are confirmed. Python callers can use
+`render(spec, emit_video=False, max_decoded_pixels=...)` to limit the cumulative
+number of decoded image pixels retained for a clip.
+
+The report checks how often a track projects back onto a unique detection. A
+high score can coexist with incorrect yardage or identity changes. Inspect the
+field alignment and track count as well. This COCO model detects people, including
+officials. It cannot read jersey numbers. The example skips ball detection because
+the generic sports-ball class is unreliable for football.
+
+### Camera angle and occlusion checks
+
+On a low-angle shot, a small change in where the detector puts the bottom of a
+box can move the projected feet several yards in depth. The video pipeline
+estimates this uncertainty separately for each person from the field map.
+It can recover a confirmed ID across one missed frame if the top of the box
+stays consistent, there is a unique candidate in both directions, and any
+known kit labels agree. The later stitching pass checks motion in both
+directions and leaves ambiguous pairs separate. A visible jersey contributes
+at most one team vote per frame.
+
+The following local comparison used the same cached YOLOX-S detections at a
+0.25 confidence threshold, without ball tracking. The columns show the original
+and updated pipeline side by side. Matched and duplicate counts are means per
+10 Hz output sample.
+
+| Clip and settings | Confirmed IDs before stitching | Final IDs | Exclusive box agreement | Matched | Duplicate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| UVA, no kit hints | 44 → 35 | 38 → 34 | 71.84% → 78.93% | 12.33 → 12.28 | 2.39 → 1.19 |
+| UVA, kit hints with cost 2 | 44 → 38 | 40 → 37 | 73.48% → 77.27% | 12.39 → 12.28 | 2.11 → 1.61 |
+| Studio drill, kit hints with cost 2 | 6 → 6 | 6 → 6 | 90.83% → 91.67% | 5.45 → 5.50 | 0 → 0 |
+
+The [CC0 UVA film by John Dudley](https://commons.wikimedia.org/wiki/File:UVA_Football_Game_1950s.webm)
+test used source frames 3350–3410 inclusive at 17 fps. Its provisional NCAA
+field map used the visible end-zone geometry in frame 3400, with propagation on
+and paint refinement off. The faded turf prevented the standard paint check.
+The frame window contains only part of the field, and the film has no labeled
+identities or reference yardage. Fewer duplicates account for most of the
+agreement gain. The number of exclusive matches decreased slightly, and IDs
+still fragment. The Studio test used its supplied fixed camera and 48 frames
+at 24 fps. Both versions found two groups of three. Neither test used player
+coordinates as input.
+
+For a controlled comparison on a new clip, toggle `track.perspective_tracking`
+in the saved clip spec and run `render` again. Both settings use the new
+conservative stitching rules, so setting it to false isolates the camera
+weighting change. That setting produced 42 final IDs on both UVA runs.
 
 ## Run it
 

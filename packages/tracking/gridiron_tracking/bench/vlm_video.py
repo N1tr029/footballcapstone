@@ -144,11 +144,7 @@ def _is_transient(msg: str) -> bool:
 
 
 def _client(api_key: str | None = None, timeout_ms: int = 600_000):
-    try:
-        from google import genai
-    except ImportError as e:  # pragma: no cover
-        raise ImportError("needs the Gemini SDK: pip install google-genai") from e
-    if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
+    if not (api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
         from ..config import load_env
         load_env()
     key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
@@ -157,7 +153,11 @@ def _client(api_key: str | None = None, timeout_ms: int = 600_000):
             "no Gemini key — set GEMINI_API_KEY in .env or the environment "
             "(get one at aistudio.google.com/apikey)"
         )
-    from google.genai import types
+    try:
+        from google import genai
+        from google.genai import types
+    except ImportError as e:  # pragma: no cover
+        raise ImportError("needs the Gemini SDK: pip install google-genai") from e
     # A long clip plus a large structured answer takes minutes; the default timeout
     # closes the connection first and it surfaces as "Server disconnected".
     return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=timeout_ms))
@@ -218,8 +218,8 @@ def run(
         out.error = "pydantic is required"
         return out
     try:
-        from google.genai import types
         client = _client(api_key)
+        from google.genai import types
         f = _upload(client, video)
     except Exception as e:  # noqa: BLE001 — reported, never swallowed
         out.error = f"{type(e).__name__}: {e}"

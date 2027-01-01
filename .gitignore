@@ -37,6 +37,11 @@ data/**
 # Model weights
 *.pt
 
+# Blender generates these authoring files from the Studio scripts.
+/packages/replay-engine/hindsight/Studio/Cut.blend
+/packages/replay-engine/hindsight/Studio/Varsity.blend
+/packages/replay-engine/hindsight/Studio/*.blend[0-9]*
+
 # Coverage
 .coverage
 htmlcov/

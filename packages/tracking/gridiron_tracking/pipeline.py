@@ -54,6 +54,11 @@ class PipelineConfig:
     """Emit tracks the detector could not name. Off, the output is cleaner and the
     coverage figure is a lie."""
 
+    perspective_tracking: bool = False
+    """Enabled for video by TrackSpec. Coordinate-only benchmarks keep their noise model."""
+
+    full_field: bool = False
+
 
 @dataclass
 class PipelineResult:
@@ -91,6 +96,7 @@ def run(
         measurement_noise=config.measurement_noise,
         oracle_association=config.oracle_association,
         team_cost=config.team_cost,
+        full_field=config.full_field,
     )
 
     n_detections = 0
@@ -101,6 +107,7 @@ def run(
         dets: list[Detection] = detector.detect(i, image)
         n_detections += len(dets)
         if registration.at(i) is None:
+            tracker.update(i, np.empty((0, 2)))
             continue
         frames_registered += 1
         if not dets:
@@ -108,7 +115,8 @@ def run(
             continue
 
         pts, labels, teams = _project(dets, registration, i, config.image_size)
-        tracker.update(i, pts, labels=labels, teams=teams)
+        evidence = _body_evidence(dets, registration, i) if config.perspective_tracking else None
+        tracker.update(i, pts, labels=labels, teams=teams, body_evidence=evidence)
 
     kept = tracker.confirmed()
     track = _assemble(kept, config, n_frames)
@@ -146,15 +154,44 @@ def _project(dets: list[Detection], registration, frame: int, image_size):
     return pts, [d.label for d in dets], [d.team for d in dets]
 
 
+def _body_evidence(dets, registration, frame):
+    """Measure how uncertain each box bottom is in yards, and where its top points.
+
+    In a shallow view, a few vertical pixels can correspond to several yards
+    of depth while a similar horizontal shift is a fraction of a yard. Estimate
+    the local vertical derivative at the foot using a central difference. The
+    projected top is a consistency check across adjacent frames of a pan only.
+    It is never used as a player's location.
+    """
+    indices = [i for i, d in enumerate(dets) if d.kind == "body" and d.height > 0]
+    if not indices:
+        return None
+    feet = np.array([dets[i].bottom_center for i in indices])
+    heights = np.array([dets[i].height for i in indices])
+    tops = feet - np.column_stack((np.zeros(len(indices)), heights))
+    sample = np.vstack((feet + [0, 1], feet - [0, 1], tops))
+    plus, minus, top = np.split(registration.to_field(frame, sample, height_yards=0.), 3)
+    # A tenth of the apparent height is a working estimate for a partly
+    # hidden foot. Bound the effect near the horizon and discard invalid rays.
+    delta = (plus - minus) * (.5 * np.maximum(1., heights * .10))[:, None]
+    delta[~np.isfinite(delta).all(axis=1)] = 0.
+    delta /= np.maximum(1., np.linalg.norm(delta, axis=1) / 1.5)[:, None]
+    errors = np.zeros((len(dets), 2))
+    top_rays = np.full((len(dets), 2), np.nan)
+    errors[indices], top_rays[indices] = delta, top
+    return errors, top_rays
+
+
 def _assemble(tracks, config: PipelineConfig, n_frames: int) -> PlayTrack:
     """Tracks to contract frames: resample, smooth, differentiate, orient."""
     dt_in = 1.0 / config.fps
-    out_dt = 1.0 / config.out_rate
-
-    # The output clock, relative to the snap, covering the whole play.
+    # Align the sample clock to the snap, including when the first frame
+    # is a fractional number of output ticks before the snap.
     t_start = (0 - config.snap_frame) * dt_in
     t_end = (n_frames - 1 - config.snap_frame) * dt_in
-    grid = np.round(np.arange(t_start, t_end + 1e-9, out_dt), 3)
+    first = int(np.ceil(t_start * config.out_rate - 1e-9))
+    last = int(np.floor(t_end * config.out_rate + 1e-9))
+    grid = np.round(np.arange(first, last + 1) / config.out_rate, 3)
 
     frames: dict[float, TrackingFrame] = {t: TrackingFrame(t=float(t)) for t in grid}
     roster: dict[str, RosterEntry] = {}
@@ -190,6 +227,10 @@ def _assemble(tracks, config: PipelineConfig, n_frames: int) -> PlayTrack:
 
         roster[pid] = RosterEntry(id=pid, team=team or "unknown", label=pid)
         for j, t in enumerate(t_out):
+            if config.full_field and np.min(np.abs(obs_t - t)) > .10001:
+                # Re-association can keep the ID without fabricating a
+                # position through a long stretch of hidden footage.
+                continue
             tf = frames.get(round(float(t), 3))
             if tf is None:
                 continue

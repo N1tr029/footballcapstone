@@ -111,48 +111,46 @@ class PropagatedRegistration:
         ``source`` is a :class:`~gridiron_tracking.video.VideoSource`.
         """
         cv2 = _cv2()
-        prev_gray = None
-        prev_idx = None
-        # warp[n] takes a point in frame n back into the anchor frame's pixels.
-        to_anchor = np.eye(3)
-
-        self.report = PropagationReport(total=0)
-
-        for i, img in source.frames(start, stop, step):
+        self._H.clear()
+        self.report = PropagationReport()
+        anchor = self.anchor_frame
+        earlier = []
+        stream = iter(source.frames(start, stop, step))
+        for i, img in stream:
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            self.report.total += 1
+            if i == anchor:
+                anchor_gray = gray
+                break
+            earlier.append((i, gray))
+        else:
+            raise ValueError(f"registration frame {anchor} was not decoded")
 
-            if prev_gray is None:
-                prev_gray, prev_idx = gray, i
-                self._H[i] = self.base.H.copy()
-                self.report.registered += 1
-                self.report.hops.append(HopQuality(i, 0, 0, True, "anchor"))
-                continue
-
-            step_H, q = self._hop(prev_gray, gray, i)
-            if step_H is None:
+        # The calibration belongs to one specific image, often mid-clip.
+        # Carry that map backwards to the start and forwards to the end.
+        self._H[anchor] = self.base.H.copy()
+        self.report.hops.append(HopQuality(anchor, 0, 0, True, "anchor"))
+        later = ((i, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)) for i, img in stream)
+        for direction in (reversed(earlier), later):
+            prev_idx, prev_gray = anchor, anchor_gray
+            for i, gray in direction:
+                step_H, q = self._hop(prev_gray, gray, i, prev_idx)
                 self.report.hops.append(q)
-                prev_gray = gray
-                continue
+                if step_H is None:
+                    # The next optical flow must start from a registered image.
+                    continue
+                H_i = step_H @ self._H[prev_idx]
+                if abs(H_i[2, 2]) > 1e-12:
+                    H_i /= H_i[2, 2]
+                self._H[i] = H_i
+                prev_gray, prev_idx = gray, i
+            earlier.clear()
 
-            # step_H maps previous-frame points to current-frame points. To send a
-            # current-frame point back to the anchor we need the inverse, composed
-            # onto whatever already took the previous frame there.
-            to_anchor = to_anchor @ np.linalg.inv(step_H)
-
-            # base.H is field -> anchor pixels; to_anchor is current -> anchor.
-            # So field -> current is inv(to_anchor) @ base.H.
-            H_i = np.linalg.inv(to_anchor) @ self.base.H
-            if abs(H_i[2, 2]) > 1e-12:
-                H_i = H_i / H_i[2, 2]
-            self._H[i] = H_i
-            self.report.registered += 1
-            self.report.hops.append(q)
-            prev_gray, prev_idx = gray, i
-
+        self.report.hops.sort(key=lambda q: q.frame)
+        self.report.registered = len(self._H)
+        self.report.total = len(self.report.hops)
         return self.report
 
-    def _hop(self, prev_gray, gray, idx: int):
+    def _hop(self, prev_gray, gray, idx: int, prev_idx: int):
         cv2 = _cv2()
         h, w = prev_gray.shape[:2]
 
@@ -161,7 +159,7 @@ class PropagatedRegistration:
         # of useless corners.
         mask = np.zeros((h, w), np.uint8)
         mask[int(h * self.horizon_frac):, :] = 255
-        for (x1, y1, x2, y2) in self.mask_boxes.get(idx, []):
+        for (x1, y1, x2, y2) in self.mask_boxes.get(prev_idx, []):
             cv2.rectangle(mask, (int(x1) - 6, int(y1) - 6), (int(x2) + 6, int(y2) + 6), 0, -1)
 
         p0 = cv2.goodFeaturesToTrack(

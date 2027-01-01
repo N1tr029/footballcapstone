@@ -63,6 +63,10 @@ class FrameCheck:
     detections: int = 0
     tracked: int = 0
     worst_px: float = 0.0
+    # Keep the actual exclusive assignments after the field and bench
+    # filters. Raw detector boxes cannot reproduce this set downstream.
+    matched_ids: tuple[str, ...] = ()
+    matched_boxes: dict[str, int] = dc_field(default_factory=dict)
 
     @property
     def agreement(self) -> float:
@@ -235,7 +239,7 @@ def verify(
     for f in track.frames:
         src = int(round(f.t * fps)) + frame_offset
         boxes = boxes_by_frame.get(src)
-        if not boxes:
+        if boxes is None:
             continue
 
         ids = list(f.players.keys())
@@ -248,6 +252,8 @@ def verify(
 
         fc = FrameCheck(t=f.t, frame_index=src, detections=len(boxes), tracked=len(ids))
         matched, duplicate, stray = assign(px, boxes, pad)
+        fc.matched_ids = tuple(ids[i] for i in matched)
+        fc.matched_boxes = {ids[i]: j for i, j in matched.items()}
 
         for i, pid in enumerate(ids):
             pc = rep.players.setdefault(pid, PlayerCheck(player_id=pid))
@@ -322,6 +328,8 @@ def side_by_side(
     SEP = PANEL_RULE_PX
     vw = cv2.VideoWriter(str(out_path), cv2.VideoWriter_fourcc(*"mp4v"), out_fps,
                          (fw, fh * 2 + SEP))
+    if not vw.isOpened():
+        raise RuntimeError(f"could not open video writer for {out_path}")
     rule = np.full((SEP, fw, 3), (60, 60, 60), np.uint8)
 
     PADP = 30
@@ -382,7 +390,7 @@ def side_by_side(
                 cv2.rectangle(left, (int(b[0]), int(b[1])), (int(b[2]), int(b[3])), (70, 70, 70), 1)
 
             h = registration.at(src) if hasattr(registration, "at") else None
-            on = off = 0
+            on = off = dupes = 0
             if h is not None and f.players:
                 ids = list(f.players)
                 px = np.atleast_2d(h.to_image([[f.players[i].x, f.players[i].y] for i in ids]))

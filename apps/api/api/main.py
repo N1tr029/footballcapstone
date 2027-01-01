@@ -16,7 +16,10 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
+from .forecast import forecast_router
+from .video import router as video_router
 from .schema import SCHEMA_VERSION, GameList, GameSummary, PlayDetail, PlayIndex
 from .store import REPO_ROOT, PlayStore
 
@@ -35,6 +38,34 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "P
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 store = PlayStore()
+app.include_router(video_router)
+app.include_router(forecast_router(store))
+studio = REPO_ROOT / "packages" / "replay-engine" / "hindsight" / "Studio"
+workspace = REPO_ROOT / "apps" / "api" / "workspace"
+
+
+@app.get("/", include_in_schema=False)
+def analysis_workspace():
+    return FileResponse(workspace / "index.html")
+
+
+@app.get("/studio/{filename}", include_in_schema=False)
+def player_studio(filename: str):
+    # Only publish the preview assets. Keep the authoring files private.
+    if filename in {"Varsity.bytes", "Folds.bytes", "Leather.bytes", "Digits.png"}:
+        asset = studio.parent / "Assets" / "Resources" / "Hindsight" / filename
+        if asset.is_file():
+            return FileResponse(asset)
+    if filename not in {"Drill.mp4", "Scrimmage.mp4", "Calibration.json", "Cut.mp4", "Cut.png", "Stride.mp4",
+                        "Detail.png", "Block.png", "Daylight.png", "Compare.html", "Realism.md",
+                        "Player.html", "player.js", "model.js", "field.js", "Cut.bin",
+                        "Afternoon.jpg", "Sunset.jpg", "Hindsight.mp4",
+                        "Carry.png", "Pass.png", "Line.png", "Sprint.png"} or not (studio / filename).is_file():
+        raise HTTPException(404, "Studio preview unavailable")
+    return FileResponse(studio / filename)
+
+
+app.mount("/workspace", StaticFiles(directory=str(workspace), check_dir=False), name="workspace")
 
 
 def _index(game_id: Optional[int]) -> PlayIndex:

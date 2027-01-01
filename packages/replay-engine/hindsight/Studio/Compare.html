@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hindsight · The outside plant</title>
+<style>
+  *{box-sizing:border-box}
+  :root{color-scheme:dark;--gold:#ffd164;--edge:#36424d;--muted:#b2c0ca}
+  body{margin:0;background:#0d1319;color:#f6f9fc;font:16px/1.5 system-ui,sans-serif}
+  main{max-width:1340px;margin:auto;padding:clamp(18px,4vw,60px)}
+  header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header,footer{justify-content:space-between}
+  header{padding-bottom:20px;border-bottom:1px solid var(--edge)}
+  b,small,.label{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase}
+  b{color:var(--gold)}small,p,footer{color:var(--muted)}
+  h1{font-size:clamp(32px,4.2vw,60px);line-height:1.05;letter-spacing:-.05em;margin:30px 0 22px}
+  nav{gap:4px;margin-bottom:14px}
+  button{background:none;border:1px solid transparent;color:var(--muted);font:600 15px system-ui;padding:9px 15px;border-radius:5px;cursor:pointer}
+  button:hover{color:white;border-color:var(--edge)}
+  button[aria-pressed=true]{background:#e9f0f5;color:#0d1319}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,24%);gap:clamp(18px,3vw,42px)}
+  figure{position:relative;aspect-ratio:8/5;margin:0;overflow:hidden;border-radius:6px;background:#121c25;--split:42%}
+  figure img,video,#light{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  .day{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+  .label{position:absolute;top:12px;background:#0d1319cf;padding:5px 9px;border-radius:4px;font-size:11px}
+  .left{left:12px}.right{right:12px}
+  #rule{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:white;box-shadow:0 0 3px #0007}
+  #rule:after{content:"‹  ›";white-space:pre;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:white;color:#10171b;border-radius:50%;width:42px;height:42px;text-align:center;font:bold 22px/39px system-ui}
+  input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:ew-resize;touch-action:pan-y}
+  #light:focus-within{outline:3px solid var(--gold);outline-offset:-3px}
+  h2{margin:7px 0 10px;font-size:25px;line-height:1.15;letter-spacing:-.03em}
+  p{margin:0 0 15px}aside{padding-top:3px}
+  #cue{border-top:1px solid var(--edge);padding-top:15px;color:#eef2f5}
+  a{color:var(--gold);text-underline-offset:4px}
+  footer{border-top:1px solid var(--edge);padding-top:17px;margin-top:25px;font-size:14px}
+  @media(max-width:850px){.layout{grid-template-columns:1fr}header{gap:4px}button{font-size:14px;padding:8px 10px}.label{font-size:10px}}
+</style>
+<main>
+  <header><b>Hindsight &nbsp; / &nbsp; Player studio</b><small>Drill 01 &nbsp; · &nbsp; 59° left cut</small></header>
+  <h1>The outside plant</h1>
+  <nav aria-label="Study">
+    <button aria-pressed="true">Light</button><button aria-pressed="false">Motion</button>
+    <button aria-pressed="false">Gear</button><button aria-pressed="false">Contact</button>
+  </nav>
+  <div class="layout">
+    <figure>
+      <div id="light">
+        <img src="Cut.png" alt="Runner in warm, low sunlight just after pushing off">
+        <img src="Daylight.png" class="day" alt="Identical frame in higher afternoon light">
+        <span class="label left">Daylight</span><span class="label right">Low sun</span>
+        <div id="rule"></div>
+        <input type="range" min="0" max="100" value="42" aria-label="Percentage of daylight image shown">
+      </div>
+      <video hidden controls loop muted playsinline preload="metadata" src="Cut.mp4" poster="Cut.png" aria-label="Three-second cut at half speed"></video>
+      <img hidden src="Detail.png" alt="Glove seams, visor reflections and ball grip">
+      <img hidden src="Block.png" alt="Two linemen meeting at the shoulder pads">
+    </figure>
+    <aside aria-live="polite"><b id="index"></b><h2></h2><p id="note"></p><p id="cue"></p><a id="source"></a></aside>
+  </div>
+  <footer><span>Blender study · Original player mesh · Hindsight motion solver</span><a href="Realism.md">Research notes ↗</a></footer>
+</main>
+<script>
+  const studies = [
+    ["Frame 45 / 72","Same pose, different sun","Drag across the image to compare a 35.5° afternoon sun with a 21° side light. The camera, pose, turf and exposure stay fixed.","Watch the shadow behind the cleat and the warm edge on the ball. The blue jersey should still read in shade.","Cut.png","Open low sun still"],
+    ["48 Hz · Half speed","Brake, plant, drive","The runner slows from 7.75 to 4.05 yards per second, plants the right foot, then accelerates to the left. This is a controlled drill.","Pause at 1.50 seconds. The outside cleat stays on the field while the torso turns. Grass lifts as the player pushes away.","Cut.mp4","Open the film"],
+    ["Frame 08 / 72","One light, many surfaces","Look for a row of lights across the visor, a broad highlight on the shoulder and fine grain on the football.","The shell, face mask and knit jersey each respond differently to the same light. The folds deepen as the ribs twist over the hips.","Detail.png","Open full resolution"],
+    ["Tracked positions · Studio kit","Meeting at the pads","The blue and white linemen come from play 1187, frame 132. Their positions and headings come from the tracking data.","The solver estimates shoulder pressure, arm placement and knee flexion. The tracking data does not record the actual joint poses.","Block.png","Open contact still"]
+  ];
+  const get = selector => document.querySelector(selector);
+  const range = get("input");
+  range.oninput = () => get("figure").style.setProperty("--split",range.value+"%");
+  const buttons = [...document.querySelectorAll("button")];
+  function show(i){
+    buttons.forEach((button,j) => button.setAttribute("aria-pressed",String(i===j)));
+    [...get("figure").children].forEach((view,j) => view.hidden=i!==j);
+    const [index,title,note,cue,url,label]=studies[i];
+    get("#index").textContent=index;
+    get("h2").textContent=title;
+    get("#note").textContent=note;
+    get("#cue").textContent=cue;
+    get("#source").href=url;
+    get("#source").textContent=label+" ↗";
+    if(i===1) get("video").play().catch(()=>{});
+    else get("video").pause();
+  }
+  buttons.forEach((button,i)=> button.onclick=()=>show(i));
+  show(0);
+</script>
+</html>

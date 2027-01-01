@@ -53,14 +53,22 @@ class YoloDetector:
         tiles: int = 1,
         tile_overlap: float = 0.2,
         merge_iou: float = 0.55,
+        backend: str = "ultralytics",
     ) -> None:
-        try:
-            from ultralytics import YOLO
-        except ImportError as e:  # pragma: no cover - depends on the install
-            raise ImportError(
-                "detection needs ultralytics: pip install 'gridiron-tracking[detect]'"
-            ) from e
-        self.model = YOLO(weights)
+        self.backend = backend
+        if backend == "yolox":
+            from .yolox import OpenCVYoloX
+            self.model = OpenCVYoloX(weights)
+        elif backend == "ultralytics":
+            try:
+                from ultralytics import YOLO
+            except ImportError as e:  # pragma: no cover - depends on the install
+                raise ImportError(
+                    "detection needs ultralytics: pip install 'gridiron-tracking[detect]'"
+                ) from e
+            self.model = YOLO(weights)
+        else:
+            raise ValueError(f"unknown detection backend {backend!r}")
         self.conf = conf
         self.imgsz = imgsz
         self.device = device
@@ -70,6 +78,7 @@ class YoloDetector:
         self.tiles = max(1, int(tiles))
         self.tile_overlap = tile_overlap
         self.merge_iou = merge_iou
+        self.trim_tile_edges = False
 
     def detect(self, frame_index: int, image: Any = None) -> list[Detection]:
         if image is None:
@@ -85,6 +94,16 @@ class YoloDetector:
         out = self._predict(image, frame_index, kw)
         if self.tiles > 1:
             out = merge_boxes(out + self._tiled(image, frame_index, kw), iou=self.merge_iou)
+            if self.trim_tile_edges and len(out) >= 6:
+                # An additional close crop only where the first passes find
+                # many small, overlapping bodies (typically the line).
+                region = _crowded_region(out, image.shape[:2])
+                if region:
+                    x0, y0, x1, y1 = region
+                    close = self._predict(image[y0:y1, x0:x1], frame_index, kw, dx=x0, dy=y0)
+                    complete = [b for b in close if x0 + 2 < b.x1 and b.x2 < x1 - 2
+                                and y0 + 2 < b.y1 and b.y2 < y1 - 2]
+                    out = merge_boxes(out + complete, iou=self.merge_iou)
 
         if self.registration is not None:
             out = self._keep_on_field(out, frame_index)
@@ -96,6 +115,11 @@ class YoloDetector:
     # ------------------------------------------------------------------ tiling
 
     def _predict(self, image, frame_index: int, kw, dx: float = 0.0, dy: float = 0.0):
+        if self.backend == "yolox":
+            return [
+                Detection(frame=frame_index, x1=x1+dx, y1=y1+dy, x2=x2+dx, y2=y2+dy, score=c)
+                for x1, y1, x2, y2, c in self.model.boxes(image, PERSON_CLASS, self.conf, self.merge_iou)
+            ]
         res = self.model.predict(image, **kw)[0]
         out: list[Detection] = []
         if res.boxes is None or len(res.boxes) == 0:
@@ -134,7 +158,16 @@ class YoloDetector:
                 y1 = int(min(h, (r + 1) * th + oy))
                 if x1 - x0 < 32 or y1 - y0 < 32:
                     continue
-                out.extend(self._predict(image[y0:y1, x0:x1], frame_index, kw, dx=x0, dy=y0))
+                for box in self._predict(image[y0:y1, x0:x1], frame_index, kw, dx=x0, dy=y0):
+                    # In an overlapping pass, a torso split by an artificial
+                    # crop boundary can seed a second ID with a false foot.
+                    # Retain the full-frame pass and true camera-edge boxes.
+                    if self.trim_tile_edges and (
+                        (x0 and box.x1 <= x0 + 2) or (x1 < w and box.x2 >= x1 - 2)
+                        or (y0 and box.y1 <= y0 + 2) or (y1 < h and box.y2 >= y1 - 2)
+                    ):
+                        continue
+                    out.append(box)
         return out
 
     def _keep_on_field(self, dets: list[Detection], frame_index: int) -> list[Detection]:
@@ -151,6 +184,25 @@ class YoloDetector:
             if -m <= x <= spec.length + m and -m <= y <= spec.width + m:
                 keep.append(d)
         return keep
+
+
+def _crowded_region(dets, shape):
+    height, width = shape
+    if min(height, width) < 600:
+        return None
+    centers = np.asarray([d.center for d in dets])
+    scale = np.median([d.height for d in dets])
+    edge = max(320, int(7 * scale))
+    if edge > min(height, width) * .85:
+        return None
+    neighbors = np.linalg.norm(centers[:, None] - centers[None, :], axis=-1) < edge / 3
+    dense = neighbors[np.argmax(neighbors.sum(axis=1))]
+    if dense.sum() < 6:
+        return None
+    x, y = centers[dense].mean(axis=0)
+    left = max(0, min(width - edge, round(x - edge / 2)))
+    top = max(0, min(height - edge, round(y - edge / 2)))
+    return left, top, left + edge, top + edge
 
 
 def merge_boxes(dets: list[Detection], iou: float = 0.55) -> list[Detection]:

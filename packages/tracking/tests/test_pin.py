@@ -119,6 +119,22 @@ def test_calframe_refuses_a_frame_outside_the_window(clip, capsys):
     assert "outside" in capsys.readouterr().err
 
 
+def test_studio_calibration_uses_video_dimensions_and_preserves_snap_zero(clip, tmp_path):
+    specs, _ = clip
+    points = [{"x": x, "y": y, "u": x/80, "v": y/45}
+              for x in (20., 60.) for y in (10., 35.)]
+    path = tmp_path / "Calibration.json"
+    path.write_text(json.dumps({"points": points, "level": "college", "propagate": False,
+                                "snap_frame": 0}))
+    args = ["--spec-dir", str(specs), "pin", "synth", str(path), "--force"]
+    assert cli.main(args + ["--frame", "10"]) == 1  # stop is exclusive
+    assert cli.main(args) == 0
+    saved = ClipSpec.load("synth", specs)
+    assert saved.snap_frame == saved.register.frame == 0
+    assert saved.register.level == "college" and not saved.register.propagate
+    np.testing.assert_allclose(saved.register.homography, np.diag([4., 4., 1.]), atol=1e-6)
+
+
 def test_calframe_writes_a_frame_and_says_what_to_do_next(clip, tmp_path, capsys):
     specs, _ = clip
     out = tmp_path / "cal.jpg"

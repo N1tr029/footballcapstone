@@ -1,0 +1,8 @@
+# Laptop setup for the video detector, the fitted 2025 model and the UI.
+-r requirements-video.txt
+numpy>=1.26,<2.3
+pandas>=2.1,<3
+scikit-learn>=1.8,<1.9
+joblib>=1.3
+threadpoolctl>=3
+pyarrow>=14

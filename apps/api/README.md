@@ -1,7 +1,8 @@
 # apps/api
 
-HTTP service for the Hindsight replay app. It serves the files other streams
-already write and adds no data of its own:
+Hindsight serves a local analysis workspace, processes short video clips
+and projects player positions from recorded passes. It also serves two
+sets of existing files to Unity.
 
 - **Plays**: Hindsight's play JSON (schemaVersion 1, see
   `packages/replay-engine/hindsight` README), from
@@ -10,21 +11,109 @@ already write and adds no data of its own:
   to the roles.md `Recommendation` shape by
   `gridiron_counterfactual.recommendation.from_report`.
 
-## Run
+## Run the workspace
 
-```
+On Windows, run `.\scripts\start-hindsight.ps1` from the repository root
+and open [the workspace](http://127.0.0.1:8765/). The launcher uses uv and
+stores dependencies and the detector under `%LOCALAPPDATA%\Hindsight`.
+
+For a manual setup, use Python 3.11 and download
+[OpenCV's YOLOX-S model](https://huggingface.co/opencv/object_detection_yolox/blob/main/object_detection_yolox_2022nov.onnx).
+Use the local path to the ONNX file in the environment variable below.
+
+```bash
 cd apps/api
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn api.main:app --reload
+pip install -r requirements-workspace.txt
+export HINDSIGHT_YOLOX_MODEL=/path/to/object_detection_yolox_2022nov.onnx
+uvicorn api.main:app --host 127.0.0.1 --port 8765
 ```
 
-Open http://localhost:8000/docs to try every endpoint.
+Open [API docs](http://127.0.0.1:8765/docs) to try the endpoints.
+The smaller `requirements.txt` supports serving plays and reviews.
+Keep this development server on loopback. It has no authentication.
+
+### Analyze a clip
+
+Run this example from the repo root in a POSIX shell.
+
+```bash
+studio=packages/replay-engine/hindsight/Studio
+curl -f -F "video=@$studio/Scrimmage.mp4" http://127.0.0.1:8765/analysis/video
+curl -f -F "video=@$studio/Drill.mp4" -F "calibration=<$studio/Calibration.json" \
+  http://127.0.0.1:8765/analysis/video
+```
+
+Send a single continuous MP4 or MOV up to 50 MiB and 1920×1080. Only
+`video` is required. The analyzer keeps at most 150 frames or 140 million
+pixels for tracking. Automatic imports that would exceed this budget
+sample up to the first 15 seconds at 10 Hz and up to 720p for typical
+30 or 60 fps sources. Manually pinned clips use the original resolution
+and frame rate within the same budget. Check `quality.truncated`,
+`quality.analysis_frames` and `provenance.resampled`. Timestamps and
+`source_frame` refer to the original clip in both cases. The API accepts
+one analysis at a time per worker and deletes temporary files after each request.
+
+In automatic mode, the [local field estimator](../../packages/tracking/AUTO_FIELD.md)
+looks for stripes, hash marks and boundaries. The detector tests overlapping
+crops when people look small. Set `wide` to true or false in the optional
+settings to override that choice.
+
+- With `mode="field"`, check `provenance.relative`. A relative fit places a
+  central visible stripe at X=60 by convention. X increases to screen right.
+  The true yard number and direction of attack are unknown.
+- With `mode="image"`, tracks stay in normalized image coordinates. The
+  analyzer omits field distances, speeds, team labels and forecasts.
+- Each `coverage.frames` row includes `verified_ids` that match distinct
+  detections. `unverified_ids` can contain short interpolated gaps. The
+  workspace hides those markers and leaves a break on the path. The
+  estimated jersey groups can include officials or sideline personnel.
+  `peak_verified` counts simultaneous matches and `quality.tracks` counts
+  distinct track IDs accumulated over the whole shot.
+
+The optional `calibration` form field contains JSON. For a manual fit supply 4–12 first-frame
+`points` spread across the shot. Each point pairs normalized image
+`u,v` from the top left with field `x,y` in yards. X runs from 0 to 120
+in the direction of attack. Y runs from 0 to 53⅓ toward the offense's right.
+Choose `level` from `nfl`, `college` or `high_school`. Set `propagate` to
+false for a fixed camera. The zero-based `snap_frame` defaults to 0.
+
+Samples use seconds relative to the snap and speeds in yards per second.
+The output includes `u,v` for visible projected positions when the camera
+pose is known. Track IDs are local to a clip. The agreement score measures
+overlap with distinct detections. Check warnings and the overlay for drift
+or identity swaps. Contact estimates rely on jersey color and proximity.
+The detector does not assign possession.
+
+Each entry in `movement` describes a track. Distance covers only the
+reported usable time. Peak speed is the highest sustained displacement
+over half a second. A turn requires at least 45 degrees and 1.75 yards
+of displacement in each adjacent half-second. The closest opposing
+jersey measurement uses a three-sample median to reduce one-frame jumps.
+Missing values indicate insufficient evidence.
+
+For well-observed runners at the end of the clip, `projection` adds
+an estimated field position 0.5 seconds beyond the last sample. Its
+`t` and `source_frame` locate the starting observation. The motion model
+uses nine smoothed positions and requires no team or role assignments.
+Its reference error radius comes from noisy held-out plays in one game.
+It cannot account for all sources of camera or tracking error.
+
+### Forecast a pass
+
+Try [the example pass](http://127.0.0.1:8765/plays/2022090800_1030/forecast?horizonFrames=10).
+Both forecast endpoints accept `horizonFrames` from 1 to 30 in tenths
+of a second (default 10) and an optional `targetNflId`. The JSON input
+requires a Hindsight v1 play with 22 known roster members, 10 Hz tracking
+normalized to +X, a snap and a pass release. Processing stops at the
+release. Anonymous video output alone lacks these inputs. Check
+`trainingGame` before interpreting results. The model projects separation
+in yards. It does not estimate win or completion probability.
 
 ## Point Hindsight at it
 
 No Unity code changes. On the scene's `PlayLoader`, set **Source** to `Remote`
-and **Remote Base Url** to `http://localhost:8000/plays`. `WebPlaySource` then
+and **Remote Base Url** to `http://127.0.0.1:8765/plays`. `WebPlaySource` then
 requests `/plays/index.json` and `/plays/{id}.json`, which this API serves.
 
 In a WebGL build the page runs on another origin; CORS is open, so that works.
@@ -34,6 +123,9 @@ In a WebGL build the page runs on another origin; CORS is open, so that works.
 | Method | Path | Returns |
 | --- | --- | --- |
 | GET | `/health` | Counts of games, plays, reviews, simulated and suggested plays loaded |
+| POST | `/analysis/video` | Estimated tracks, movement, half-second projections, camera coverage, proximity events and warnings |
+| GET | `/plays/{id}/forecast` | Projected positions and separation for a bundled pass |
+| POST | `/forecast` | The same projection for a submitted Hindsight v1 play |
 | GET | `/games` | Games with an index loaded |
 | GET | `/plays` (also `/plays/index.json`) | Play index for one game; pass `?gameId=` when several are loaded |
 | GET | `/plays/{id}` (also `/plays/{id}.json`) | One play with all frames, exactly as exported |

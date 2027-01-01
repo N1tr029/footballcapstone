@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Hindsight · Football analysis</title>
+  <link rel="icon" href="/workspace/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/workspace/style.css">
+  <script type="module" src="/workspace/app.js"></script>
+</head>
+<body>
+  <header><div class="bar">
+    <a href="#film" class="brand" aria-label="Hindsight home"><svg viewBox="0 0 34 32" aria-hidden="true"><path d="M9 2h7l-3 10h8L24 2h7l-8 28h-7l3-11h-8L8 30H1z"/><path d="M0 2h6L4 9zM34 30h-6l2-7z"/></svg>HINDSIGHT</a>
+    <nav aria-label="Tools"><a href="#film">Film analysis</a><a href="#forecast">Pass forecast</a><a href="/studio/Player.html" target="_blank" rel="noopener">Player studio ↗</a></nav>
+    <span class="local">Local workspace</span>
+  </div></header>
+  <main>
+    <section id="film">
+      <div class="heading"><div><small>01 &nbsp; / &nbsp; Film analysis</small><h1>Track the movement</h1></div>
+      <div class="actions"><button id="demo" hidden>3 vs 3</button><button id="wide">Try 11 vs 11</button><button id="choose">↑ &nbsp; Open clip</button>
+        <input id="file" type="file" hidden accept=".mov,.mp4,video/mp4,video/quicktime"></div>
+      </div>
+      <div class="layout">
+        <div class="filmview">
+          <div class="panel player">
+            <div class="panelhead"><strong id="filename">Pursuit drill</strong><span id="source" class="tag">Synthetic footage</span></div>
+            <div class="screen"><video id="clip" muted playsinline preload="auto" aria-label="Source footage"></video>
+              <canvas id="pins" hidden aria-label="First frame calibration"></canvas>
+            </div>
+            <div class="transport"><button id="play" aria-label="Play">▶</button><input id="scrub" type="range" aria-label="Clip time" min="0" max="2" value="0" step=".001"><output id="clock">0.00 / 2.00 s</output></div>
+            <div id="overlayControl" hidden>
+              <label class="check"><input type="checkbox" id="overlay" checked> Show tracks</label>
+              <button id="clearTrack" hidden>Show all tracks</button>
+              <output id="visible" aria-live="off"></output>
+            </div>
+          </div>
+          <div class="panel" id="paths" tabindex="-1" hidden>
+            <div class="panelhead"><strong id="mapTitle">Paths on the field</strong><button id="diagram">Save diagram ↓</button></div>
+            <div id="diagramStatus" class="notice" role="status"></div>
+            <div id="map"></div>
+            <div id="projectionLegend" hidden>
+              <span>Solid · Tracked path</span>
+              <span class="future">Dashed · ML estimate 0.5 s past the last sample</span>
+              <span id="mapRadius"></span>
+            </div>
+            <p id="mapNote">Each trace follows one track. A break means the player went unobserved. Select a track to isolate it.</p>
+          </div>
+        </div>
+        <aside>
+          <div class="panel" id="setup">
+            <small id="setupTag">Sample 01 &nbsp; / &nbsp; 3 vs 3</small>
+            <h2 id="setupTitle">Pursuit drill</h2>
+            <p id="setupCopy">Six players run through a fixed shot. The detector receives the video and four field landmarks. The players’ original positions stay separate for testing.</p>
+            <div id="calibration" hidden>
+              <p>Pause on the first frame. Click at least four landmarks spread across the picture, then give their field coordinates in yards.</p>
+              <div class="controls"><label>Field<select id="level"><option value="nfl">NFL</option><option value="college">College</option><option value="high_school">High school</option></select></label>
+                <label>Snap frame<input id="snap" type="number" value="0" min="0" max="149" step="1"></label></div>
+              <label class="check"><input type="checkbox" id="pan" checked> Camera pans during play</label>
+              <div id="landmarks"></div>
+              <p>Downfield X runs from 0 to 120, with goal lines at 10 and 110. Across-field Y runs from 0 to 53⅓, increasing to the offense’s right. Frame numbering starts at zero.</p>
+              <button id="clear">Clear points</button>
+            </div>
+            <div id="ready" class="info"><b>Calibrated field</b><span>48 frames · 24 fps · 720p</span></div>
+            <button class="primary" id="run">Analyze clip &nbsp; →</button>
+            <button id="edit" class="plain">Inspect calibration</button>
+            <div id="videoStatus" class="notice" role="status"></div>
+          </div>
+          <div class="panel" id="result" hidden>
+            <div class="panelhead"><strong id="resultTitle">Track estimates</strong><button id="export">Save JSON</button></div>
+            <div id="method"></div>
+            <button id="reset" class="plain">Mark field manually</button>
+            <div id="overview">
+              <div id="metrics"></div>
+              <button id="peak" hidden></button>
+              <p id="quality"></p>
+            </div>
+            <section id="movement" hidden aria-label="Track movement">
+              <div id="totals"></div>
+              <div class="panelhead momentHead" id="momentHead"><strong>Jump to footage</strong><span>Clip time</span></div>
+              <p id="noMoments" hidden>There isn’t enough reliable movement to mark a moment in this track.</p>
+              <div id="moments"></div>
+              <section id="movementProjection" hidden aria-label="Projected movement">
+                <div class="panelhead"><small>ML estimate</small><button id="projectionMap" aria-controls="paths">View on field ↓</button></div>
+                <strong id="projectionShift"></strong>
+                <span>0.5 s beyond the last sample</span>
+                <p id="projectionRadius"></p>
+                <button id="projectionOrigin" aria-controls="clip">Jump to last sample <time id="originTime"></time></button>
+              </section>
+              <details><summary>How to read these estimates</summary>
+                <p>Distance uses reliable segments of at least half a second. Peak speed uses displacement over half a second. Its timestamp marks the end of that interval. Turns require a clear direction change of at least 45°.</p>
+                <p>Gap is the smallest median distance to the same opposing jersey over three samples. Jersey colors and track IDs are estimates. Footwork and contact can’t be determined from these positions.</p>
+              </details>
+            </section>
+            <div class="panelhead rosterHead"><strong>Choose a track</strong><button id="allTracks" hidden>Show all</button></div>
+            <p id="trackHint" hidden>Inspect speed, direction changes and gaps.</p>
+            <div id="roster" role="group" aria-label="Player tracks"></div>
+            <p id="warnings"></p>
+          </div>
+          <a class="studio" href="/studio/Player.html" target="_blank" rel="noopener"><small>Player studio &nbsp; ↗</small><strong>Inspect the player</strong></a>
+        </aside>
+      </div>
+      <p class="foot">Open a continuous shot to start tracking automatically. Visible yard lines and hash marks help establish scale. Use an MP4 or MOV up to 50 MiB and 1080p. Longer shots are sampled locally for up to 15 seconds. Hindsight discards the upload afterward.</p>
+    </section>
+    <section id="forecast" hidden>
+      <div class="heading"><div><small>02 &nbsp; / &nbsp; Pass forecast</small><h1>Read the coverage</h1></div><span class="tag" id="scenario">Model projection</span></div>
+      <div class="layout">
+        <div class="panel">
+          <div class="controls">
+            <label class="grow">Recorded pass<select id="pass"></select></label>
+            <label>Time after release<select id="horizon"><option value="5">0.5 s</option><option value="10" selected>1.0 s</option><option value="15">1.5 s</option><option value="20">2.0 s</option></select></label>
+          </div>
+          <div id="projection" aria-label="Projected pass formation"></div>
+          <div class="legend"><span><i></i>Offense</span><span><i class="red"></i>Defense</span><span><i class="lime"></i>Selected receiver</span><span>Attack →</span></div>
+          <p id="context"></p>
+          <div id="forecastStatus" class="notice" role="status"></div>
+        </div>
+        <aside class="panel">
+          <small>Nearest defender</small><h2>Projected separation</h2>
+          <p>Choose a hypothetical target to compare the gap to the closest defender. Only downfield receivers qualify as alternatives.</p>
+          <div id="receivers"></div><div id="verdict"></div>
+          <details><summary>Model assumptions</summary><div id="notes"></div></details>
+        </aside>
+      </div>
+      <p class="foot">This model needs all 22 players, roster roles, a snap and a pass release. An unlabelled video cannot supply those inputs on its own.</p>
+    </section>
+  </main>
+</body>
+</html>

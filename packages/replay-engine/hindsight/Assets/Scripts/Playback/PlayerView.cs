@@ -224,7 +224,7 @@ namespace Hindsight.Playback
         /// locomotion immediately, including when seeking backward through contact.</summary>
         public void SetFallen(float seconds, float duration = .65f)
         {
-            fallSeconds = FallClipLength > 0f ? seconds : -1f;
+            fallSeconds = Athlete != null || FallClipLength > 0f ? seconds : -1f;
             fallDuration = Mathf.Max(.1f, duration);
         }
 
@@ -232,7 +232,7 @@ namespace Hindsight.Playback
         {
             Athlete.Solve(frame,grip);
             var action = timeline.Contact;
-            var impact = action.ImpactAt(player, frame);
+            var impact = action.PoseImpact(player, frame);
             Vector3 opponent = transform.InverseTransformPoint(impact.Opponent);
             Athlete.Finish(fallSeconds,fallDuration,action.JumpHeight(player,frame),
                 action.JumpCompression(player,frame), new System.Numerics.Vector3(opponent.x,opponent.y,opponent.z),

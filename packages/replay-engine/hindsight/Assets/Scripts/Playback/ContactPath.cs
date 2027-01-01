@@ -13,7 +13,7 @@ namespace Hindsight.Playback
 
         struct Body
         {
-            public V Point, Front;
+            public V Point, Front, Ground;
             public float Mobility, Width;
             public bool Estimated;
         }
@@ -51,7 +51,7 @@ namespace Hindsight.Playback
             ticks=(play.FrameCount-1)*steps+1;
             int n=play.Players.Length;
             shift=new V[n*ticks];
-            if(n<2) return;
+            if(n==0) return;
             var bodies=new Body[shift.Length];
             var pairs=new List<Pair>();
             for(int p=0;p<n;p++)
@@ -76,12 +76,44 @@ namespace Hindsight.Playback
                     V front=new V((float)Math.Sin(angle),(float)Math.Cos(angle));
                     float lead=(line ? .14f : .085f)+.16f*down*down*(3-2*down);
                     bodies[p*ticks+k]=new Body{
-                        Point=new V(xy.x,xy.y)+front*lead, Front=front,
+                        Point=new V(xy.x,xy.y)+front*lead, Front=front, Ground=new V(xy.x,xy.y),
                         Estimated=!play.PlayerObserved(p,f), Mobility=invMass, Width=width
                     };
                 }
             }
 
+            // The soles of a bounding box can alternate between the front
+            // and rear cleat every exposure. Centre the mass over the stride
+            // before planning contact. Symmetric taps preserve constant
+            // velocity and can't borrow a position through a tracking gap.
+            var balance=play.Play.IsFilm ? new V[shift.Length] : null;
+            if(balance!=null)
+            {
+                int radius=(int)Math.Ceiling(.32f*steps*play.FrameRate);
+                for(int i=0;i<bodies.Length;i++)
+                {
+                    var b=bodies[i];
+                    if(b.Width==0) continue;
+                    int k=i%ticks;
+                    V delta=default;
+                    float mass=1;
+                    for(int r=1;r<radius && r<=k && k+r<ticks;r++)
+                    {
+                        var a=bodies[i-r]; var c=bodies[i+r];
+                        if(a.Width==0 || c.Width==0 || a.Estimated!=b.Estimated || c.Estimated!=b.Estimated ||
+                           !Compatible(a,bodies[i-r+1]) || !Compatible(c,bodies[i+r-1])) break;
+                        float u=(float)r/radius;
+                        float w=(1-u*u)*(1-u*u);
+                        delta+=((a.Ground-b.Ground)+(c.Ground-b.Ground))*w;
+                        mass+=2*w;
+                    }
+                    delta/=mass;
+                    if(delta.LengthSquared()<1e-9f) continue;
+                    float limit=b.Mobility<.4f ? .14f : .24f;
+                    balance[i]=delta/Math.Max(1,delta.Length()/limit);
+                    bodies[i].Point+=balance[i];
+                }
+            }
             // For a crossing choose a side from the closest approach over
             // the entire encounter. Instantaneous normals alone flip 180
             // degrees when two tracked points exchange places between ticks.
@@ -116,12 +148,46 @@ namespace Hindsight.Playback
                         }
                         else if(min<.04f) side=Unit(entry+exit,V.UnitX);
                     }
+                    // A teammate crossing a stationary passer's mark is
+                    // predictable several steps ahead. Share the lane
+                    // before their centers meet and hold the set through
+                    // the crossing instead of recoiling on the overlap tick.
+                    if(play.Play.IsFilm && side!=V.Zero && min<.24f*.24f &&
+                       play.Players[p].club==play.Players[q].club)
+                    {
+                        var first=bodies[a+closest]; var second=bodies[b+closest];
+                        int carrier=play.CarrierAt((float)closest/steps);
+                        if(!first.Estimated && !second.Estimated && (carrier==p || carrier==q))
+                        {
+                            int row=carrier==p ? a : b;
+                            int reach=(int)Math.Ceiling(.42f*steps*play.FrameRate);
+                            int lo=Math.Max(start,closest-reach),hi=Math.Min(k-1,closest+reach);
+                            float travel=V.Distance(bodies[row+lo].Ground,bodies[row+hi].Ground);
+                            if(travel<.65f)
+                            {
+                                float width=Math.Min(.35f,.5f*(.73f-(float)Math.Sqrt(min)));
+                                for(int i=lo;i<=hi;i++)
+                                {
+                                    if(bodies[a+i].Estimated || bodies[b+i].Estimated) continue;
+                                    float x=Math.Abs(i-closest)/(steps*play.FrameRate);
+                                    float u=Math.Max(0,Math.Min(1,(.44f-x)/.31f));
+                                    V lane=side*(width*u*u*(3-2*u));
+                                    shift[a+i]=Bound(shift[a+i]-lane,bodies[a+i]);
+                                    shift[b+i]=Bound(shift[b+i]+lane,bodies[b+i]);
+                                }
+                            }
+                        }
+                    }
                     for(int i=start;i<k;i++)
                         pairs.Add(new Pair(a+i,b+i,bodies[a+i],bodies[b+i],side));
                 }
                 V Delta(int t) => bodies[b+t].Point-bodies[a+t].Point;
             }
-            if(pairs.Count==0) return;
+            if(pairs.Count==0)
+            {
+                if(balance!=null) shift=balance;
+                return;
+            }
             // Alternate compliant positional constraints with a temporal
             // bend penalty. This distributes a sidestep across approach,
             // weight transfer and recovery instead of popping on contact.
@@ -167,6 +233,9 @@ namespace Hindsight.Playback
                     shift[b]=Bound(shift[b]+correction*(1-pair.Share),bodies[b]);
                 }
             }
+            if(balance!=null)
+                for(int i=0;i<shift.Length;i++)
+                    shift[i]=Bound(shift[i]+balance[i],bodies[i]);
         }
 
         static bool Near(Body a,Body b) => a.Width>0 && b.Width>0 && V.DistanceSquared(a.Point,b.Point)<2.25f;

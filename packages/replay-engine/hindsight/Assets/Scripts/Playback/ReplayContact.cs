@@ -76,6 +76,29 @@ namespace Hindsight.Playback
                 Mathf.SmoothStep(1f,0f,(frame-hit.Last)/(.24f*rate));
             return new Impact(new Vector3(target.x,1.08f,target.y),weight,side,carrier);
         }
+
+        public Impact PoseImpact(int player,float frame)
+        {
+            var hit=ImpactAt(player,frame);
+            if(hit.Blocking || hit.Weight<=0) return hit;
+            float release=ContactWindow(player,hit.Carrier ? Lead : runner,frame);
+            return new Impact(hit.Opponent,hit.Weight*release,hit.Side,hit.Carrier);
+        }
+
+        // A reach must already be unwinding when one of the two players
+        // drops out of view. Otherwise the elbow snaps back in one render.
+        internal float ContactWindow(int p,int q,float frame)
+        {
+            if(!timeline.Play.IsFilm) return 1;
+            float span=.14f*timeline.FrameRate;
+            int start=Mathf.Max(0,Mathf.FloorToInt(frame-span)-1);
+            int end=Mathf.Min(timeline.FrameCount-1,Mathf.CeilToInt(frame+span)+1);
+            float room=span;
+            for(int i=start;i<=end;i++)
+                if(!timeline.PlayerObserved(p,i) || !timeline.PlayerObserved(q,i))
+                    room=Mathf.Min(room,Mathf.Abs(frame-i)-1);
+            return Mathf.SmoothStep(0,1,room/span);
+        }
         // During a pile-up a projected boot location can sit behind both pads.
         // Only the stricter two-opponent test below permits the wider approach.
         float Pressure(float gap) => Pile ? Mathf.InverseLerp(2.25f, 1.24f, gap)
@@ -482,7 +505,7 @@ namespace Hindsight.Playback
             return t < .5f ? blocks[row + a] * (1 - 2 * t) : blocks[row + b] * (2 * t - 1);
         }
 
-        const float Gravity = 10.73f; // yards per second squared
+        internal const float Gravity = 10.73f; // yards per second squared
 
         // Countermovement before takeoff and shock absorption after landing
         // share the exact ground crossings of the parabolic flight.
@@ -543,7 +566,7 @@ namespace Hindsight.Playback
                 float gap = Distance(player, runner, frame);
                 float near = Pile ? Pressure(gap) : Mathf.InverseLerp(1.75f, 1f, gap);
                 wrap = Measured(player,frame) && Measured(runner,frame)
-                    ? engage * near : 0f;
+                    ? engage * near * ContactWindow(player,runner,frame) : 0f;
                 if (player != Lead)
                 {
                     wrap *= Mathf.SmoothStep(1f, 0f, (frame - hit.Last) / (.28f * rate));

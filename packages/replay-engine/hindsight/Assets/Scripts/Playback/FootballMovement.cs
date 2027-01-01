@@ -41,17 +41,17 @@ namespace Hindsight.Playback
 
         static readonly StepClip Walk=new(.285f,.131f,
             new(.13f,.075f,.41f),new(.48f,.082f,.22f),new(.88f,.044f,-.09f));
-        static readonly StepClip Run=new(.179f,.123f,
-            new(.09f,.224f,.76f),new(.51f,.238f,.48f),new(.93f,.098f,.01f));
-        static readonly StepClip Sprint=new(.097f,.117f,
-            new(.092f,.411f,1.01f),new(.475f,.543f,.84f),new(.94f,.236f,.12f));
+        static readonly StepClip Run=new(.17f,.115f,
+            new(.13f,.228f,.87f),new(.52f,.211f,.46f),new(.90f,.071f,-.03f));
+        static readonly StepClip Sprint=new(.11f,.101f,
+            new(.115f,.488f,1.19f),new(.472f,.487f,.72f),new(.896f,.173f,.07f));
         static readonly StepClip Shuffle=new(.213f,.311f,
             new(.17f,.054f,.087f),new(.57f,.069f,.046f),new(.92f,.035f,.012f));
         static readonly StepClip Backpedal=new(.212f,.182f,
             new(.20f,.064f,.08f),new(.56f,.112f,.26f),new(.86f,.056f,.26f));
         static readonly StepClip KickSet=new(.237f,.269f,
             new(.18f,.048f,.05f),new(.61f,.077f,.10f),new(.93f,.032f,.14f));
-        static readonly StepClip PowerStep=new(.216f,.215f,
+        static readonly StepClip PowerStep=new(.24f,.233f,
             new(.11f,.064f,.31f),new(.58f,.087f,.14f),new(.92f,.040f,.04f));
 
         // Smooth gates rather than a winning clip. The same blend is used
@@ -65,8 +65,8 @@ namespace Hindsight.Playback
                 float close=1-Ease((speed-4.1f)/2.4f);
                 Jog=Ease((speed-1.4f)/2.65f);
                 Fast=Ease((speed-4.4f)/3.4f);
-                Side=Ease((Math.Abs(motion.Side)-.32f)/.56f);
-                Back=Ease((motion.Back-.28f)/.63f);
+                Side=Ease((Math.Abs(motion.Side)-.33f)/.55f);
+                Back=Ease((motion.Back-.25f)/.62f);
                 Press=motion.Press;
                 Guard=Math.Max(Press,line ? live*close : 0);
                 Rush=defense ? 1 : 0;
@@ -100,7 +100,9 @@ namespace Hindsight.Playback
         Movement SelectMove(float frame,float speed,Dynamics motion)
         {
             float dt=(frame-snap)/hz;
-            float live=Ease(dt/.25f)*(1-Ease((dt-1.02f)/.54f));
+            // Stay in a protection set until a lineman actually releases.
+            // A step back out of contact is still a football stance.
+            float live=Ease(dt/.25f)*(1-Ease((dt-1.15f)/.76f)*Ease((speed-.8f)/2.5f));
             return new Movement(speed,motion,line,samples[0].Defense,live);
         }
 
@@ -111,7 +113,7 @@ namespace Hindsight.Playback
             float rate=m.Mix(speed/(.82f+.37f*speed),speed/(1.03f+.274f*speed),
                 speed/(.98f+.303f*speed),speed/(.53f+.207f*speed),
                 speed/(.61f+.245f*speed),speed/(.51f+.238f*speed),speed/(.46f+.22f*speed));
-            rate=Math.Max(rate,(1.3f+.31f*m.Rush)*m.Press);
+            rate=Math.Max(rate,(.90f+.29f*m.Rush)*m.Press);
             return Math.Min(2.64f,rate*(1+.034f*Sin(rhythm)));
         }
 
@@ -121,22 +123,36 @@ namespace Hindsight.Playback
         void LineLoad(Movement m,Dynamics motion,float phase,ref float dip,ref float lean,
                       ref float bank,ref float shift,ref float yaw,out float twist)
         {
-            float drive=Sin(Tau*(phase+.04f));
+            float drive=Sin(Tau*(phase+.04f))*Math.Max(Ease(motion.Speed/1.65f),m.Press);
             float strike=motion.Strike;
             float load=motion.Impact;
             float push=m.Rush;
             float work=m.Press;
             float guard=m.Guard;
             float yield=Clamp(motion.Back+.36f*load);
-            float sink=.19f+.039f*yield+.042f*load-.029f*strike+.012f*drive*drive;
-            float pads=.25f+push*.36f+work*(.18f+.10f*push)-.12f*load+.09f*strike;
+            float sink=.205f+.035f*yield+.035f*load-.025f*strike+.009f*drive*drive;
+            float pads=.32f+push*.26f+work*(.112f+.06f*push)-.07f*load+.076f*strike;
             dip+=(sink-dip)*guard;
             lean+=(pads-lean)*guard;
-            bank+=(.11f*motion.Side+.043f*drive-bank)*guard;
-            shift+=guard*(.031f*drive+.021f*motion.Side);
+            bank+=(.067f*motion.Side+.012f*drive-bank)*guard;
+            shift+=guard*(.012f*drive+.014f*motion.Side);
             yaw*=1-.65f*guard;
-            twist=guard*(.079f*drive+.102f*motion.Side+.075f*Sin(rhythm)*work);
-            pressPad=(.022f*drive+.066f*strike-.086f*load)*work;
+            twist=guard*(.034f*drive+.071f*motion.Side+.054f*Sin(rhythm)*work);
+            pressPad=(.009f*drive+.066f*strike-.086f*load)*work;
+        }
+
+        // Drive the elbow back from the shoulder, then fold the forearm
+        // towards the sternum as the opposite knee comes up. A straight
+        // interpolation of wrist heights makes the hands paddle in circles.
+        static Vector3 RunArm(int s,float swing,float fast,out Vector3 pole)
+        {
+            float humerus=-.24f+(.68f+.24f*fast)*swing;
+            float forearm=humerus+1.44f+.19f*swing;
+            float inward=Clamp(.5f+.5f*swing);
+            Vector3 upper=Unit(new Vector3(s*(.17f-.115f*swing),-Sin(humerus+Tau*.25f),Sin(humerus)));
+            Vector3 lower=Unit(new Vector3(s*(.088f-.45f*inward),-Sin(forearm+Tau*.25f),Sin(forearm)));
+            pole=upper;
+            return .344f*upper+.293f*lower;
         }
 
         Vector3 ReadyArms(int s,Vector3 shoulder,Movement m,Dynamics motion,float phase,Vector3 wrist)
@@ -145,13 +161,13 @@ namespace Hindsight.Playback
             // stays in front of the ribs and both clear the stride.
             float pump=Sin(phase*Tau)*s;
             float mirror=Math.Max(m.Side,m.Back);
-            Vector3 guard=new(s*(.038f+.052f*motion.Side*s),-.275f-.086f*pump,.272f+.092f*pump);
+            Vector3 guard=new(s*(.045f+.044f*motion.Side*s),-.231f-.042f*pump,.312f+.059f*pump);
             wrist=Vector3.Lerp(wrist,shoulder+guard,mirror);
             float outside=m.Rush;
-            float set=.275f+.18f*m.Press+.086f*outside;
+            float set=.181f+.27f*m.Press+.038f*outside+.054f*Ease(motion.Speed/1.8f);
             float lead=s*Sin(rhythm);
             var punch=new Vector3(s*(-.094f+.126f*outside+.037f*lead),
-                -.105f+.057f*lead-.031f*pump,set+pressPad+.034f*pump+.045f*lead);
+                -.105f+.057f*lead-.012f*pump,set+pressPad+.013f*pump+.045f*lead);
             return Vector3.Lerp(wrist,shoulder+punch,m.Guard);
         }
 

@@ -439,7 +439,7 @@ namespace Hindsight.Playback
                 // reading or a tie between two closing defenders. Do not
                 // smooth across a gap, an actual heading or the release.
                 if(p!=Passer && HasSnap)
-                    SmoothBodyTurns(row,derived,line || defense ? .23f : .14f);
+                    SmoothBodyTurns(row,derived,line || defense ? .32f : .21f);
                 // Remove single-tick reversals before interpolating yaw.
                 // Leave actual orientation readings and the source intact.
                 float previous=facing[row];
@@ -715,7 +715,18 @@ namespace Hindsight.Playback
         {
             Split(frame, out int a, out int b, out float t);
             int row = player * FrameCount;
-            return Mathf.LerpAngle(facing[row+a],facing[row+b],GapSafe(seen[row+a],seen[row+b],t));
+            int i=row+a,j=row+b;
+            float start=facing[i];
+            if(!Play.IsFilm || !seen[i] || !seen[j] || a==b)
+                return Mathf.LerpAngle(start,facing[j],GapSafe(seen[i],seen[j],t));
+            // Match angular velocity across exposure boundaries. A genuine
+            // change of direction first comes to rest at the turn.
+            float step=Mathf.DeltaAngle(start,facing[j]);
+            float before=a>0 && seen[i-1] ? Mathf.DeltaAngle(facing[i-1],start) : step;
+            float after=b+1<FrameCount && seen[j+1] ? Mathf.DeltaAngle(facing[j],facing[j+1]) : step;
+            static float Slope(float x,float y) => x*y<=0 ? 0 : 2*x*y/(x+y);
+            float u=1-t;
+            return start+step*t*t*(3-2*t)+(Slope(before,step)*u-Slope(step,after)*t)*u*t;
         }
 
         Vector2 StrideAt(int player, float frame)

@@ -150,8 +150,11 @@ namespace Hindsight.Playback
                 var correction=play.BodyOffset(p,f);
                 return Ground(play.PlayerPosition(p,f))+new V(correction.X,0,correction.Y);
             }
-            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line,(int)(info.nflId%997),
+            var athlete=new AthleteMotion(track,play.FrameRate,play.SnapIndex,line,(int)(info.nflId%997),
                 build,delivery,slide,GroundAt);
+            if(pass.IsValid && p==play.Receiver)
+                athlete.PlanJump(pass.End,play.Contact.JumpHeight(p,pass.End));
+            return athlete;
         }
     }
 }

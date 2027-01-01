@@ -241,6 +241,8 @@ namespace Hindsight.EditorTools
             Require(c.ImpactAt(1, 16).Weight > .25f && c.ImpactAt(2, 16).Weight > .25f &&
                 c.ImpactAt(1, 17).Weight == 0 && c.ImpactAt(2, 17).Weight == 0 &&
                 !t.PlayerObserved(1, 18) && t.CarrierAt(18) == 1, play, "Unseen arms or an invented observation in the pile");
+            Require(c.PoseImpact(2,16).Weight==0 && c.PoseImpact(2,15.99f).Weight<.001f &&
+                c.PoseImpact(2,16.01f).Weight==0, play, "A wrap popped off the last measured frame.");
             float lead = c.Tackle(2,22,.5f,out float yaw,out float duration,out float wrap);
             float runner = c.Tackle(1,22,.5f,out float runnerYaw,out float fall,out _);
             Require(lead >= duration && runner >= fall && wrap == 0 &&

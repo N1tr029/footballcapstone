@@ -74,6 +74,7 @@ namespace Hindsight.EditorTools
 
         static void VerifyGait()
         {
+            VerifyBalance();
             // Exercise the actual solver at film and high-rate sampling.
             // A sprint needs a high recovery knee, a trailing heel and
             // opposing hip and shoulder rotation, without floating plants.
@@ -128,6 +129,48 @@ namespace Hindsight.EditorTools
             Require(Math.Min(pose[8].Point.Y,pose[14].Point.Y)<.4f &&
                     Math.Max(pose[8].Point.Y,pose[14].Point.Y)>.48f,
                 "Down lineman lost the staggered three-point stance.");
+        }
+
+        static void VerifyBalance()
+        {
+            foreach(int hz in new[]{10,24,60})
+            {
+                var samples=new AthleteMotion.Sample[hz*3];
+                for(int i=0;i<samples.Length;i++)
+                {
+                    float t=(float)i/hz;
+                    float jitter=.027f*(float)Math.Sin(2*Math.PI*4*t);
+                    samples[i].Center=new System.Numerics.Vector3(jitter,0,Math.Max(0,t-1)*3.6f);
+                    samples[i].Defense=true;
+                }
+                var db=new AthleteMotion(samples,hz,hz,false,8);
+                db.Solve(.5f*hz);
+                var body=db.Pose[2].Point-db.Pose[0].Point;
+                for(int i=30;i<=60;i++)
+                {
+                    db.Solve(i*hz/60f);
+                    var pose=db.Pose;
+                    Require(Math.Max(pose[5].Point.Y,pose[11].Point.Y)<.104f &&
+                        (pose[2].Point-pose[0].Point-body).Length()<.025f,
+                        "Box wobble or future motion shook a set defender.");
+                    Require(pose[0].Point.Y<.86f && pose[11].Point.X-pose[5].Point.X>.36f,
+                        "A set defender stood up or narrowed the base.");
+                }
+                // Looking across the field cannot turn a sprint into a
+                // succession of short sideways hops.
+                for(int i=0;i<samples.Length;i++)
+                    samples[i]=new AthleteMotion.Sample { Center=System.Numerics.Vector3.UnitX*(7.5f*i/hz) };
+                var route=new AthleteMotion(samples,hz,0,false,5);
+                float reach=0,drive=0;
+                for(int i=60;i<120;i++)
+                {
+                    route.Solve(i*hz/60f);
+                    var pose=route.Pose;
+                    drive=Math.Max(drive,pose[4].Point.Y);
+                    reach=Math.Max(reach,pose[5].Point.X-pose[11].Point.X);
+                }
+                Require(drive>.76f && reach>.57f,"The runner's feet did not open into travel.");
+            }
         }
 
         static void VerifyDelivery()

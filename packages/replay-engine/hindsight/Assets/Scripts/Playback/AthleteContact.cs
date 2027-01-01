@@ -239,6 +239,8 @@ namespace Hindsight.Playback
                     if(j==partner) pressure=Math.Max(pressure,players[p].CurrentMove.Press);
                     float weight=pressure*Math.Min(1,front.Z/distance*1.6f);
                     if(weight<=strongest) continue;
+                    weight*=play.Contact.ContactWindow(p,j,players[p].SampleFrame);
+                    if(weight<=strongest) continue;
                     strongest=weight;
                     var surface=shape[j*Shapes+1]+offset[j]-delta*((radius[j*Shapes+1]+.095f)/distance);
                     target=Local(p,surface-center[p]);

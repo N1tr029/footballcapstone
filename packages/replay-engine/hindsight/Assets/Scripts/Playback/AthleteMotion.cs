@@ -27,6 +27,8 @@ namespace Hindsight.Playback
         const float Tau = 6.28318531f;
         static readonly Vector3 Up = Vector3.UnitY;
         readonly Sample[] samples;
+        readonly Func<float,Vector3> groundAt;
+        readonly Vector3 stature;
         readonly float[] cycles;
 
         // Signed side = lateral direction in the athlete's own frame. Cut is
@@ -77,10 +79,13 @@ namespace Hindsight.Playback
 
         public static readonly Vector3 LineBuild = new Vector3(1.105f,1,1.075f);
 
-        public AthleteMotion(Sample[] track, float fps, int snapFrame, bool lineman, int seed, Vector3? build=null, int delivery=-1, int slide=-1)
+        public AthleteMotion(Sample[] track, float fps, int snapFrame, bool lineman, int seed, Vector3? build=null, int delivery=-1, int slide=-1,
+            Func<float,Vector3> groundAt=null)
         {
             // A few forecast tracks teleport. Limit only the internal stride
             // reference, never the view's recorded world position or ball offset.
+            this.groundAt=groundAt;
+            stature=build ?? (lineman ? LineBuild : Vector3.One);
             this.delivery=delivery;
             this.slide=slide;
             samples = (Sample[])track.Clone();
@@ -296,6 +301,10 @@ namespace Hindsight.Playback
             footYaw=stance.Heading+.11f*s+.26f*move.Side+.15f*move.Cut;
             float split=(Sin(rhythm)<0 ? -1 : 1)*movement.Guard*.123f;
             var offset=new Vector3(s*width,0,.11f*move.Brake+.046f*outside+s*(.086f*lateral+split));
+            // Cadence follows the filtered velocity. A planted shoe needs
+            // the actual world position, including the lateral contact step.
+            if(groundAt!=null)
+                return groundAt(a+t)+Rotate(offset*stature,stance.Heading);
             return stance.Center+Rotate(offset,stance.Heading);
         }
 
@@ -326,7 +335,20 @@ namespace Hindsight.Playback
             float ease=key.X;
             var target=Vector3.Lerp(start,end,ease);
             var local=Rotate(target-now.Center,-now.Heading);
+            if(groundAt!=null) local/=stature;
             local.X=s*Clamp(s*local.X,.068f,.583f);
+            // During a sprint, consecutive plant anchors can be several
+            // yards apart. Sweeping the straight chord between them in a
+            // fraction of a cycle produces a visible kick. In free flight
+            // recover the heel relative to the hips, blending back onto the
+            // measured landing point before the studs take weight.
+            float freeRun=Ease((delta.Length()-1.45f)/1.55f)*(1-lateral)*(1-move.Back);
+            float airborne=Ease(swing/.26f)*Ease((1-swing)/.26f);
+            if(freeRun*airborne>0)
+            {
+                float arc=-.5f+.94f*Ease((swing-.14f)/.69f);
+                local.Z+=(arc-local.Z)*freeRun*airborne;
+            }
             float extension=local.Z;
             local.Z=Clamp(extension,-.48f-.32f*key.Y,.46f);
             float toeOff=Clamp((-extension-.32f)*3);
@@ -363,6 +385,7 @@ namespace Hindsight.Playback
             Pose[i+2]=new Joint(end,Pose[i+1].Rotation);
         }
 
+        internal float SampleFrame { get; private set; }
         internal bool Falling { get; private set; }
         internal int PressPartner { get; private set; }=-1;
         float handFreedom;
@@ -425,10 +448,28 @@ namespace Hindsight.Playback
             }
         }
 
+        internal bool CanParry => !Falling && handFreedom>.95f && passWeight==0f;
+
+        // Resolve a displaced arm as a two-bone chain, preserving the
+        // orientation of the palm and the length of each segment.
+        internal void Parry(int i,Vector3 wristDelta,Vector3 elbowDelta)
+        {
+            int s=i==6 ? -1 : 1;
+            var hand=Pose[i+2];
+            var shoulder=Pose[i].Point;
+            var bend=Pose[i+1].Point-shoulder+elbowDelta;
+            var wrist=hand.Point+wristDelta;
+            var axis=Unit(wrist-shoulder);
+            bend-=axis*Vector3.Dot(bend,axis);
+            if(bend.LengthSquared()<.0025f) bend+=new Vector3(.05f*s,-.08f,-.07f);
+            Chain(i,shoulder,wrist,bend,new Vector3(.052f*s,-.34f,0),.293f);
+            Pose[i+2].Rotation=hand.Rotation;
+        }
+
         public void Solve(float frame, float carry = -1)
         {
             Falling=false;
-            frame=Clamp(frame,0,samples.Length-1);
+            SampleFrame=frame=Clamp(frame,0,samples.Length-1);
             SprayAge=-1;
             foreach(var push in pushes)
             {
@@ -522,10 +563,12 @@ namespace Hindsight.Playback
             Pose[2]=new Joint(Pose[1].At(new Vector3(0,.602f,.025f)),
                 Turn((look*.59f*(1-now.Carry)+.15f*move.Cut+lead+scan)*(1-passWeight),lean*.23f,bank*.27f));
 
+            var stance=now;
+            if(groundAt!=null) stance.Center=groundAt(frame);
             for(int s=-1;s<=1;s+=2)
             {
                 int i=s<0?3:9;
-                var ankle=Foot(phase+(s<0?0:.5f),s,now,move,speed,crouch,out float pitch,out float footYaw);
+                var ankle=Foot(phase+(s<0?0:.5f),s,stance,move,speed,crouch,out float pitch,out float footYaw);
                 if(driveStep>0) PlantPass(sec,s,now,ref ankle,ref pitch,ref footYaw);
                 var knee=Rotate(new Vector3(.095f*s,0,1),.5f*(footYaw+yaw));
                 Chain(i,hips.At(new Vector3(.117f*s,0,0)),ankle,knee,-Up*.462f,.456f);

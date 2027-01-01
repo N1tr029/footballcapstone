@@ -97,6 +97,28 @@ namespace Hindsight.EditorTools
                             "Sprint lost opposing shoulder and hip rotation.");
                 }
                 Require(high>.8f && heel>.55f && plants>5, "Sprint lost knee drive or foot contact.");
+                // A long stride at the edge of a pan can exceed the gait
+                // filter's speed cap. Check world travel during recovery as
+                // well as stability while a boot is on the ground.
+                System.Numerics.Vector3 Ground(float f) => System.Numerics.Vector3.UnitZ*(12f*f/hz);
+                for(int i=0;i<samples.Length;i++) samples[i].Center=Ground(i);
+                var sprint=new AthleteMotion(samples,hz,0,false,7,groundAt:Ground);
+                foreach(int boot in new[]{5,11})
+                {
+                    var last=System.Numerics.Vector3.Zero;
+                    int planted=0;
+                    for(int i=0;i<=60;i++)
+                    {
+                        float f=hz*(1+i/60f);
+                        sprint.Solve(f);
+                        var position=Ground(f)+sprint.Pose[boot].Point;
+                        float travel=(position-last).Length();
+                        Require(i==0 || travel<.45f,"A sprinting leg snapped through its swing.");
+                        if(i>0 && position.Y<.10f && last.Y<.10f && travel<.03f) planted++;
+                        last=position;
+                    }
+                    Require(planted>0,"The sprint had no grounded plant.");
+                }
             }
             var stance=new AthleteMotion.Sample[20];
             for(int i=0;i<stance.Length;i++) stance[i].Defense=true;

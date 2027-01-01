@@ -39,6 +39,11 @@ namespace Hindsight.Playback
         readonly float[] travel, cycles, facing;
         readonly Vector2[] strideVelocity;
         public readonly ReplayContact Contact;
+        ContactPath spacing;
+        // Visual spacing in field yards. Do not add to source coordinates
+        // for measurements, field registration, or possession decisions.
+        public System.Numerics.Vector2 BodyOffset(int player, float frame) =>
+            (spacing ??= new ContactPath(this)).At(player,frame);
         public readonly int Passer = -1;
         public readonly int Receiver = -1;
         public readonly int RecoveryIndex = -1;

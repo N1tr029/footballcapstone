@@ -185,7 +185,7 @@ namespace Hindsight
             int focus=long.TryParse(subject,out long id)
                 ? Array.FindIndex(t.Players,p=>p.nflId==id) : t.FilmSnapper;
             if(!rig || focus<0 || player.PlayerViews[focus].Athlete==null) yield break;
-            var log=new System.Text.StringBuilder("frame,id,yaw,x,z,observed,jog,sprint,shuffle,pedal,set,press,partner,leftY,rightY,ballX,ballY,ballZ\n");
+            var log=new System.Text.StringBuilder("frame,id,yaw,x,z,observed,jog,sprint,shuffle,pedal,set,press,partner,leftY,rightY,ballX,ballY,ballZ,leftX,leftZ,rightX,rightZ,hipX,hipZ,helmetX,helmetY,helmetZ\n");
             Debug.Log($"[Movement check] Snap {t.SnapIndex} received {t.FilmSnapReceived}");
             rig.enabled=false;
             bool wide=subject=="line";
@@ -218,8 +218,12 @@ namespace Hindsight
                     var m=v.Athlete.CurrentMove;
                     var root=v.transform.position;
                     var pose=v.Athlete.Pose;
+                    Vector3 World(System.Numerics.Vector3 pt) =>
+                        v.transform.TransformPoint(Vector3.Scale(v.BuildScale,new Vector3(pt.X,pt.Y,pt.Z)));
+                    Vector3 left=World(pose[5].Point),right=World(pose[11].Point),hip=World(pose[0].Point);
+                    Vector3 helmet=World(pose[2].At(new System.Numerics.Vector3(0,.175f,.055f)));
                     int q=t.Contact.BlockPartner(p,f);
-                    log.AppendLine(FormattableString.Invariant($"{n},{t.Players[p].nflId},{v.transform.eulerAngles.y:F2},{root.x:F4},{root.z:F4},{t.PlayerObserved(p,f)},{m.Jog:F3},{m.Fast:F3},{m.Side:F3},{m.Back:F3},{m.Guard:F3},{m.Press:F3},{(q<0 ? -1 : t.Players[q].nflId)},{pose[5].Point.Y:F4},{pose[11].Point.Y:F4},{football.x:F4},{football.y:F4},{football.z:F4}"));
+                    log.AppendLine(FormattableString.Invariant($"{n},{t.Players[p].nflId},{v.transform.eulerAngles.y:F2},{root.x:F4},{root.z:F4},{t.PlayerObserved(p,f)},{m.Jog:F3},{m.Fast:F3},{m.Side:F3},{m.Back:F3},{m.Guard:F3},{m.Press:F3},{(q<0 ? -1 : t.Players[q].nflId)},{pose[5].Point.Y:F4},{pose[11].Point.Y:F4},{football.x:F4},{football.y:F4},{football.z:F4},{left.x:F4},{left.z:F4},{right.x:F4},{right.z:F4},{hip.x:F4},{hip.z:F4},{helmet.x:F4},{helmet.y:F4},{helmet.z:F4}"));
                 }
                 shot.ReadPixels(new Rect((Screen.width-w)/2,(Screen.height-h)/2,w,h),0,0,false);
                 File.WriteAllBytes(Path.Combine(directory,$"step-{n:000}.jpg"),shot.EncodeToJPG(95));

@@ -112,6 +112,7 @@ namespace Hindsight.EditorTools
             if (count != 115 || tackles != 90 || catches != 55)
                 throw new Exception($"Unexpected 2022090800 coverage ({count} plays, {tackles} tackles, {catches} receptions)");
             if (pairs < 100) throw new Exception("Expected sustained reciprocal line contact");
+            VerifySpacing();
             VerifyFootwork();
             VerifySnapAndOcclusion();
             VerifyBlocks();
@@ -294,6 +295,52 @@ namespace Hindsight.EditorTools
             Require(pile.FollowAt(1,17,out _,out _) == PlayTimeline.FollowEvidence.Estimated &&
                 pile.FollowAt(1,22,out _,out _) == PlayTimeline.FollowEvidence.LastSeen,
                 play,"Camera silently promoted an estimated player to a sighting");
+        }
+
+        static void VerifySpacing()
+        {
+            foreach(int rate in new[] { 10, 25, 60 })
+            foreach(bool estimate in new[] { false, true })
+            {
+                var play=new PlayData {
+                    clipName="crossing",frameRate=rate,snapFrameId=1,
+                    players=new[] {
+                        new PlayerInfo { nflId=11, club="A", side="offense" },
+                        new PlayerInfo { nflId=22, club="A", side="offense" },
+                        new PlayerInfo { nflId=33, club="B", side="defense" }
+                    },
+                    frames=new FrameData[rate+1]
+                };
+                for(int k=0;k<=rate;k++)
+                {
+                    float x=4*(k/(float)rate-.5f);
+                    play.frames[k]=new FrameData { frameId=k+1, players=new[] {
+                        new PlayerState { nflId=11,x=51+x,y=20,o=90,observed=true },
+                        new PlayerState { nflId=22,x=51-x,y=20,o=270,observed=!estimate,
+                            trackingStatus=estimate ? "estimated":"tracked" },
+                        new PlayerState { nflId=33,x=51,y=28,o=270,observed=true }
+                    }};
+                }
+                var t=new PlayTimeline(play);
+                var mid=t.BodyOffset(1,rate*.5f);
+                for(int k=0;k<=120;k++)
+                {
+                    float f=k*rate/120f;
+                    var a=t.BodyOffset(0,f);
+                    var b=t.BodyOffset(1,f);
+                    var delta=t.PlayerPosition(0,f)-t.PlayerPosition(1,f);
+                    Require((delta+new Vector2(a.X-b.X,a.Y-b.Y)).magnitude>.53f,play,
+                        "Two free runners walked through one another");
+                    Require(!estimate || a.LengthSquared()==0,play,"Estimate pushed a measured player");
+                    Require(a.Length()<=.381f && b.Length()<=(estimate ? .981f : .381f),play,
+                        "Contact correction left its allowed radius");
+                    Require(t.BodyOffset(2,f).LengthSquared()==0 && t.Contact.Block(0,f)==0,play,
+                        "Distant opponent or crossing teammate created pressure");
+                }
+                Require(t.BodyOffset(1,rate*.5f)==mid &&
+                    (t.PlayerPosition(0,rate*.5f)-t.PlayerPosition(1,rate*.5f)).magnitude<.001f,
+                    play,"Seeking changed the crossing or overwrote raw positions");
+            }
         }
 
         static PlayData FilmPass()

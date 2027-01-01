@@ -57,14 +57,18 @@ namespace Hindsight.Playback
             int slide=-1;
             for(int f=0;f<track.Length;f++)
             {
-                V pos=Ground(play.PlayerPosition(p,f));
+                // Feed the corrected path to cadence and world-space foot
+                // anchors. The camera and analysis retain the tracked roots.
+                var step=play.BodyOffset(p,f);
+                V recorded=Ground(play.PlayerPosition(p,f));
+                V pos=recorded+new V(step.X,0,step.Y);
                 bool measured=play.PlayerObserved(p,f);
                 if(!measured) pressure=velocity=V.Zero;
                 V force=V.Zero;
                 for(int j=0;j<play.Players.Length;j++)
                 {
                     if (!measured || play.Players[j].club==info.club || !play.PlayerObserved(j,f)) continue;
-                    var delta=Ground(play.PlayerPosition(j,f))-pos;
+                    var delta=Ground(play.PlayerPosition(j,f))-recorded;
                     float d=delta.Length();
                     if (d<.001f || d>1.04f) continue;
                     force+=delta*(Mathf.Clamp01((1.04f-d)/.39f)/d);
@@ -101,7 +105,7 @@ namespace Hindsight.Playback
                 {
                     started=f;
                     int past=Mathf.Max(0,f-Mathf.RoundToInt(.2f*play.FrameRate));
-                    float gap=V.Distance(pos,Ground(play.PlayerPosition(q,f)));
+                    float gap=V.Distance(recorded,Ground(play.PlayerPosition(q,f)));
                     float before=Vector2.Distance(play.PlayerPosition(p,past),play.PlayerPosition(q,past));
                     float closing=(before-gap)/Mathf.Max(tick,(f-past)*tick);
                     impact=play.PlayerObserved(p,past) && play.PlayerObserved(q,past)
@@ -141,7 +145,13 @@ namespace Hindsight.Playback
                 play.PlayerObserved(p,pass.Start) && play.BallVisible(pass.Start) &&
                 V.Distance(track[pass.Start].Center,Ground(play.BallPosition(pass.Start)))<3
                 ? pass.Start : -1;
-            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line,(int)(info.nflId%997),build,delivery,slide);
+            V GroundAt(float f)
+            {
+                var correction=play.BodyOffset(p,f);
+                return Ground(play.PlayerPosition(p,f))+new V(correction.X,0,correction.Y);
+            }
+            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line,(int)(info.nflId%997),
+                build,delivery,slide,GroundAt);
         }
     }
 }

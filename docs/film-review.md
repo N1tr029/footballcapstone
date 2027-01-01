@@ -40,6 +40,22 @@ Stance, hand placement and leverage are illustrations. The tracking
 data does not tell us which foot planted or who won a block. Check the
 original film before coaching a player's technique.
 
+## Watch a crossing
+
+In **Behind offense**, follow the center for the first two seconds after
+the snap. Switch to **Overhead** to check which players actually crossed.
+When two paths come too close, the replay plans a short sidestep and
+plants each boot on the adjusted path. During contact it separates the
+hips, chest, shoulder pads and helmets, then repositions free forearms.
+The original player coordinates and the evidence for possession stay
+unchanged. A player's rendered body can therefore sit slightly to the
+side of a tracking marker.
+
+An estimated player yields to a measured one. Only measured opponents
+can start a block. Hiding estimates can make it easier to compare the
+remaining players with the original footage. See the
+[tracking and contact checks](contact-replay.md) for measurements and limits.
+
 During a shotgun snap, the replay checks for a continuous series of
 interpolated ball positions from the snapper to the quarterback. When
 the endpoints agree with the recorded carriers, the ball travels between

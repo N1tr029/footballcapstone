@@ -377,7 +377,8 @@ namespace Hindsight.Playback
             view.Athlete.Solve(tick,grip);
             var pocket=view.Athlete.Pocket;
             var xy=Timeline.PlayerPosition(p,tick);
-            var origin=new Vector3(xy.x,Timeline.Contact.JumpHeight(p,tick),xy.y);
+            var shift=Timeline.BodyOffset(p,tick);
+            var origin=new Vector3(xy.x+shift.X,Timeline.Contact.JumpHeight(p,tick),xy.y+shift.Y);
             var yaw=Quaternion.Euler(0,Timeline.PoseFacing(p,tick),0);
             var hand=origin+yaw*Vector3.Scale(view.BuildScale,new Vector3(pocket.X,pocket.Y,pocket.Z));
             offset=hand-TrackedBall(tick);

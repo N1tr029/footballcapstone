@@ -14,7 +14,7 @@ namespace Hindsight.Playback
         readonly Quaternion[] yaw;
         readonly float[] radius, mobility;
         readonly int[] pairs;
-        readonly bool[] active;
+        readonly bool[] active, observed;
         readonly Vector3[] scale;
         int used;
 
@@ -24,6 +24,7 @@ namespace Hindsight.Playback
             players=motions;
             int n=players.Length;
             active=new bool[n];
+            observed=new bool[n];
             scale=new Vector3[n];
             center=new Vector3[n];
             offset=new Vector3[n];
@@ -39,10 +40,11 @@ namespace Hindsight.Playback
                 scale[p]=builds?[p] ?? (heavy ? AthleteMotion.LineBuild : Vector3.One);
                 // Relative effective mass. Linemen resist displacement more.
                 mobility[p]=heavy ? .72f:1f;
-                radius[k]=heavy ? .195f:.181f;
-                radius[k+1]=heavy ? .218f:.193f;
-                radius[k+2]=radius[k+3]=heavy ? .161f:.144f;
-                radius[k+4]=heavy ? .207f:.184f;
+                float width=.2f+.8f*scale[p].X;
+                radius[k]=.184f*width;
+                radius[k+1]=.205f*width;
+                radius[k+2]=radius[k+3]=.153f*width;
+                radius[k+4]=.19f*width;
             }
         }
 
@@ -67,6 +69,7 @@ namespace Hindsight.Playback
             Begin();
             for(int p=0;p<players.Length;p++)
             {
+                if(!play.PlayerVisible(p,frame)) { Skip(p); continue; }
                 var xy=play.PlayerPosition(p,frame);
                 players[p].Solve(frame);
                 SamplePlayer(p,play.PlayerObserved(p,frame),new Vector3(xy.x,0,xy.y),
@@ -74,16 +77,22 @@ namespace Hindsight.Playback
             }
         }
 
-        // Called in roster order. Hidden or estimated tracks never contribute
-        // collision shapes, occlusion pressure or a hand target.
+        // All visible bodies need space. Only measured opponents can brace
+        // against each other or displace a measured player.
         public void SamplePlayer(int p,bool measured,Vector3 position,float degrees)
         {
-            active[p]=measured;
+            active[p]=true;
+            observed[p]=measured;
             center[p]=position;
             yaw[p]=Quaternion.CreateFromAxisAngle(Vector3.UnitY,degrees*((float)Math.PI/180));
             offset[p]=Vector3.Zero;
-            if (!measured) return;
             var pose=players[p].Pose;
+            var path=play.BodyOffset(p,players[p].SampleFrame);
+            if(path.X!=0 || path.Y!=0)
+            {
+                var step=Local(p,new Vector3(path.X,0,path.Y));
+                for(int i=0;i<pose.Length;i++) pose[i].Point+=step;
+            }
             int k=p*Shapes;
             shape[k]=World(p,pose[2].At(new Vector3(0,.175f,.055f)));
             shape[k+1]=World(p,pose[1].At(Vector3.UnitY*.396f));
@@ -102,7 +111,7 @@ namespace Hindsight.Playback
         // deepest penetration per pair, with extra passes for crowded lines.
         float Overlap(int a,int b,out Vector3 normal)
         {
-            Vector3 baseline=center[b]-center[a];
+            Vector3 baseline=shape[b*Shapes+4]-shape[a*Shapes+4];
             baseline.Y=0;
             float len=baseline.Length();
             baseline=len>.001f ? baseline/len : Vector3.UnitX;
@@ -138,7 +147,8 @@ namespace Hindsight.Playback
             // If separation would overextend a planted leg, sink the pelvis
             // rather than dragging the shoe across the turf.
             value.Y=0;
-            value/=Math.Max(1,value.Length()/.235f);
+            float limit=players[p].Falling ? (observed[p] ? .34f : .58f) : .235f;
+            value/=Math.Max(1,value.Length()/limit);
             if(players[p].Falling) return value;
             var local=Local(p,value);
             var pose=players[p].Pose;
@@ -147,9 +157,51 @@ namespace Hindsight.Playback
                 if(pose[i+2].Point.Y>.11f) continue;
                 var leg=pose[i].Point+local-pose[i+2].Point;
                 float y=(float)Math.Sqrt(Math.Max(0,.9178f*.9178f-leg.X*leg.X-leg.Z*leg.Z));
-                value.Y=Math.Min(value.Y,y-leg.Y);
+                value.Y=Math.Max(-.095f,Math.Min(value.Y,y-leg.Y));
             }
             return value;
+        }
+
+        // Push the free forearm out of a nearby solid pad, including
+        // between the elbow and wrist. Keep the elbow on its natural side
+        // of the rib cage. Never turn a guessed opponent into a hand target.
+        void ClearArm(int p,int other,int i)
+        {
+            if(!players[p].CanParry || (observed[p] && !observed[other])) return;
+            var arm=players[p].Pose;
+            Vector3 shoulder=World(p,arm[i].Point);
+            Vector3 elbow=World(p,arm[i+1].Point);
+            Vector3 wrist=World(p,arm[i+2].Point);
+            Vector3 span=wrist-elbow;
+            float length=Math.Max(.001f,span.LengthSquared());
+            var elbowShift=Vector3.Zero;
+            var handShift=Vector3.Zero;
+            for(int j=other*Shapes;j<(other+1)*Shapes;j++)
+            {
+                var c=shape[j]+offset[other];
+                float u=Math.Max(0,Math.Min(1,Vector3.Dot(c-elbow,span)/length));
+                var point=elbow+span*u;
+                float r=radius[j]+.091f;
+                Vector3 delta=point-c;
+                if(delta.LengthSquared()>=r*r) continue;
+                // A wrist past the far side of a pad retracts toward its
+                // own shoulder instead of popping out through the back.
+                var back=shoulder-c;
+                back/=Math.Max(.001f,back.Length());
+                float along=Vector3.Dot(delta,back);
+                var dir=delta+back*(.055f-Math.Min(0,along));
+                dir/=Math.Max(.001f,dir.Length());
+                float depth=r-Vector3.Dot(delta,dir);
+                Vector3 response=dir*depth;
+                var a=response*(1-.65f*u);
+                var b=response*(.36f+.64f*u);
+                if(a.LengthSquared()>elbowShift.LengthSquared()) elbowShift=a;
+                if(b.LengthSquared()>handShift.LengthSquared()) handShift=b;
+            }
+            if(handShift.LengthSquared()+elbowShift.LengthSquared()<.000001f) return;
+            handShift/=Math.Max(1,handShift.Length()/.117f);
+            elbowShift/=Math.Max(1,elbowShift.Length()/.065f);
+            players[p].Parry(i,Local(p,handShift),Local(p,elbowShift));
         }
 
         public void Resolve()
@@ -161,9 +213,11 @@ namespace Hindsight.Playback
                     int a=pairs[i],b=pairs[i+1];
                     float d=Overlap(a,b,out var axis);
                     if(d<.0005f) continue;
-                    Vector3 push=axis*(.93f*d/(mobility[a]+mobility[b]));
-                    offset[a]=Limit(a,offset[a]-push*mobility[a]);
-                    offset[b]=Limit(b,offset[b]+push*mobility[b]);
+                    float ma=observed[a] && !observed[b] ? 0 : mobility[a];
+                    float mb=observed[b] && !observed[a] ? 0 : mobility[b];
+                    Vector3 push=axis*(.96f*d/(ma+mb));
+                    if(ma>0) offset[a]=Limit(a,offset[a]-push*ma);
+                    if(mb>0) offset[b]=Limit(b,offset[b]+push*mb);
                 }
             }
             for(int p=0;p<players.Length;p++)
@@ -175,7 +229,7 @@ namespace Hindsight.Playback
                 for(int i=0;i<used;i+=2)
                 {
                     int j=pairs[i]==p ? pairs[i+1] : pairs[i+1]==p ? pairs[i] : -1;
-                    if(j<0 || play.Players[j].club==play.Players[p].club) continue;
+                    if(j<0 || !observed[p] || !observed[j] || play.Players[j].club==play.Players[p].club) continue;
                     if(partner>=0 && j!=partner) continue;
                     var delta=shape[j*Shapes+1]+offset[j]-shape[p*Shapes+1]-offset[p];
                     var front=Local(p,delta);
@@ -191,6 +245,13 @@ namespace Hindsight.Playback
                 }
                 players[p].Brace(Local(p,offset[p]),target,strongest,play.Players[p].side=="offense");
             }
+            for(int pass=0;pass<2;pass++)
+                for(int i=0;i<used;i+=2)
+                {
+                    int a=pairs[i], b=pairs[i+1];
+                    ClearArm(a,b,6); ClearArm(a,b,12);
+                    ClearArm(b,a,6); ClearArm(b,a,12);
+                }
         }
     }
 }

@@ -16,8 +16,8 @@ namespace Hindsight.UI
     /// </summary>
     public class ControlBar : MonoBehaviour
     {
-        const float IconButtonWidth = 34f;
-        const float IconSize = 22f;
+        const float IconButtonWidth = 48f;
+        const float IconSize = 36f;
 
         /// <summary>One button. Colors are recomputed every frame from its state, so a key press
         /// and a click always leave the bar showing the same thing.</summary>
@@ -41,7 +41,8 @@ namespace Hindsight.UI
 
         readonly List<Control> controls = new();
         Image playPauseIcon;
-        TMP_Text tackleLabel;
+        TMP_Text tackleLabel, speedLabel;
+        Control loopOut, loopClear;
         Slider scrubber;
         RectTransform predictionMarker, inMarker, outMarker, loopBand;
         float shownIn = -1f, shownOut = -1f;
@@ -63,7 +64,7 @@ namespace Hindsight.UI
 
         void Update()
         {
-            foreach (var moment in eventButtons) moment.SetActive(playback.Film == null);
+            if(eventButtons.Count>0)eventButtons[eventButtons.Count-1].SetActive(playback.Film==null);
             foreach (Control c in controls)
             {
                 bool enabled = c.IsEnabled == null || c.IsEnabled();
@@ -77,6 +78,15 @@ namespace Hindsight.UI
                     : hovered ? UiStyle.Text
                     : UiStyle.TextMuted;
             }
+            foreach (var c in controls)
+            {
+                if(eventButtons.Contains(c.Background.gameObject))
+                    c.Background.gameObject.SetActive(playback.Film==null && c.IsEnabled());
+            }
+            loopOut.Background.gameObject.SetActive(playback.LoopInFrame>=0);
+            loopClear.Background.gameObject.SetActive(playback.LoopInFrame>=0);
+            speedLabel.text = $"{PlaybackController.Speeds[playback.SpeedIndex]:0.##}x";
+            playPauseIcon.color=ReviewUi.Mint;
             if (tackleLabel != null)
                 tackleLabel.text = playback.Timeline?.Contact.Inferred == true ? "Finish*" : "Tackle";
             playPauseIcon.sprite = UiStyle.Icon(playback.IsPlaying ? UiStyle.Glyph.Pause : UiStyle.Glyph.Play);
@@ -169,12 +179,9 @@ namespace Hindsight.UI
 
 
             AddDivider();
-            for (int i = 0; i < PlaybackController.Speeds.Length; i++)
-            {
-                int index = i;
-                AddTextButton($"{PlaybackController.Speeds[i]:0.##}x", 46f, () => playback.SetSpeedIndex(index),
-                    active: () => playback.SpeedIndex == index, hint: () => $"Speed ({index + 1})");
-            }
+            speedLabel=(TMP_Text)AddTextButton("1x",76f,
+                () => playback.SetSpeedIndex((playback.SpeedIndex+1)%PlaybackController.Speeds.Length),
+                hint: () => "Cycle playback speed (1–4)").Foreground;
 
             AddDivider();
             int firstMoment = transform.childCount;
@@ -188,23 +195,24 @@ namespace Hindsight.UI
             BuildScrubber();
 
             AddDivider();
-            AddTextButton("Loop in", 68f, playback.MarkIn,
+            AddTextButton("Loop in", 94f, playback.MarkIn,
                 active: () => playback.LoopInFrame >= 0f, enabled: () => playback.CanMarkIn,
                 hint: () => "Set the start of a new loop (I)").ActiveColor = ReviewUi.Mint;
-            AddTextButton("Loop out", 76f, playback.MarkOut,
+            loopOut=AddTextButton("Loop out", 102f, playback.MarkOut,
                 active: () => playback.HasLoop, enabled: () => playback.CanMarkOut,
                 hint: () => playback.LoopInFrame < 0f ? "Set Loop in first (I)"
-                    : "Choose a later frame and loop back to the start (O)").ActiveColor = ReviewUi.Mint;
-            AddTextButton("Clear", 52f, playback.ClearLoop, enabled: () => playback.LoopInFrame >= 0f,
+                    : "Choose a later frame and loop back to the start (O)");
+            loopOut.ActiveColor=ReviewUi.Mint;
+            loopClear=AddTextButton("Clear", 70f, playback.ClearLoop, enabled: () => playback.LoopInFrame >= 0f,
                 hint: () => "Clear loop points and keep the current frame (X)");
             AddDivider();
-            AddTextButton("Shortcuts", 90f, showShortcuts, hint: () => "Keyboard shortcuts (?)");
+            AddTextButton("Shortcuts", 108f, showShortcuts, hint: () => "Keyboard shortcuts (?)");
         }
 
         Control AddMoment(string label, Func<PlayTimeline, int> frame)
         {
             int Target() => playback.Timeline == null ? -1 : frame(playback.Timeline);
-            return AddTextButton(label, 68f, () => playback.Scrub(Target()),
+            return AddTextButton(label, 84f, () => playback.Scrub(Target()),
                 active: () => Mathf.Abs(playback.CurrentFrame - Target()) < .5f,
                 enabled: () => Target() >= 0,
                 hint: () => Target() < 0 ? $"No {label.ToLowerInvariant()} on this play" :
@@ -240,7 +248,7 @@ namespace Hindsight.UI
             textRect.offsetMin = textRect.offsetMax = Vector2.zero;
             var text = textGo.AddComponent<TextMeshProUGUI>();
             text.text = label;
-            text.fontSize = fontSize * 0.64f;
+            text.fontSize = Mathf.Max(18,fontSize * .72f);
             text.alignment = TextAlignmentOptions.Center;
             text.textWrappingMode = TextWrappingModes.NoWrap;
             text.raycastTarget = false;

@@ -17,6 +17,7 @@ namespace Hindsight
     internal sealed class UploadBenchmark
     {
         readonly string path;
+        string checksRoot;
         UploadBenchmark(string path) => this.path = path;
 
         internal static UploadBenchmark FromCommandLine(PlayLoader loader)
@@ -37,10 +38,67 @@ namespace Hindsight
         internal IEnumerator Run(ReviewWorkspace workspace, VideoUploadPanel upload, PlaybackController player,
             PlayLoader loader)
         {
-            if (!workspace || !upload || upload.IsBusy || player.Film != null)
+            checksRoot=Environment.GetEnvironmentVariable("HINDSIGHT_CHECK_SHOTS");
+            // Inspect a saved replay separately from upload timings. A saved
+            // clip can never satisfy a benchmark's fresh-job checks.
+            string inspect=Environment.GetEnvironmentVariable("HINDSIGHT_INSPECT_THROW");
+            if (!string.IsNullOrEmpty(inspect) && Directory.Exists(checksRoot))
+            {
+                workspace.OpenReady(inspect);
+                float deadline=Time.realtimeSinceStartup+45;
+                // A single-clip library may already have that timeline
+                // selected while OpenReady is still replacing it.
+                while((loader.IsLoading || player.Timeline?.Play.clipName!=inspect) &&
+                      Time.realtimeSinceStartup<deadline)
+                    yield return null;
+                if(!loader.IsLoading && player.Timeline?.Play.clipName==inspect && player.Timeline.Throw.IsValid)
+                {
+                    workspace.Preview.SetLayout(SourcePreview.Layout.Replay);
+                    if(!workspace.Focused) workspace.ToggleFocus();
+                    yield return null;
+                    yield return RecordThrow(player,checksRoot);
+                }
+                Debug.Log("[Throw check] Finished");
+                yield break;
+            }
+            var args=Environment.GetCommandLineArgs();
+            int batch=Array.IndexOf(args,"-hindsightQueue");
+            if(batch<0)
+            {
+                yield return RunOne(workspace,upload,player,loader);
+                yield break;
+            }
+            // Queue entries go through the ordinary upload button pipeline,
+            // one at a time, and use a single fresh local service and player.
+            if(batch+1>=args.Length || !Directory.Exists(checksRoot))yield break;
+            var sources=File.ReadAllLines(args[batch+1]);
+            if(sources.Length==0 || sources[0]!=path || sources.Any(f=>!File.Exists(f)))yield break;
+            for(int i=0;i<sources.Length;i++)
+            {
+                var row=new UploadBenchmark(sources[i]){checksRoot=Path.Combine(checksRoot,$"{i+1:00}")};
+                Directory.CreateDirectory(row.checksRoot);
+                Debug.Log($"[Film queue] Begin {i+1}");
+                yield return row.RunOne(workspace,upload,player,loader);
+                Debug.Log($"[Film queue] End {i+1}");
+                if(upload.IsBusy)yield break;
+                yield return null;
+            }
+            Debug.Log("[Film queue] Finished");
+        }
+
+        IEnumerator RunOne(ReviewWorkspace workspace,VideoUploadPanel upload,PlaybackController player,PlayLoader loader)
+        {
+            if (!workspace || !upload || upload.IsBusy)
             {
                 Debug.LogError("[Upload timing] A new upload could not start.");
                 yield break;
+            }
+            var uiChecks=Environment.GetEnvironmentVariable("HINDSIGHT_CHECK_WORKSPACE")=="1"
+                ? checksRoot:null;
+            if(Directory.Exists(uiChecks))
+            {
+                yield return new WaitForEndOfFrame();
+                Capture(uiChecks,"library");
             }
             var clock = System.Diagnostics.Stopwatch.StartNew();
             upload.Upload(path);
@@ -80,7 +138,29 @@ namespace Hindsight
                 {
                     yield return new WaitForEndOfFrame();
                     Debug.Log($"[Upload timing] Split view {clock.Elapsed.TotalMilliseconds:F0} ms at {preview.PresentedTime:F3}s");
-                    var checks = Environment.GetEnvironmentVariable("HINDSIGHT_CHECK_SHOTS");
+                    var checks = checksRoot;
+                    if(Directory.Exists(uiChecks))
+                    {
+                        Capture(uiChecks,"split");
+                        workspace.ToggleTools();
+                        yield return new WaitForEndOfFrame();
+                        Capture(uiChecks,"tools");
+                        var rig=loader.GetComponent<Hindsight.Cameras.CameraRig>();
+                        if(rig!=null)
+                        {
+                            var old=rig.Current;
+                            rig.SetView(Hindsight.Cameras.CameraRig.View.TopDown);
+                            yield return null;
+                            yield return new WaitForEndOfFrame();
+                            Capture(uiChecks,"overhead");
+                            rig.SetView(old);
+                        }
+                        workspace.ToggleTools();
+                        workspace.ToggleNotes();
+                        yield return new WaitForEndOfFrame();
+                        Capture(uiChecks,"notes");
+                        workspace.ToggleNotes();
+                    }
                     if (Directory.Exists(checks)) yield return CheckShots(workspace, upload, player, loader, checks);
                     yield break;
                 }
@@ -91,6 +171,68 @@ namespace Hindsight
 
         // Optional verification after the timed handoff. Open each item on
         // the original source clock, checking decoded pixels, not only JSON.
+        // Sample the actual skinned player at sub-tick times, with the
+        // football in world coordinates. This also exercises random seeking.
+        static IEnumerator RecordThrow(PlaybackController player,string directory)
+        {
+            var t=player.Timeline;
+            if(t.Passer<0 || player.PlayerViews[t.Passer].Athlete==null) yield break;
+            var qb=player.PlayerViews[t.Passer];
+            var rig=player.GetComponent<Hindsight.Cameras.CameraRig>();
+            bool profile=rig && Environment.GetEnvironmentVariable("HINDSIGHT_THROW_PROFILE")=="1";
+            var direction=t.BallPosition(t.Throw.End)-t.BallPosition(t.Throw.Start);
+            var right=Vector3.Cross(Vector3.up,new Vector3(direction.x,0,direction.y).normalized);
+            if(profile) rig.enabled=false;
+            var values=new System.Text.StringBuilder("time,yaw,root,helmet,left,wrist,elbow,shoulder,pocket,ball,leftShoe,rightShoe\n");
+            for(int n=0;n<=90;n++)
+            {
+                float dt=(n-60)/60f;
+                float requested=Mathf.Clamp(t.Throw.Start+t.FrameRate*dt,0,t.LastFrame);
+                player.Scrub(requested);
+                if(profile)
+                {
+                    var eye=rig.ActiveCamera;
+                    var point=qb.transform.position+Vector3.up*1.09f;
+                    var armSide=right*5.1f+Vector3.up*.88f;
+                    eye.fieldOfView=41;
+                    eye.transform.SetPositionAndRotation(point+armSide,Quaternion.LookRotation(-armSide));
+                }
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                if(player.Timeline!=t || Mathf.Abs(player.CurrentFrame-requested)>.001f)
+                    throw new InvalidDataException("The active replay changed during the throw check.");
+                var joints=qb.Athlete.Pose;
+                Vector3 World(int k) {
+                    var pt=joints[k].Point;
+                    return qb.transform.TransformPoint(Vector3.Scale(qb.BuildScale,new Vector3(pt.X,pt.Y,pt.Z)));
+                }
+                values.Append(FormattableString.Invariant($"{dt:F5},{qb.transform.eulerAngles.y:F3}"));
+                foreach(var v in new[]{qb.transform.position,World(2),World(8),World(14),World(13),World(12),
+                                      qb.BallHoldPosition,player.Ball.transform.position,World(5),World(11)})
+                    values.Append(FormattableString.Invariant($",{v.x:F5} {v.y:F5} {v.z:F5}"));
+                values.Append('\n');
+                var cam=Camera.main;
+                var target=cam.WorldToScreenPoint(qb.transform.position+Vector3.up*1.08f);
+                int side=Mathf.Min(512,Mathf.Min(Screen.width,Screen.height));
+                int x=Mathf.Clamp(Mathf.RoundToInt(target.x)-side/2,0,Screen.width-side);
+                int y=Mathf.Clamp(Mathf.RoundToInt(target.y)-side/2,0,Screen.height-side);
+                var shot=new Texture2D(side,side,TextureFormat.RGB24,false);
+                shot.ReadPixels(new Rect(x,y,side,side),0,0,false);
+                File.WriteAllBytes(Path.Combine(directory,$"qb-{n:000}.jpg"),shot.EncodeToJPG(96));
+                UnityEngine.Object.Destroy(shot);
+            }
+            File.WriteAllText(Path.Combine(directory,"throw.csv"),values.ToString());
+            if(profile) rig.enabled=true;
+            Debug.Log("[Throw check] Sampled 91 poses");
+        }
+
+        static void Capture(string directory,string name)
+        {
+            var frame=ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(directory,name+".jpg"),frame.EncodeToJPG(94));
+            UnityEngine.Object.Destroy(frame);
+        }
+
         IEnumerator CheckShots(ReviewWorkspace workspace, VideoUploadPanel upload, PlaybackController player,
             PlayLoader loader, string directory)
         {

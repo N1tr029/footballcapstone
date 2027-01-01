@@ -229,7 +229,7 @@ namespace Hindsight.UI
             ReviewFilm?.Invoke(film);
         }
 
-        void PickVideo()
+        public void PickVideo()
         {
             string path = null;
 #if UNITY_EDITOR

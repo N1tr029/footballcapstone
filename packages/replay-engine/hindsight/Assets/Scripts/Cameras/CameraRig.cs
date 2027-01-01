@@ -7,7 +7,7 @@ namespace Hindsight.Cameras
 {
     /// <summary>
     /// Five replay views, cycled with Next():
-    ///   TopDown      orthographic, frames the whole field
+    ///   TopDown      orthographic, follows the formation with manual pan and zoom
     ///   Broadcast    sideline view that follows play in both axes
     ///   Offense      wide downfield view behind the pocket (default)
     ///   FirstPerson  from the followed player's head, looking along their body orientation
@@ -153,6 +153,11 @@ namespace Hindsight.Cameras
 
         public void SetView(View view)
         {
+            if (view == View.TopDown && Current == view)
+            {
+                topDownZoomFactor=1f;
+                topDownPanX=topDownPanZ=0f;
+            }
             if (view == View.ThirdPerson && Current == view)
             {
                 orbit = elevation = 0;
@@ -232,7 +237,7 @@ namespace Hindsight.Cameras
             else if (Current == View.ThirdPerson)
                 playerZoom = Mathf.Clamp(playerZoom * factor, .49f, 2f);
             else if (Current == View.TopDown)
-                topDownZoomFactor = Mathf.Clamp(topDownZoomFactor * factor, 0.45f, 2.5f);
+                topDownZoomFactor = Mathf.Clamp(topDownZoomFactor * factor, 0.45f, 4.5f);
             else if (Current == View.Broadcast)
                 broadcastZoomFactor = Mathf.Clamp(broadcastZoomFactor * factor, 0.55f, 2.4f);
         }
@@ -293,18 +298,37 @@ namespace Hindsight.Cameras
         {
             if (TopDown == null) return;
 
-            // Fit the whole field for any aspect ratio.
-            float halfLength = FieldBuilder.Length / 2f + topDownMargin;
-            float halfWidth = FieldBuilder.Width / 2f + topDownMargin;
-            TopDown.orthographicSize = Mathf.Max(halfWidth, halfLength / Mathf.Max(TopDown.aspect, 0.01f)) * topDownZoom * topDownZoomFactor;
-            Vector3 topDownPosition = TopDown.transform.position;
-            topDownPosition.x = FieldBuilder.Length / 2f + topDownPanX;
-            topDownPosition.z = FieldBuilder.Width / 2f + topDownPanZ;
-            TopDown.transform.position = topDownPosition;
-
+            if (Current == View.TopDown) UpdateOverhead();
             if (Current == View.Broadcast) UpdateBroadcast();
             if (Current == View.Offense) UpdateOffense();
             if (IsFollowView) UpdateFollow();
+        }
+
+        float overheadSpan;
+        void UpdateOverhead()
+        {
+            float aspect=Mathf.Max(.4f,TopDown.pixelWidth/(float)Mathf.Max(1,TopDown.pixelHeight));
+            float midX=FieldBuilder.Length*.5f, midZ=FieldBuilder.Width*.5f;
+            float whole=Mathf.Max(midZ+topDownMargin,(midX+topDownMargin)/aspect);
+            float size=whole;
+            Vector2 center=new Vector2(midX,midZ);
+            var t=playback?.Timeline;
+            if(t!=null && sidelineSubjects?.Length>0)
+            {
+                float frame=playback.CurrentFrame;
+                Vector2 path=SidelineSample(frame,Mathf.Max(1.5f,t.FrameRate*.36f));
+                float moving=Mathf.SmoothStep(0,1,(frame-t.SnapIndex)/(t.FrameRate*.85f));
+                center=Vector2.Lerp(formationCenter+Vector2.right*AttackDirection(t)*2f,path,moving);
+                // Use a fixed formation envelope. Never change zoom in response
+                // to a missed player, a whistle, or a single-frame ball reading.
+                size=Mathf.Max(overheadSpan,16f/aspect);
+            }
+            size=Mathf.Min(whole,size*topDownZoom*topDownZoomFactor);
+            TopDown.orthographicSize=size;
+            float edgeX=Mathf.Min(midX,size*aspect-1), edgeZ=Mathf.Min(midZ,size-1);
+            TopDown.transform.position=new Vector3(
+                Mathf.Clamp(center.x+topDownPanX,edgeX,FieldBuilder.Length-edgeX),60,
+                Mathf.Clamp(center.y+topDownPanZ,edgeZ,FieldBuilder.Width-edgeZ));
         }
 
         // Frame from the spread of the observed formation, leaving the
@@ -330,6 +354,9 @@ namespace Hindsight.Cameras
             }
             spot.y += Mathf.Clamp((left+right)*.5f-spot.y,-3.25f,3.25f);
             formationCenter = spot;
+            overheadSpan = Mathf.Clamp(Mathf.Max(spot.y-left,right-spot.y)+4f,19f,29f);
+            topDownPanX=topDownPanZ=0;
+            topDownZoomFactor=1f;
         }
 
         // Fit pads and cleats in perspective. A wideout at the line and
@@ -363,6 +390,7 @@ namespace Hindsight.Cameras
         // from the previous half-width camera (or crop when splitting).
         internal void ViewportChanged()
         {
+            if (Current == View.TopDown) UpdateOverhead();
             if (Current == View.Offense) UpdateOffense();
             if (Current == View.Broadcast) UpdateBroadcast();
         }

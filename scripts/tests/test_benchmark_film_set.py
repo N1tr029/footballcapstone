@@ -183,3 +183,31 @@ def test_missing_paint_is_not_counted_as_a_pass(tmp_path):
     shot, = bench.inspect_upload(tmp_path, case)["shots"]
     assert shot["fieldCheck"] == dict(minimum=1.6, anchor=0, samples=3,
                                       aligned=1, weakFrames=[2], unscoredFrames=[1])
+
+
+def test_queue_matches_log_by_ordinal_and_upload_by_contents(tmp_path):
+    from scripts.benchmark_desktop_queue import audit
+
+    root = tmp_path / "Library"
+    root.mkdir()
+    first = library(root, "none")
+    second = case(tmp_path, "b")
+    with closing(sqlite3.connect(root / "runs/video-jobs.sqlite3")) as db, db:
+        vid = "abcdef123456"
+        (root / "uploads" / (vid + ".mp4")).write_bytes(b"b")
+        job = dict(videoId=vid, id="second", attempt=1, state="failed",
+                   error="no playable field shot found automatically")
+        db.execute("INSERT INTO jobs VALUES (?, 'analyze', ?)", (vid, json.dumps(job)))
+    for name in ["01", "02"]:
+        (tmp_path / name).mkdir()
+    (tmp_path / "viewer.log").write_text(
+        "[Film queue] Begin 1\n[Upload timing] First frame 250 ms\n[Film queue] End 1\n"
+        "[Film queue] Begin 2\n[Upload timing] First frame 420 ms\n[Film queue] End 2\n"
+    )
+    with pytest.raises(ValueError, match="missing upload"):
+        audit(tmp_path, [first], {})
+    rows = audit(tmp_path, [second, first], {})
+    assert [row["playerSeconds"]["First frame"] for row in rows] == [.25, .42]
+    assert [row["outcome"] for row in rows] == ["no-field-shot", "no-field-shot"]
+    assert [row["id"] for row in rows] == ["b", "a"]
+    assert bench.inspect_upload(root, first)["outcome"] == "invalid"

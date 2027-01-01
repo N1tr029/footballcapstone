@@ -11,17 +11,17 @@ namespace Hindsight.UI
     /// </summary>
     public static class UiStyle
     {
-        public static readonly Color Bar = new(0.05f, 0.06f, 0.08f, 0.78f);
+        public static readonly Color Bar = new Color32(19,25,30,255);
         public static readonly Color ModalPanel = new(0.08f, 0.09f, 0.11f, 0.97f);
         public static readonly Color Scrim = new(0f, 0f, 0f, 0.55f);
         public static readonly Color Text = new(1f, 1f, 1f, 0.95f);
-        public static readonly Color TextMuted = new(1f, 1f, 1f, 0.6f);
+        public static readonly Color TextMuted = new Color32(173,187,196,255);
         public static readonly Color TextDisabled = new(1f, 1f, 1f, 0.22f);
         public static readonly Color HoverFill = new(1f, 1f, 1f, 0.08f);
         public static readonly Color ActiveFill = new(1f, 1f, 1f, 0.15f);
         public static readonly Color Divider = new(1f, 1f, 1f, 0.12f);
         public static readonly Color Track = new(1f, 1f, 1f, 0.18f);
-        public static readonly Color TrackFill = new(1f, 1f, 1f, 0.75f);
+        public static readonly Color TrackFill = ReviewUi.Mint;
         /// <summary>The model's color: suggested plays, the recommended receiver, the prediction start.</summary>
         public static readonly Color Accent = new Color32(0xFF, 0xC6, 0x2F, 0xFF);
 

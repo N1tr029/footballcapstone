@@ -2,18 +2,21 @@
 
 ## Film review
 
-The current Unity player opens the video library. Choose **Upload video** to
+The current Unity player opens **My videos**. Choose **+ Add video** to
 review the original while tracking runs. Open the reconstructed clip when ready
 for synchronized film and 3D. See [film review and controls](film-review.md).
-Quit any earlier copy of Hindsight, then open
-`runs/varsity-desktop/behind-offense/Hindsight Desktop.app` for the local Apple Silicon
-build with the Varsity athletes and [scoreboard and defensive reads](film-review.md#review-the-game-situation).
+On the local Apple Silicon workstation, use
+`runs/varsity-desktop/Open film library.command` to open the eleven-upload review
+library on its own loopback port. The launcher selects the updated athlete models.
+Use **Hindsight Enhanced.command** under `runs/varsity-desktop/behind-offense`
+for the default library. Quit other copies using the default port before
+opening that library. See [scoreboard and defensive reads](film-review.md#review-the-game-situation).
 The previous desktop build remains at `runs/situation-film/Hindsight Desktop.app`.
-On Windows extract the entire local `runs/varsity-desktop/Hindsight-Behind-Offense-Windows-x64.zip`
+For the earlier standalone Windows build, extract the entire local `runs/varsity-desktop/Hindsight-Behind-Offense-Windows-x64.zip`
 and open `Hindsight Desktop/Hindsight.exe`. Keep the adjacent data folder with the executable.
 These local builds are separate from the published November preview.
-For the revised face, helmet and uniform, open **Hindsight Enhanced.command**
-on Mac or **Hindsight Enhanced.cmd** in the extracted Windows folder. The
+For the revised face, helmet and uniform, open **Hindsight Enhanced.cmd**
+in the extracted Windows folder. The
 direct executable keeps the original athlete available for comparison.
 Both versions include the same camera controls.
 The [situational review check](film-situations.md) covers fresh uploads,
@@ -40,6 +43,21 @@ annotated film, since a field map on every frame says nothing about how
 many players were observed. Blank uniforms indicate unconfirmed numbers.
 The ball can move between visible sightings using an estimated path.
 That path alone cannot establish a completion.
+
+To repeat the local film set in one warm app, point `HINDSIGHT_BENCHMARK_ATHLETE`
+at the athlete folder and run
+`python -m scripts.benchmark_desktop_queue <application> <new-output-folder>`.
+The harness checks the upload hashes and saves the job ledger, timings and
+per-shot screenshots together. A failed shot leaves its recording marked
+unverified even when the other plays opened.
+
+For a separate throw check, set `HINDSIGHT_INSPECT_THROW` to an existing clip
+name and `HINDSIGHT_CHECK_SHOTS` to an empty output directory. Start the
+player with `-hindsightBenchmark <local-service-port> <original-film>` against
+the library containing that clip. Set `HINDSIGHT_THROW_PROFILE=1` to capture
+the throwing side. This check reopens the clip and samples 91 poses at 60 Hz,
+including release at sample 60. Clear the inspection variables before timing
+a fresh upload. The sample rate describes the capture, not rendering speed.
 
 The earlier build at `runs/demo/Hindsight Desktop.app` is described in the
 [instant review report](instant-review.md). The archive

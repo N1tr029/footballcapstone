@@ -31,6 +31,17 @@ namespace Hindsight.Data
             api=apiBaseUrl;
             if(await RefreshAsync())return true;
             if(!Uri.TryCreate(api,UriKind.Absolute,out var uri)||!uri.IsLoopback)return false;
+            // A benchmark has its own isolated service. A delayed health check
+            // must never start a second backend on the default user library.
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-hindsightBenchmark")>=0)
+            {
+                for(int n=0;n<8;n++)
+                {
+                    await Awaitable.WaitForSecondsAsync(.5f,destroyCancellationToken);
+                    if(await RefreshAsync())return true;
+                }
+                return false;
+            }
             string root=Application.platform==RuntimePlatform.OSXPlayer
                 ? Path.Combine(Application.dataPath,"Resources/Backend")
                 : Path.Combine(Application.dataPath,"Backend");

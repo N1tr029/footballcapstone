@@ -1,15 +1,27 @@
 # Review film in Hindsight
 
-Choose **Upload video** in **Hindsight Desktop**. The local file opens for film
+In **My videos**, choose **+ Add video**. The local file opens for film
 review while the service analyzes it. Pause, slow down, step frames, draw or
-save a coaching note immediately. You can reopen footage from **Video uploads**
+save a coaching note immediately. You can reopen footage from **My videos**
 with **Watch original**, including when an analysis fails.
 
 When the replay is ready, the film keeps its place. Open the replay to compare
 the original with the reconstruction in split view. Within the same play,
 the switch keeps the current moment and loop. A long recording may contain
 several separate reconstructed clips. Choose the one covering the sequence.
-The **Data** and **Sample replays** libraries can show tracking without video.
+The **Game data** and **Sample replays** libraries can show tracking without video.
+
+To inspect a pass, choose **Throw** on the timeline, go back about half a
+second and play at **0.25x**. Use **Split view** to compare the movement
+with the source. Switch to **3D replay** and open **Cameras & tools** to
+see the throw from another angle. **Clips & notes** keeps your observations
+with the play.
+
+For a reconstructed throw, the quarterback can move backward while looking
+downfield. The release uses a right-handed throw with a left-foot plant.
+The app estimates the grip and the point of release from the passer and
+pass timing. It does not determine handedness or measure the elbow and
+wrist from video. Use the original for technique review.
 
 ## Review the game situation
 
@@ -46,7 +58,7 @@ includes the situation fields. It does not include the full track or video.
 
 ## Work through a longer recording
 
-For a longer recording, reopen **Upload video** after the field scan. Use the
+For a longer recording, choose **View progress** after the field scan. Use the
 arrows to pick a play by time. **Track next** moves it ahead of waiting plays
 after the current one finishes. **Open replay** works as soon as that play
 is ready. **Hide** keeps analysis running. If you stop a multi-play job,

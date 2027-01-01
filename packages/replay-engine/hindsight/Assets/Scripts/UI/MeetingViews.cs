@@ -76,7 +76,7 @@ namespace Hindsight.UI
 
         void Build()
         {
-            controls=ReviewUi.Rect(workspace.AppBar,"Meeting controls",458,14,448,44);
+            controls=ReviewUi.Rect(workspace.AppBar,"Meeting controls",570,14,448,44);
             previous=ButtonAt(controls,"Prev",0,0,82,()=>StepRep(-1));
             following=ButtonAt(controls,"Next",90,0,82,()=>StepRep(1));
             angleButton=ButtonAt(controls,"Angle B",180,0,120,()=>SwitchAngle());

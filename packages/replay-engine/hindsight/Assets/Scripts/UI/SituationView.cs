@@ -181,9 +181,9 @@ namespace Hindsight.UI
             situationButton.gameObject.SetActive(show);
             if(!show)return false;
             var rect=(RectTransform)situationButton.transform;
-            rect.sizeDelta=new Vector2(Mathf.Min(240,width-1640),44);
-            if(width<1800){rect.anchoredPosition=new Vector2(1090,-14);rect.sizeDelta=new Vector2(Mathf.Min(240,width-1490),44);}
-            else rect.anchoredPosition=new Vector2(1230,-14);
+            rect.anchorMin=rect.anchorMax=rect.pivot=Vector2.one;
+            rect.sizeDelta=new Vector2(210,44);
+            rect.anchoredPosition=new Vector2(-380,-14);
             if(Time.unscaledTime>=nextSituationCheck)
             {
                 nextSituationCheck=Time.unscaledTime+.25f;

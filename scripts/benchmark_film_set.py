@@ -120,15 +120,19 @@ def player_events(folder):
     return times, opened, "[Upload timing] Checked all shots" in events
 
 
-def inspect_upload(folder, case, issue=None):
+def inspect_upload(folder, case, issue=None, *, library=None, queue_jobs=None):
     times, opened, checked = player_events(folder)
     result = dict(id=case["id"], game=case["game"], view=case["view"], split=case["split"],
                   sha256=case["sha256"], timeout=case["timeout"], playerSeconds=times,
                   outcome="invalid", shots=[], playerVerified=False)
     tracks = []
     try:
-        uploads = jobs(folder)
-        if set(uploads) != {case["sha256"]}:
+        if library is None:
+            library = folder
+            uploads = jobs(folder)
+        else:
+            uploads = queue_jobs if queue_jobs is not None else jobs(library)
+        if case["sha256"] not in uploads or (library == folder and len(uploads) != 1):
             raise ValueError("expected exactly one byte-identical upload")
         job = uploads[case["sha256"]]
         if job["attempt"] != 1:
@@ -140,11 +144,11 @@ def inspect_upload(folder, case, issue=None):
             result["jobSeconds"] = round(job["finished"] - job["started"], 3)
         if job.get("error"):
             result["error"] = job["error"]
-        ledger = (folder / "runs/video-jobs.sqlite3").resolve()
+        ledger = (library / "runs/video-jobs.sqlite3").resolve()
         with closing(sqlite3.connect(ledger.as_uri() + "?mode=ro", uri=True)) as db:
             db.row_factory = sqlite3.Row
             rows = db.execute("SELECT * FROM play_jobs WHERE ticket=? ORDER BY ordinal", (job["id"],))
-            pairs = [read_shot(folder, row, job["videoId"]) for row in rows]
+            pairs = [read_shot(library, row, job["videoId"]) for row in rows]
         shots = [s for s, _ in pairs]
         tracks = [t for _, t in pairs if t]
         result["shots"] = shots

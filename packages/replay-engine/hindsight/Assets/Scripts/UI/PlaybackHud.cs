@@ -37,7 +37,7 @@ namespace Hindsight.UI
         readonly Vector3[] corners = new Vector3[4];
         public bool ShortcutsOpen => shortcuts != null && shortcuts.IsOpen;
         /// <summary>The status block in the context bar: the time/ball line plus the hover line under it.</summary>
-        const float StatusWidth = 560f, StatusHeight = 70f; // in an 84-tall bar: status line + two hint lines
+        const float StatusWidth = 624f, StatusHeight = 56f;
         /// <summary>Space between the field and the UI above and below it, in canvas units.</summary>
         const float FieldGap = 6f;
         TextMeshProUGUI simulatedBadge;
@@ -125,8 +125,8 @@ namespace Hindsight.UI
             loadError=null;
             if (playback.Film != null)
             {
-                header.text = $"<size=60%><color=#A9BBC3>VIDEO UPLOADS   /   ORIGINAL RECORDING</color></size>\n<b>{ReviewUi.Safe(playback.Film.Name)}</b>";
-                ShowSimulated(true);
+                header.text = $"<b>{ReviewUi.Safe(playback.Film.Name)}</b>";
+                ShowSimulated(false);
                 return;
             }
             if(timeline==null){header.text="<b>Video uploads</b>\n<size=70%>Choose a video and a clip to begin.</size>";ShowSimulated(false);return;}
@@ -137,7 +137,7 @@ namespace Hindsight.UI
             var original=loader.CurrentOriginalPlay??p;
             float duration=Mathf.Max(0,(original.frames?.Length??1)-1)/(float)Mathf.Max(1,original.frameRate);
             string detail=p.IsFilm?$"{loader.CurrentSelection} · {duration:0.0}s":$"{loader.CurrentSelection} · Q{original.quarter} {original.gameClock} · {Ordinal(original.down)} & {original.yardsToGo}";
-            header.text=$"<size=60%><color=#A9BBC3>{ReviewUi.Safe(loader.CurrentSourceLabel.ToUpperInvariant())} / {ReviewUi.Safe(detail)}</color></size>\n<b>{ReviewUi.Safe(loader.CurrentCollection)}</b>";
+            header.text=$"<b>{ReviewUi.Safe(loader.CurrentCollection)}</b>   <size=80%><color=#ADBBC4>{ReviewUi.Safe(detail)}</color></size>";
         }
 
         void ShowSimulated(bool on)
@@ -151,9 +151,14 @@ namespace Hindsight.UI
             if (workspace == null || cameras == null || controlBarRect == null || Screen.height < 1) return;
             bool film = playback.Film != null || playback.Timeline?.Play.IsFilm == true;
             bool focus = workspace.Focused;
+            // Original video is normally 24–30 Hz. Yield excess display work to
+            // local inference only while analyzing in the 2D viewer.
+            int rate = uploader.IsBusy && playback.Film!=null && !whiteboard.Drawing
+                ? Mathf.Clamp(Mathf.CeilToInt(playback.FrameRate),30,60) : 60;
+            if(Application.targetFrameRate!=rate)Application.targetFrameRate=rate;
             navRect.gameObject.SetActive(!focus && !film);
-            notesRect.gameObject.SetActive(!focus && film);
-            controlBarRect.anchoredPosition = new Vector2(0, Margin + (focus ? 0 : navigatorHeight + 6));
+            notesRect.gameObject.SetActive(!focus && film && workspace.NotesOpen);
+            controlBarRect.anchoredPosition = new Vector2(0, Margin + (focus || (film && !workspace.NotesOpen) ? 0 : navigatorHeight + 6));
             float scale = hudCanvas.scaleFactor;
             float gap = FieldGap * scale;
             controlBarRect.GetWorldCorners(corners);
@@ -188,7 +193,7 @@ namespace Hindsight.UI
                 simulatedBadge.text = mode == SourcePreview.Layout.Footage ? "ORIGINAL FOOTAGE" :
                     model ? play.scenario?.author == "user" ? "YOUR WHAT-IF\n<size=70%>ILLUSTRATION</size>" :
                     "SUGGESTED PLAY\n<size=70%>MODEL ESTIMATE</size>" :
-                    mode == SourcePreview.Layout.Split ? "FOOTAGE  /  3D REPLAY" : "VIDEO RECONSTRUCTION";
+                    "RECONSTRUCTION";
             }
 
             Rect Normalized(Rect rect) => new Rect(rect.x / fullWidth, rect.y / Screen.height,
@@ -203,7 +208,7 @@ namespace Hindsight.UI
                 if (cam.rect != viewport)
                 {
                     cam.rect = viewport;
-                    if (cam == cameras.Broadcast && visible) cameras.ViewportChanged();
+                    if (cam == cameras.ActiveCamera && visible) cameras.ViewportChanged();
                 }
             }
         }
@@ -256,6 +261,7 @@ namespace Hindsight.UI
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
+            // Keep the navigation usable in narrow windows and scale up on wide monitors.
             scaler.matchWidthOrHeight = 0.5f;
 
             header = CreateText(canvas.transform, "Header", top: true);
@@ -266,7 +272,7 @@ namespace Hindsight.UI
             controlsRect.anchorMax = new Vector2(1f, 0f);
             controlsRect.pivot = new Vector2(0.5f, 0f);
             controlsRect.anchoredPosition = new Vector2(0f, Margin + navigatorHeight + 6f);
-            controlsRect.sizeDelta = new Vector2(-2f * Margin, controlBarHeight);
+            controlsRect.sizeDelta = new Vector2(-2f * Margin, Mathf.Max(68,controlBarHeight));
             controlsRect.gameObject.AddComponent<ControlBar>()
                 .Init(playback, loader, cameras, text => hoverText = text, () => shortcuts.Toggle(), fontSize);
 
@@ -324,7 +330,10 @@ namespace Hindsight.UI
                 !whiteboard.Drawing && !ShortcutsOpen && workspace.Preview.Mode != SourcePreview.Layout.Footage);
             var headerRect=header.rectTransform;headerRect.SetParent(workspace.ContextBar,false);
             headerRect.anchorMin=headerRect.pivot=new Vector2(0,1);headerRect.anchorMax=Vector2.one;
-            headerRect.anchoredPosition=new Vector2(22,-10);headerRect.sizeDelta=new Vector2(-342-StatusWidth-20,66);header.fontSize=28;
+            headerRect.anchoredPosition=new Vector2(27,0);headerRect.sizeDelta=new Vector2(-342-StatusWidth,64);header.fontSize=23;
+            header.alignment=TextAlignmentOptions.MidlineLeft;
+            header.textWrappingMode=TextWrappingModes.NoWrap;
+            header.overflowMode=TextOverflowModes.Ellipsis;
             // The time / ball line and the hover hint sit in the context bar with the play's title,
             // between it and the badge, instead of in a strip of their own above the control bar.
             // Top-aligned and right-aligned in a fixed box: the hover line appearing never moves the
@@ -332,12 +341,12 @@ namespace Hindsight.UI
             // is cut with "…".
             var statusRect=status.rectTransform;statusRect.SetParent(workspace.ContextBar,false);
             statusRect.anchorMin=statusRect.anchorMax=statusRect.pivot=Vector2.one;
-            statusRect.anchoredPosition=new Vector2(-20-280-20,-8);statusRect.sizeDelta=new Vector2(StatusWidth,StatusHeight);
-            status.fontSize=20;status.alignment=TextAlignmentOptions.TopRight;
+            statusRect.anchoredPosition=new Vector2(-312,-4);statusRect.sizeDelta=new Vector2(StatusWidth,StatusHeight);
+            status.fontSize=20;status.alignment=TextAlignmentOptions.MidlineRight;
             status.textWrappingMode=TextWrappingModes.Normal;status.overflowMode=TextOverflowModes.Truncate;
             var badgeRect=(RectTransform)simulatedBadge.transform.parent;badgeRect.SetParent(workspace.ContextBar,false);
             badgeRect.anchorMin=badgeRect.anchorMax=badgeRect.pivot=Vector2.one;
-            badgeRect.anchoredPosition=new Vector2(-20,-15);badgeRect.sizeDelta=new Vector2(280,54);
+            badgeRect.anchoredPosition=new Vector2(-24,-5);badgeRect.sizeDelta=new Vector2(264,54);
 
             // Clicks need an EventSystem; the Input System module picks up its default UI actions.
             if (EventSystem.current == null && FindAnyObjectByType<EventSystem>() == null)

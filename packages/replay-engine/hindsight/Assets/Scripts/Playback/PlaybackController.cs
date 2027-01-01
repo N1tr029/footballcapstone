@@ -82,6 +82,10 @@ namespace Hindsight.Playback
         public void Configure(PlayerView player, BallView ballView)
         {
             playerPrefab = player;
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            if (Varsity && playerPrefab && playerPrefab.transform.Find("Model"))
+                AthleteSkin.Prime();
+#endif
             ballPrefab = ballView;
         }
 
@@ -358,6 +362,38 @@ namespace Hindsight.Playback
         static float Pulse(float seconds, float before, float after) =>
             Mathf.SmoothStep(1f, 0f, Mathf.Abs(seconds) / (seconds < 0f ? before : after));
 
+        Vector3 releaseOffset, arrivalOffset;
+        bool releasedFromHand, caughtInHands;
+
+        // Capture the endpoints once in field space. Re-sampling the moving
+        // wrist after release makes the ball follow the arm back down.
+        bool GripAt(int p,int tick,out Vector3 offset)
+        {
+            offset=Vector3.zero;
+            if(p<0 || athletes==null || !Timeline.PlayerObserved(p,tick) ||
+               !Timeline.BallVisible(tick) || Timeline.BallHolderAt(tick,carryBlendFrames,out float grip)!=p ||
+               grip<.99f) return false;
+            var view=views[p];
+            view.Athlete.Solve(tick,grip);
+            var pocket=view.Athlete.Pocket;
+            var xy=Timeline.PlayerPosition(p,tick);
+            var origin=new Vector3(xy.x,Timeline.Contact.JumpHeight(p,tick),xy.y);
+            var yaw=Quaternion.Euler(0,Timeline.PoseFacing(p,tick),0);
+            var hand=origin+yaw*Vector3.Scale(view.BuildScale,new Vector3(pocket.X,pocket.Y,pocket.Z));
+            offset=hand-TrackedBall(tick);
+            return offset.sqrMagnitude<2.25f;
+        }
+
+        Vector3 FlightPoint(float frame)
+        {
+            var pass=Timeline.Throw;
+            float u=Mathf.InverseLerp(pass.Start,pass.End,frame);
+            Vector3 point=TrackedBall(frame);
+            if(releasedFromHand) point+=releaseOffset*(1-Mathf.SmoothStep(0,1,u/.5f));
+            if(caughtInHands) point+=arrivalOffset*Mathf.SmoothStep(0,1,(u-.5f)/.5f);
+            return point;
+        }
+
         void ApplyBall(float frame, int holder, float hold)
         {
             bool dead = Timeline.IsBallDead(frame);
@@ -372,19 +408,19 @@ namespace Hindsight.Playback
                 // Ease only at the endpoints. The football is free of both players
                 // during flight, including passes that last fewer than six samples.
                 float span = Mathf.Min(.12f * Timeline.FrameRate, (pass.End - pass.Start) * .35f);
-                if (frame < pass.Start + span)
+                if (!releasedFromHand && frame < pass.Start + span)
                 {
                     holder = Timeline.Passer;
                     hold = Mathf.SmoothStep(1f, 0f, (frame - pass.Start) / span);
                 }
-                else if (frame > pass.End - span)
+                else if (!caughtInHands && frame > pass.End - span)
                 {
                     holder = Timeline.Receiver;
                     hold = Mathf.SmoothStep(1f, 0f, (pass.End - frame) / span);
                 }
             }
 
-            Vector3 position = TrackedBall(frame);
+            Vector3 position = flying ? FlightPoint(frame) : TrackedBall(frame);
             // A carrier-derived location is a body center. Draw only this
             // proxy at the snap hand until release, leaving optical samples
             // and the original ball path intact.
@@ -399,7 +435,9 @@ namespace Hindsight.Playback
             // Derive the tangent from adjacent tracking samples instead of whichever
             // render happened last. Playback direction cannot reverse a spiral.
             float sample = dead ? Timeline.DeadBallIndex - .5f : frame;
-            Vector3 delta = TrackedBall(sample + .5f) - TrackedBall(sample - .5f);
+            Vector3 delta = flying
+                ? FlightPoint(Mathf.Min(pass.End,sample+.25f))-FlightPoint(Mathf.Max(pass.Start,sample-.25f))
+                : TrackedBall(sample + .5f) - TrackedBall(sample - .5f);
             if (!flying) delta.y = 0;
             Quaternion rotation = frame > Timeline.SnapIndex && delta.sqrMagnitude > .0004f
                 ? Quaternion.LookRotation(delta) : Quaternion.Euler(0, 90, 0);
@@ -517,6 +555,9 @@ namespace Hindsight.Playback
             }
             athletes = useRig ? new AthleteContact(Timeline,views.ConvertAll(v => v.Athlete).ToArray(),
                 views.ConvertAll(v => new System.Numerics.Vector3(v.BuildScale.x,1,v.BuildScale.z)).ToArray()) : null;
+            var pass=Timeline.Throw;
+            releasedFromHand=pass.IsValid && GripAt(Timeline.Passer,pass.Start,out releaseOffset);
+            caughtInHands=pass.IsValid && GripAt(Timeline.Receiver,pass.End,out arrivalOffset);
         }
     }
 }

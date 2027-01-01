@@ -76,16 +76,10 @@ namespace Hindsight.Playback
                     pressure+=velocity*dt;
                 }
                 var ball=play.BallVisible(f) ? Ground(play.BallPosition(f)) : pos;
-                float distance=V.Distance(pos,ball);
                 float carry=play.BallHolderAt(f,3,out float grip)==p ? grip : 0;
-                float reach=0,release=0,through=0;
+                float reach=0;
                 if (pass.IsValid)
                 {
-                    float windup=(pass.Start-f)*tick;
-                    if (windup>=0 && windup<.45f && p==play.Passer && f>play.SnapIndex)
-                        release=Mathf.Sin(Mathf.PI*windup/.45f);
-                    if (p==play.Passer && windup<.14f && windup>-.22f && distance<3)
-                        through=Mathf.SmoothStep(1f,0f,Mathf.Abs(windup)/(windup>0 ? .14f : .22f));
                     float arrival=(pass.End-f)*tick;
                     if (arrival>=-.30f && arrival<.3f && p==play.Receiver)
                         reach=Mathf.SmoothStep(1,0,Mathf.Abs(arrival)/.30f);
@@ -95,7 +89,8 @@ namespace Hindsight.Playback
                 ball.Y-=play.Contact.JumpHeight(p,f);
                 track[f]=new AthleteMotion.Sample {
                     Center=pos,Heading=play.PoseFacing(p,f)*Mathf.Deg2Rad, Unobserved=!measured,
-                    Pressure=pressure,Ball=ball,Carry=carry,Reach=reach,Release=release,ThrowThrough=through,
+                    Pressure=pressure,Ball=ball,Carry=carry,Reach=reach,
+                    Defense=info.side=="defense",
                     ReceivingSnap=info.position=="QB" || p==play.Passer,
                     SnapHand=snapper ? Mathf.Clamp01(1-(f-play.SnapIndex)*tick*5) : 0
                 };
@@ -116,7 +111,11 @@ namespace Hindsight.Playback
                     track[j].Reach=Mathf.Max(track[j].Reach,range*ease);
                 }
             }
-            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line, (int)(info.nflId % 997),build);
+            int delivery=p==play.Passer && pass.IsValid && pass.Start>play.SnapIndex &&
+                play.PlayerObserved(p,pass.Start) && play.BallVisible(pass.Start) &&
+                V.Distance(track[pass.Start].Center,Ground(play.BallPosition(pass.Start)))<3
+                ? pass.Start : -1;
+            return new AthleteMotion(track,play.FrameRate,play.SnapIndex,line,(int)(info.nflId%997),build,delivery);
         }
     }
 }

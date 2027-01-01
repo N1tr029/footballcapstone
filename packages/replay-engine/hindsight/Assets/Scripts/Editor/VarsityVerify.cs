@@ -13,6 +13,8 @@ namespace Hindsight.EditorTools
         [MenuItem("Hindsight/Verify Varsity Replay")]
         public static void Run()
         {
+            VerifyGait();
+            VerifyDelivery();
             var root = new GameObject("Varsity verification");
             var playback = root.AddComponent<PlaybackController>();
             try
@@ -66,6 +68,84 @@ namespace Hindsight.EditorTools
             {
                 foreach (var view in playback.PlayerViews) view.Dispose();
                 UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        static void VerifyGait()
+        {
+            // Exercise the actual solver at film and high-rate sampling.
+            // A sprint needs a high recovery knee, a trailing heel and
+            // opposing hip and shoulder rotation, without floating plants.
+            foreach(int hz in new[]{10,48})
+            {
+                var samples=new AthleteMotion.Sample[3*hz];
+                for(int i=0;i<samples.Length;i++)
+                    samples[i].Center=System.Numerics.Vector3.UnitZ*(8f*i/hz);
+                var run=new AthleteMotion(samples,hz,0,false,7);
+                float high=0,heel=0;
+                int plants=0;
+                for(int i=0;i<96;i++)
+                {
+                    run.Solve(hz*(1+i/96f));
+                    var p=run.Pose;
+                    high=Math.Max(high,p[4].Point.Y);
+                    heel=Math.Max(heel,p[5].Point.Y);
+                    if(p[5].Point.Y<.097f) plants++;
+                    if(p[5].Point.Z<-.38f && p[11].Point.Z>.38f)
+                        Require(p[6].Point.Z>p[12].Point.Z && p[3].Point.Z<p[9].Point.Z,
+                            "Sprint lost opposing shoulder and hip rotation.");
+                }
+                Require(high>.8f && heel>.55f && plants>5, "Sprint lost knee drive or foot contact.");
+            }
+            var stance=new AthleteMotion.Sample[20];
+            for(int i=0;i<stance.Length;i++) stance[i].Defense=true;
+            var line=new AthleteMotion(stance,10,10,true,3);
+            line.Solve(4);
+            var pose=line.Pose;
+            Require(Math.Min(pose[8].Point.Y,pose[14].Point.Y)<.4f &&
+                    Math.Max(pose[8].Point.Y,pose[14].Point.Y)>.48f,
+                "Down lineman lost the staggered three-point stance.");
+        }
+
+        static void VerifyDelivery()
+        {
+            // A 10 Hz track must still drive a sub-frame kinetic chain. Test
+            // seeking across the release in both directions and at other rates.
+            foreach(int hz in new[]{10,24,30,48,60})
+            {
+                int release=2*hz;
+                var samples=new AthleteMotion.Sample[3*hz];
+                for(int i=0;i<samples.Length;i++)
+                {
+                    samples[i].Center=System.Numerics.Vector3.UnitZ*(2f*i/hz);
+                    samples[i].Carry=i<=release ? 1 : 0;
+                    samples[i].ReceivingSnap=true;
+                }
+                var qb=new AthleteMotion(samples,hz,0,false,13,delivery:release);
+                var positions=new System.Numerics.Vector3[91];
+                for(int i=0;i<positions.Length;i++)
+                {
+                    float dt=(i-60)/60f;
+                    qb.Solve(release+hz*dt,i<=60 ? 1 : 0);
+                    var p=qb.Pose;
+                    positions[i]=qb.Pocket;
+                    Require(Math.Abs((p[13].Point-p[12].Point).Length()-.344f)<.001f &&
+                            Math.Abs((p[14].Point-p[13].Point).Length()-.293f)<.001f,
+                        "The throwing arm changed length.");
+                    if(i>0 && i<=60)
+                        Require((positions[i]-positions[i-1]).Length()<.42f,"The grip teleported.");
+                    if(i==55) Require(p[13].Point.Z>p[14].Point.Z,"Wrist led the loaded elbow.");
+                    if(i==60)
+                        Require(qb.Pocket.Z>.4f && qb.Pocket.Y>1.82f && qb.Pocket.X>.06f &&
+                                p[5].Point.Z>p[11].Point.Z+.37f && p[5].Point.Y<.11f,
+                            "Release missed its front plant or crossed the helmet.");
+                    if(i==71) Require(p[14].Point.X<0,"The throwing hand stopped at release.");
+                }
+                for(int i=90;i>=0;i--)
+                {
+                    qb.Solve(release+hz*((i-60)/60f),i<=60 ? 1 : 0);
+                    Require((positions[i]-qb.Pocket).Length()<1e-5f,"Pass depended on seek direction.");
+                }
             }
         }
 

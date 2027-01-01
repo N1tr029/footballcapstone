@@ -213,12 +213,61 @@ namespace Hindsight.Playback
                 Passer = carriers[Throw.Start];
                 if (catcher >= 0 || anyExplicitCarrier) Receiver = carriers[Throw.End];
             }
+            if (play.IsFilm && FrameCount>0) SetFilmFacing(velocityHeading);
 
             carrierSince = new int[FrameCount];
             for (int f = 0; f < FrameCount; f++)
                 carrierSince[f] = f > 0 && carriers[f] == carriers[f - 1] ? carrierSince[f - 1] : f;
             (TackleIndex, TackledPlayer) = FindTackle();
             Contact = new ReplayContact(this);
+        }
+
+        // Velocity is not a body measurement. A QB drops back, hitches and
+        // steps across the pocket while watching the field. Aim the delivery
+        // down the initial pass segment, before a possible tip.
+        void SetFilmFacing(bool[] derived)
+        {
+            float upfield=Play.DisplayAttackSign*90f, aim=upfield;
+            if(Passer>=0 && Throw.IsValid)
+            {
+                int end=Throw.Tip>Throw.Start ? Mathf.Min(Throw.Tip,Throw.End) : Throw.End;
+                Vector2 flight=ballPositions[end]-ballPositions[Throw.Start];
+                if(flight.sqrMagnitude>.25f) aim=Mathf.Atan2(flight.x,flight.y)*Mathf.Rad2Deg;
+            }
+            for(int p=0;p<Players.Length;p++)
+            {
+                int row=p*FrameCount;
+                for(int f=0;f<FrameCount;f++)
+                {
+                    int k=row+f;
+                    if(!seen[k] || !derived[k]) continue;
+                    float desired=facing[k];
+                    if(p==Passer && Throw.IsValid && f>=SnapIndex)
+                    {
+                        float sec=(f-Throw.Start)/FrameRate;
+                        float turn=Mathf.SmoothStep(0,1,(sec+1.22f)/.72f);
+                        float exit=Mathf.SmoothStep(0,1,(sec-.22f)/.44f);
+                        float scramble=Mathf.InverseLerp(3.4f,6.5f,strideVelocity[k].magnitude);
+                        float aimWeight=(1f-exit)*(1f-scramble*(1f-turn));
+                        desired=Mathf.LerpAngle(desired,Mathf.LerpAngle(upfield,aim,turn),aimWeight);
+                    }
+                    // Never snap through 180 degrees on the first estimated
+                    // or reacquired tick. A missing player still breaks a run.
+                    facing[k]=f>0 && seen[k-1] && derived[k-1]
+                        ? Mathf.MoveTowardsAngle(facing[k-1],desired,365f/FrameRate) : desired;
+                }
+                // Remove single-tick reversals before interpolating yaw.
+                // Leave actual orientation readings and the source intact.
+                float previous=facing[row];
+                for(int f=1;f<FrameCount-1;f++)
+                {
+                    int k=row+f;
+                    float here=facing[k];
+                    if(derived[k-1] && derived[k] && derived[k+1] && seen[k-1] && seen[k] && seen[k+1])
+                        facing[k]+= .25f*(Mathf.DeltaAngle(here,previous)+Mathf.DeltaAngle(here,facing[k+1]));
+                    previous=here;
+                }
+            }
         }
 
         int EventIndex(string name, int from)

@@ -19,6 +19,12 @@ namespace Hindsight.Playback
         readonly SkinnedMeshRenderer renderer;
         readonly MaterialPropertyBlock kit = new();
 
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        // The mesh and material are independent of individual recordings.
+        // Build once while the local runtime is connecting to the library.
+        internal static void Prime() { if (!mesh) Load(); }
+#endif
+
         static void Load()
         {
             if (!TryLocalPair())
